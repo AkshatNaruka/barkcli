@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import type { ThreadEvent } from "../lib/types";
 import { relativeTime } from "../lib/threads";
 import { useTextToSpeech } from "../lib/voice";
+import { StepExplorer } from "./StepExplorer";
 
 function EventTime({ iso }: { iso: string }) {
   const date = new Date(iso);
@@ -205,20 +206,49 @@ export function AssistantMessageCard({
   );
 }
 
+export interface LiveActivity {
+  id: string;
+  label: string;
+  icon: any;
+  color: string;
+  time?: string;
+  command?: string;
+  file?: string;
+  output?: string;
+  status?: string;
+}
+
 export function LiveAgentWorkingBubble({
   backend,
   statusText = "Working…",
   elapsedSeconds = 0,
   recentActivities = [],
+  latestCommand,
+  latestOutput,
+  steps = [],
+  stepCount,
+  onOpenFile,
   onStop,
 }: {
   backend: string;
   statusText?: string;
   elapsedSeconds?: number;
-  recentActivities?: Array<{ id: string; label: string; icon: any; color: string; time?: string }>;
+  recentActivities?: LiveActivity[];
+  latestCommand?: string;
+  latestOutput?: string;
+  steps?: ThreadEvent[];
+  stepCount?: number;
+  onOpenFile?: (path: string, line?: number) => void;
   onStop?: () => void;
 }) {
   const authorName = formatBackendName(backend);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
+
+  const selectedActivity = recentActivities.find((a) => a.id === selectedActivityId);
+  const displayOutput = selectedActivity?.output || latestOutput;
+  const displayCommand = selectedActivity?.command || latestCommand;
+  const totalSteps = stepCount ?? steps.length;
 
   return (
     <article
@@ -252,24 +282,91 @@ export function LiveAgentWorkingBubble({
         )}
       </div>
 
-      <div className="mt-1 flex flex-col gap-2 rounded-xl border border-border/60 bg-surface/50 p-3.5 shadow-sm">
+      <div className="mt-1 flex flex-col gap-2.5 rounded-xl border border-border/60 bg-surface/50 p-3.5 shadow-sm">
+        {/* Status Line */}
+        <div className="flex items-center gap-2.5 text-muted-strong font-mono text-[11.5px]">
+          <span className="w-2 h-2 rounded-full bg-accent animate-ping shrink-0" />
+          <span className="truncate flex-1 font-medium text-text">{statusText}</span>
+          <span className="text-muted/50 text-[10px] ml-auto shrink-0 font-mono">
+            {totalSteps > 0 ? `${totalSteps} ${totalSteps === 1 ? "step" : "steps"}` : "Live execution"}
+          </span>
+        </div>
+
+        {/* Recent Activities List */}
         {recentActivities.length > 0 && (
-          <div className="flex flex-col gap-1.5 pb-2 mb-2 border-b border-border/40 font-mono text-[11px]">
-            {recentActivities.slice(-3).map((act) => (
-              <div key={act.id} className="flex items-center gap-2 text-muted-strong">
-                <Icon name={act.icon} size={12} className={act.color} />
-                <span className="truncate flex-1">{act.label}</span>
-                {act.time && <span className="text-[10px] text-muted/50 ml-auto shrink-0">{act.time}</span>}
-              </div>
-            ))}
+          <div className="flex flex-col gap-1 pt-1 font-mono text-[11px]">
+            {recentActivities.slice(-4).map((act) => {
+              const isSelected = act.id === selectedActivityId;
+              const hasOutput = Boolean(act.output);
+              return (
+                <div
+                  key={act.id}
+                  onClick={() => hasOutput && setSelectedActivityId(isSelected ? null : act.id)}
+                  className={`flex items-center gap-2 rounded px-1.5 py-1 transition-colors ${
+                    hasOutput ? "cursor-pointer hover:bg-white/[0.03]" : ""
+                  } ${isSelected ? "bg-white/[0.04] text-text" : "text-muted-strong"}`}
+                  title={act.command || act.label}
+                >
+                  <Icon name={act.icon} size={12} className={act.color} />
+                  <span className="truncate flex-1 font-sans text-[11.5px]">{act.label}</span>
+                  {hasOutput && (
+                    <span className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-surface/80 text-muted/70 border border-border/40">
+                      output
+                    </span>
+                  )}
+                  {act.time && <span className="text-[10px] text-muted/50 ml-auto shrink-0 font-mono">{act.time}</span>}
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <div className="flex items-center gap-2.5 text-muted-strong font-mono text-[11.5px]">
-          <span className="w-2 h-2 rounded-full bg-accent animate-ping shrink-0" />
-          <span>{statusText}</span>
-          <span className="text-muted/40 text-[10px] ml-auto">Live execution</span>
-        </div>
+        {/* Live Output Preview (Intermediate Output) */}
+        {displayOutput && (
+          <div className="rounded-lg border border-border/70 bg-[#080808] p-2.5 font-mono text-[11px] shadow-inner space-y-1.5" data-testid="live-output-preview">
+            <div className="flex items-center justify-between text-[10px] text-muted border-b border-border/40 pb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Icon name="terminal" size={11} className="text-accent shrink-0" />
+                <span className="font-semibold text-text truncate max-w-[320px]">{displayCommand || "Command Output"}</span>
+              </div>
+              <span className="text-[9px] uppercase font-mono tracking-wider text-muted/60 shrink-0">Live Output</span>
+            </div>
+            <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap text-muted-strong text-[10.5px] leading-relaxed scrollbar-thin">
+              {displayOutput.length > 2500 ? `…\n${displayOutput.slice(-2500)}` : displayOutput}
+            </pre>
+          </div>
+        )}
+
+        {/* Expandable Step Explorer */}
+        {steps.length > 0 && (
+          <div className="border-t border-border/30 pt-1.5">
+            <button
+              type="button"
+              onClick={() => setStepsOpen(!stepsOpen)}
+              className="flex w-full items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-muted hover:text-text hover:bg-white/[0.02] transition-colors cursor-pointer select-none"
+            >
+              <div className="flex items-center gap-1.5">
+                <Icon name="spark" size={11} />
+                <span>All steps ({totalSteps})</span>
+              </div>
+              <Icon
+                name="chevR"
+                size={10}
+                className={`transition-transform duration-150 ${stepsOpen ? "rotate-90" : ""} text-muted/60`}
+              />
+            </button>
+            {stepsOpen && (
+              <div className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-border/40 bg-bg/50 p-2">
+                <StepExplorer
+                  disclosure={false}
+                  running={true}
+                  events={steps}
+                  onOpenFile={onOpenFile}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );

@@ -209,6 +209,68 @@ function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
+const PROVIDER_PALETTE = [
+  "#ededed", // neutral off-white (primary)
+  "#38bdf8", // steel sky
+  "#46b585", // sage emerald
+  "#f59e0b", // warm amber
+  "#71717a", // cool zinc
+];
+
+function ActivityTooltipContent({ active, payload, label, metricMode }: any) {
+  if (!active || !payload || !payload.length) return null;
+  return (
+    <div className="rounded-lg border border-border bg-[#0d0d0d]/95 backdrop-blur-md px-3 py-2 shadow-2xl text-[11px] font-mono min-w-[150px]">
+      <div className="text-muted text-[10px] uppercase tracking-wider font-semibold border-b border-border/50 pb-1 mb-1.5 flex items-center justify-between">
+        <span>{label}</span>
+        <span className="text-[9px] text-muted/60">{metricMode === "tokens" ? "Tokens" : "Cost"}</span>
+      </div>
+      <div className="space-y-1">
+        {payload.map((entry: any, i: number) => (
+          <div key={i} className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-1.5 w-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color || entry.stroke || entry.fill }}
+              />
+              <span className="text-muted text-[10.5px] font-sans">{entry.name}:</span>
+            </div>
+            <span className="font-semibold text-text tabular-nums">
+              {typeof entry.value === "number"
+                ? metricMode === "tokens"
+                  ? entry.value.toLocaleString()
+                  : formatUsd(entry.value)
+                : entry.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProviderPieTooltipContent({ active, payload, metricMode }: any) {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0];
+  return (
+    <div className="rounded-lg border border-border bg-[#0d0d0d]/95 backdrop-blur-md px-3 py-2 shadow-2xl text-[11px] font-mono min-w-[130px]">
+      <div className="flex items-center gap-1.5 font-semibold text-text mb-1 border-b border-border/50 pb-1">
+        <span
+          className="h-2 w-2 rounded-full shrink-0"
+          style={{ backgroundColor: item.payload?.fill || item.color }}
+        />
+        <span className="font-sans text-[11.5px] truncate">{item.name}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 text-muted text-[10.5px]">
+        <span className="font-sans">{metricMode === "tokens" ? "Tokens:" : "Cost:"}</span>
+        <span className="text-text font-medium tabular-nums">
+          {metricMode === "tokens" ? `${formatTokens(item.value)}` : formatUsd(item.value)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function UsageView() {
   const [windowFilter, setWindowFilter] = useState<WindowFilter>("30d");
   const [metricMode, setMetricMode] = useState<MetricMode>("tokens");
@@ -303,10 +365,10 @@ export function UsageView() {
         <header className="flex flex-col gap-4 border-b border-border/80 pb-5 md:flex-row md:items-center md:justify-between">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
-                <Icon name="chart" size={18} />
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-card border border-border text-text">
+                <Icon name="chart" size={15} />
               </span>
-              <h1 className="text-xl font-bold tracking-tight">Usage & Limits</h1>
+              <h1 className="text-lg font-bold tracking-tight text-text">Usage & Limits</h1>
             </div>
             <p className="mt-1 text-xs text-muted">
               Global token consumption, cache savings, model breakdowns, and estimated
@@ -316,7 +378,7 @@ export function UsageView() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Time Window Buttons */}
-            <div className="flex rounded-lg border border-border bg-card/60 p-0.5 text-xs">
+            <div className="flex rounded-md border border-border bg-card/60 p-0.5 text-xs">
               {(
                 [
                   { id: "24h", label: "24h" },
@@ -329,9 +391,9 @@ export function UsageView() {
                   key={opt.id}
                   type="button"
                   onClick={() => setWindowFilter(opt.id)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                     windowFilter === opt.id
-                      ? "bg-accent text-white shadow-sm"
+                      ? "bg-accent text-bg font-semibold shadow-xs"
                       : "text-muted hover:text-text"
                   }`}
                 >
@@ -341,13 +403,13 @@ export function UsageView() {
             </div>
 
             {/* Metric Mode Toggle */}
-            <div className="flex rounded-lg border border-border bg-card/60 p-0.5 text-xs">
+            <div className="flex rounded-md border border-border bg-card/60 p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setMetricMode("tokens")}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   metricMode === "tokens"
-                    ? "bg-surface text-text shadow-sm"
+                    ? "bg-accent text-bg font-semibold shadow-xs"
                     : "text-muted hover:text-text"
                 }`}
               >
@@ -356,9 +418,9 @@ export function UsageView() {
               <button
                 type="button"
                 onClick={() => setMetricMode("cost")}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   metricMode === "cost"
-                    ? "bg-surface text-text shadow-sm"
+                    ? "bg-accent text-bg font-semibold shadow-xs"
                     : "text-muted hover:text-text"
                 }`}
               >
@@ -372,7 +434,7 @@ export function UsageView() {
               onClick={() => void loadUsage()}
               disabled={loading}
               title="Rescan session history and recalculate"
-              className="bark-button flex items-center gap-1.5 text-xs"
+              className="bark-button flex items-center gap-1.5 text-xs h-7.5"
             >
               <span className={loading ? "animate-spin" : ""}>
                 <Icon name="refresh" size={13} />
@@ -384,10 +446,10 @@ export function UsageView() {
 
         {/* Notice for Demo / Simulated Mode */}
         {isSimulated && (
-          <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/40 px-4 py-2.5 text-xs">
+          <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/40 px-3.5 py-2 text-xs">
             <div className="flex items-center gap-2">
-              <Icon name="spark" size={14} className="text-accent" />
-              <span>
+              <Icon name="chart" size={13} className="text-muted-strong" />
+              <span className="text-muted">
                 {liveData && liveData.summary.total_runs > 0 && showSample
                   ? "Displaying sample telemetry data."
                   : "No prior runs with recorded tokens found in this workspace. Displaying sample agent analytics."}
@@ -397,7 +459,7 @@ export function UsageView() {
               <button
                 type="button"
                 onClick={() => setShowSample(!showSample)}
-                className="text-xs font-medium text-accent hover:underline"
+                className="text-xs font-medium text-text hover:underline"
               >
                 {showSample ? "Switch to Live" : "View Sample"}
               </button>
@@ -502,21 +564,21 @@ export function UsageView() {
           </div>
 
           {/* Progress Bar Segments */}
-          <div className="flex h-3 w-full overflow-hidden rounded-md bg-card/60 p-0.5 border border-border">
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-raised p-0.5 border border-border">
             {metricMode === "tokens" ? (
               <>
                 <div
-                  className="h-full bg-blue-500 rounded-l transition-all"
+                  className="h-full bg-zinc-300 rounded-l transition-all"
                   style={{ width: `${tokenShares.inputPct}%` }}
                   title={`Input tokens: ${data.summary.input_tokens.toLocaleString()} (${tokenShares.inputPct}%)`}
                 />
                 <div
-                  className="h-full bg-emerald-500 transition-all"
+                  className="h-full bg-[#46b585] transition-all"
                   style={{ width: `${tokenShares.cachePct}%` }}
                   title={`Cached input: ${data.summary.cached_input_tokens.toLocaleString()} (${tokenShares.cachePct}%)`}
                 />
                 <div
-                  className="h-full bg-purple-500 rounded-r transition-all"
+                  className="h-full bg-zinc-500 rounded-r transition-all"
                   style={{ width: `${tokenShares.outputPct}%` }}
                   title={`Output tokens: ${data.summary.output_tokens.toLocaleString()} (${tokenShares.outputPct}%)`}
                 />
@@ -524,7 +586,7 @@ export function UsageView() {
             ) : (
               <>
                 <div
-                  className="h-full bg-indigo-500 rounded-l transition-all"
+                  className="h-full bg-zinc-300 rounded-l transition-all"
                   style={{ width: "90%" }}
                   title={`Standard cost: ${formatUsd(data.summary.standard_cost_usd)} (90%)`}
                 />
@@ -541,35 +603,35 @@ export function UsageView() {
           <div className="flex flex-wrap items-center gap-4 text-xs">
             {metricMode === "tokens" ? (
               <>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-                  <span className="text-muted">Input ({tokenShares.inputPct}%):</span>
-                  <span className="font-mono">{formatTokens(data.summary.input_tokens)}</span>
+                <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                  <span className="text-muted font-sans">Input ({tokenShares.inputPct}%):</span>
+                  <span className="text-text font-medium">{formatTokens(data.summary.input_tokens)}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  <span className="text-muted">Cache Read ({tokenShares.cachePct}%):</span>
-                  <span className="font-mono text-emerald-500 font-medium">
+                <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span className="h-2 w-2 rounded-full bg-[#46b585]" />
+                  <span className="text-muted font-sans">Cache Read ({tokenShares.cachePct}%):</span>
+                  <span className="text-[#46b585] font-semibold">
                     {formatTokens(data.summary.cached_input_tokens)}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-purple-500" />
-                  <span className="text-muted">Output ({tokenShares.outputPct}%):</span>
-                  <span className="font-mono">{formatTokens(data.summary.output_tokens)}</span>
+                <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span className="h-2 w-2 rounded-full bg-zinc-500" />
+                  <span className="text-muted font-sans">Output ({tokenShares.outputPct}%):</span>
+                  <span className="text-text font-medium">{formatTokens(data.summary.output_tokens)}</span>
                 </div>
               </>
             ) : (
               <>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-                  <span className="text-muted">Standard API rate (90%):</span>
-                  <span className="font-mono">{formatUsd(data.summary.standard_cost_usd)}</span>
+                <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                  <span className="text-muted font-sans">Standard API rate (90%):</span>
+                  <span className="text-text font-medium">{formatUsd(data.summary.standard_cost_usd)}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                  <span className="text-muted">Fast & Reasoning tier (10%):</span>
-                  <span className="font-mono">{formatUsd(data.summary.premium_cost_usd)}</span>
+                <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  <span className="text-muted font-sans">Fast & Reasoning tier (10%):</span>
+                  <span className="text-text font-medium">{formatUsd(data.summary.premium_cost_usd)}</span>
                 </div>
               </>
             )}
@@ -591,9 +653,9 @@ export function UsageView() {
                 </p>
               </div>
               {hoveredBar && (
-                <div className="rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-xs shadow-md">
+                <div className="rounded-md border border-border bg-surface-raised px-2.5 py-1 font-mono text-xs shadow-xs">
                   <span className="text-muted">{hoveredBar.date}: </span>
-                  <span className="font-bold text-text">
+                  <span className="font-semibold text-text">
                     {metricMode === "tokens"
                       ? `${hoveredBar.tokens.toLocaleString()} tokens`
                       : formatUsd(hoveredBar.cost_usd)}
@@ -618,53 +680,45 @@ export function UsageView() {
                   >
                     <defs>
                       <linearGradient id="gradInput" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.02} />
+                        <stop offset="5%" stopColor="#ffffff" stopOpacity={0.12} />
+                        <stop offset="95%" stopColor="#ffffff" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="gradCache" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                        <stop offset="5%" stopColor="#46b585" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#46b585" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="gradOutput" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#a855f7" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#a855f7" stopOpacity={0.02} />
+                        <stop offset="5%" stopColor="#71717a" stopOpacity={0.10} />
+                        <stop offset="95%" stopColor="#71717a" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
                     <XAxis
                       dataKey="shortDate"
-                      tick={{ fill: "#8b93a7", fontSize: 11 }}
+                      tick={{ fill: "#71717a", fontSize: 10.5 }}
                       axisLine={false}
                       tickLine={false}
+                      dy={4}
                     />
                     <YAxis
                       tickFormatter={(v: number) => formatTokens(v)}
-                      tick={{ fill: "#8b93a7", fontSize: 11 }}
+                      tick={{ fill: "#71717a", fontSize: 10.5 }}
                       axisLine={false}
                       tickLine={false}
-                      width={48}
+                      width={44}
+                      dx={-2}
                     />
                     <Tooltip
-                      cursor={{ stroke: "rgba(255, 255, 255, 0.15)", strokeWidth: 1, strokeDasharray: "3 3" }}
-                      contentStyle={{
-                        backgroundColor: "#12141a",
-                        borderColor: "rgba(255,255,255,0.12)",
-                        borderRadius: "10px",
-                        fontSize: "11px",
-                        color: "#f3f4f6",
-                      }}
-                      formatter={(value: unknown, name: unknown) => [
-                        typeof value === "number" ? value.toLocaleString() : String(value ?? ""),
-                        String(name ?? ""),
-                      ]}
+                      cursor={{ stroke: "rgba(255, 255, 255, 0.12)", strokeWidth: 1, strokeDasharray: "2 2" }}
+                      content={<ActivityTooltipContent metricMode={metricMode} />}
                     />
                     <Area
                       type="monotone"
                       dataKey="input_tokens"
                       name="Input"
                       stackId="1"
-                      stroke="#3b82f6"
-                      strokeWidth={2}
+                      stroke="#d4d4d8"
+                      strokeWidth={1.5}
                       fill="url(#gradInput)"
                     />
                     <Area
@@ -672,8 +726,8 @@ export function UsageView() {
                       dataKey="cached_input_tokens"
                       name="Cached"
                       stackId="1"
-                      stroke="#10b981"
-                      strokeWidth={2}
+                      stroke="#46b585"
+                      strokeWidth={1.5}
                       fill="url(#gradCache)"
                     />
                     <Area
@@ -681,8 +735,8 @@ export function UsageView() {
                       dataKey="output_tokens"
                       name="Output"
                       stackId="1"
-                      stroke="#a855f7"
-                      strokeWidth={2}
+                      stroke="#71717a"
+                      strokeWidth={1.5}
                       fill="url(#gradOutput)"
                     />
                   </AreaChart>
@@ -694,35 +748,27 @@ export function UsageView() {
                     }))}
                     margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
                     <XAxis
                       dataKey="shortDate"
-                      tick={{ fill: "#8b93a7", fontSize: 11 }}
+                      tick={{ fill: "#71717a", fontSize: 10.5 }}
                       axisLine={false}
                       tickLine={false}
+                      dy={4}
                     />
                     <YAxis
                       tickFormatter={(v: number) => `$${v.toFixed(2)}`}
-                      tick={{ fill: "#8b93a7", fontSize: 11 }}
+                      tick={{ fill: "#71717a", fontSize: 10.5 }}
                       axisLine={false}
                       tickLine={false}
-                      width={48}
+                      width={44}
+                      dx={-2}
                     />
                     <Tooltip
-                      cursor={{ fill: "rgba(255, 255, 255, 0.04)", rx: 8 }}
-                      contentStyle={{
-                        backgroundColor: "#12141a",
-                        borderColor: "rgba(255,255,255,0.12)",
-                        borderRadius: "10px",
-                        fontSize: "11px",
-                        color: "#f3f4f6",
-                      }}
-                      formatter={(value: unknown) => [
-                        typeof value === "number" ? formatUsd(value) : String(value ?? ""),
-                        "Est. Cost",
-                      ]}
+                      cursor={{ fill: "rgba(255, 255, 255, 0.03)" }}
+                      content={<ActivityTooltipContent metricMode={metricMode} />}
                     />
-                    <Bar dataKey="cost_usd" name="Cost ($)" fill="#6366f1" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="cost_usd" name="Cost ($)" fill="#e4e4e7" radius={[3, 3, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 )}
               </ResponsiveContainer>
@@ -739,7 +785,7 @@ export function UsageView() {
                 Distribution across agent runtimes
               </p>
             </div>
-            <div className="h-44 w-full" data-testid="usage-provider-pie">
+            <div className="relative h-44 w-full flex items-center justify-center" data-testid="usage-provider-pie">
               <ResponsiveContainer
                 width="100%"
                 height="100%"
@@ -758,51 +804,39 @@ export function UsageView() {
                     nameKey="name"
                     cx="50%"
                     cy="50%"
-                    innerRadius={42}
-                    outerRadius={68}
-                    paddingAngle={3}
+                    innerRadius={46}
+                    outerRadius={64}
+                    paddingAngle={4}
+                    stroke="#080808"
+                    strokeWidth={2}
                   >
-                    {data.providers.map((p, idx) => {
-                      const palette = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#3b82f6"];
-                      return <Cell key={p.provider} fill={palette[idx % palette.length]} />;
-                    })}
+                    {data.providers.map((p, idx) => (
+                      <Cell key={p.provider} fill={PROVIDER_PALETTE[idx % PROVIDER_PALETTE.length]} />
+                    ))}
                   </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#14171f",
-                      borderColor: "rgba(255,255,255,0.12)",
-                      borderRadius: "10px",
-                      fontSize: "11px",
-                      color: "#f3f4f6",
-                    }}
-                    formatter={(value: unknown) => [
-                      typeof value === "number"
-                        ? metricMode === "tokens"
-                          ? `${formatTokens(value)} tokens`
-                          : formatUsd(value)
-                        : String(value ?? ""),
-                      metricMode === "tokens" ? "Tokens" : "Cost",
-                    ]}
-                  />
+                  <Tooltip content={<ProviderPieTooltipContent metricMode={metricMode} />} />
                 </PieChart>
               </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-[9.5px] uppercase font-mono tracking-wider text-muted/70">Providers</span>
+                <span className="text-sm font-bold font-mono text-text">{data.providers.length}</span>
+              </div>
             </div>
-            <div className="space-y-1.5 text-xs">
+            <div className="space-y-1.5 pt-1 text-xs">
               {data.providers.map((p, idx) => {
-                const palette = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#3b82f6"];
                 const totalP = p.input_tokens + p.output_tokens + p.cached_input_tokens;
                 return (
-                  <div key={p.provider} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div key={p.provider} className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: palette[idx % palette.length] }}
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: PROVIDER_PALETTE[idx % PROVIDER_PALETTE.length] }}
                       />
-                      <span className="text-text font-medium">
+                      <span className="text-text font-medium truncate">
                         {p.label} ({p.runs_count} runs)
                       </span>
                     </div>
-                    <span className="font-mono text-muted">
+                    <span className="font-mono text-muted tabular-nums ml-2 shrink-0">
                       {metricMode === "tokens" ? formatTokens(totalP) : formatUsd(p.cost_usd)}
                     </span>
                   </div>
@@ -966,11 +1000,11 @@ export function UsageView() {
                         </td>
                         <td className="py-2.5 text-right">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-medium ${
                               m.cache_hit_rate > 0.2
-                                ? "bg-emerald-500/10 text-emerald-500"
+                                ? "bg-emerald-500/10 text-[#46b585] border border-emerald-500/20"
                                 : m.cache_hit_rate > 0
-                                  ? "bg-blue-500/10 text-blue-500"
+                                  ? "bg-white/5 text-zinc-300 border border-white/10"
                                   : "text-muted"
                             }`}
                           >
@@ -1005,11 +1039,11 @@ export function UsageView() {
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-muted">
-              <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Under pace
+              <span className="flex items-center gap-1.5 font-mono text-[11px]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#46b585]" /> Under pace
               </span>
-              <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-amber-500" /> On pace
+              <span className="flex items-center gap-1.5 font-mono text-[11px]">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> On pace
               </span>
             </div>
           </div>
@@ -1019,15 +1053,15 @@ export function UsageView() {
               const pct = lim.limit > 0 ? Math.min(100, Math.round((lim.used / lim.limit) * 100)) : 0;
               const paceColor =
                 lim.pace === "under"
-                  ? "text-emerald-500"
+                  ? "text-[#46b585]"
                   : lim.pace === "ahead"
-                    ? "text-rose-500"
+                    ? "text-[#e0563f]"
                     : "text-amber-500";
               const barColor =
                 lim.pace === "under"
-                  ? "bg-emerald-500"
+                  ? "bg-[#46b585]"
                   : lim.pace === "ahead"
-                    ? "bg-rose-500"
+                    ? "bg-[#e0563f]"
                     : "bg-amber-500";
 
               return (
@@ -1041,10 +1075,10 @@ export function UsageView() {
                       <span className="text-xs font-bold text-text">{lim.label}</span>
                     </div>
                     <span
-                      className={`text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded ${
+                      className={`text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded border ${
                         lim.status === "ready"
-                          ? "bg-emerald-500/10 text-emerald-500"
-                          : "bg-muted/10 text-muted"
+                          ? "bg-emerald-500/10 text-[#46b585] border-emerald-500/20"
+                          : "bg-surface-raised text-muted border-border"
                       }`}
                     >
                       {lim.status}

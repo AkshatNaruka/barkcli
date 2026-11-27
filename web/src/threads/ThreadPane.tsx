@@ -49,7 +49,7 @@ import {
   type PromptAttachment,
 } from "../lib/attachments";
 import { AssistantMessageCard, LiveAgentWorkingBubble, useElapsedSeconds } from "./AssistantMessageCard";
-import { StepExplorer } from "./StepExplorer";
+import { StepExplorer, parseStepEvent, stepSummary } from "./StepExplorer";
 import { DiffSummaryCard } from "./DiffSummaryCard";
 import { QueuedMessagesPanel, type QueuedMessage } from "./QueuedMessagesPanel";
 import { CodeBlock } from "./CodeBlock";
@@ -1026,35 +1026,91 @@ export function ThreadPane({
     updateRouteState({ panel: "changes" });
   };
 
-  // Details stay wherever the reader put them: a starting run never expands
-  // them, because the working bubble above already carries the live status.
-  const elapsedSeconds = useElapsedSeconds(chatBusy || Boolean(activeRun));
+  // Working bubble carries real-time status, active tool calls, command outputs, and steps
+  const isWorking = chatBusy || Boolean(activeRun);
+  const elapsedSeconds = useElapsedSeconds(isWorking);
   const lastEvent = displayEvents.length > 0 ? displayEvents[displayEvents.length - 1] : null;
-  const isLastEventAssistant = Boolean(
-    lastEvent && (lastEvent.kind === "assistant" || lastEvent.kind === "assistant_delta")
-  );
-  const showWorkingBubble = (chatBusy || Boolean(activeRun)) && !isLastEventAssistant;
+  const isStreamingDelta = Boolean(lastEvent && lastEvent.kind === "assistant_delta");
+  const showWorkingBubble = isWorking && !isStreamingDelta;
 
   const latestActivity = activityEvents.length > 0 ? activityEvents[activityEvents.length - 1] : null;
-  const workingStatusText = activeRun
-    ? `Building in worktree ${activeRun.worktree || ""}`
-    : latestActivity
-    ? (latestActivity.data?.name || latestActivity.text.slice(0, 60) || "Analyzing project…")
-    : "Thinking…";
+  const latestParsedActivity = latestActivity ? parseStepEvent(latestActivity) : null;
+  const latestActivitySummary = latestParsedActivity ? stepSummary(latestParsedActivity) : null;
+
+  const workingStatusText = (() => {
+    if (latestParsedActivity && latestActivitySummary) {
+      if (latestParsedActivity.kind === "command") {
+        return `Running: ${latestParsedActivity.command || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "analyze") {
+        return `Reading: ${latestParsedActivity.file || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "edit") {
+        return `Editing: ${latestParsedActivity.file || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "search") {
+        return `Searching: ${latestParsedActivity.query || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "find" || latestParsedActivity.kind === "inspect") {
+        return `Inspecting: ${latestParsedActivity.query || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "gate") {
+        return `Checking: ${latestParsedActivity.command || latestActivitySummary.value || latestParsedActivity.text}`;
+      }
+      if (latestParsedActivity.kind === "thought") {
+        return `Thinking: ${latestParsedActivity.title || latestParsedActivity.text}`;
+      }
+      return latestActivitySummary.value
+        ? `${latestActivitySummary.label}: ${latestActivitySummary.value}`
+        : latestActivitySummary.label || latestActivity?.text?.slice(0, 80) || "Working…";
+    }
+    if (activeRun) {
+      return activeRun.worktree ? `Building in worktree ${activeRun.worktree}…` : "Building…";
+    }
+    return "Thinking…";
+  })();
 
   const recentActivities = useMemo(() => {
-    return activityEvents.slice(-3).map((ev) => {
+    return activityEvents.slice(-4).map((ev) => {
+      const parsed = parseStepEvent(ev);
+      const summ = stepSummary(parsed);
       const isGate = ev.kind === "gate";
-      const rawLabel = isGate ? checkState(ev.data as any).label : ev.data?.name || ev.text.slice(0, 80) || ev.kind;
-      const label = typeof rawLabel === "string" ? rawLabel : JSON.stringify(rawLabel);
-      const lower = label.toLowerCase();
-      const isRead = lower.includes("read") || lower.includes("inspect") || lower.includes("search") || lower.includes("find");
-      const isExec = lower.includes("run") || lower.includes("bash") || lower.includes("terminal") || lower.includes("exec") || lower.includes("command");
-      const isFile = lower.includes("write") || lower.includes("edit") || lower.includes("patch") || lower.includes("file");
-      const icon = isGate ? "check" : isRead ? "eye" : isExec ? "terminal" : isFile ? "doc" : "spark";
+      const displayLabel = summ.value ? `${summ.label} ${summ.value}` : summ.label || ev.text || ev.kind;
+      const isRead = parsed.kind === "analyze";
+      const isExec = parsed.kind === "command";
+      const isFile = parsed.kind === "edit";
+      const icon = isGate ? "check" : isRead ? "eye" : isExec ? "terminal" : isFile ? "doc" : (summ.icon as any) || "spark";
       const color = isGate ? "text-success" : isRead ? "text-muted-strong" : isExec ? "text-warning" : isFile ? "text-accent-text" : "text-muted";
-      return { id: ev.id, label, icon, color, time: relativeTime(ev.created_at) };
+      return {
+        id: ev.id,
+        label: displayLabel,
+        icon,
+        color,
+        time: relativeTime(ev.created_at),
+        output: parsed.output,
+        command: parsed.command || (isExec ? summ.value : undefined),
+        file: parsed.file,
+      };
     });
+  }, [activityEvents]);
+
+  const latestOutputInfo = useMemo(() => {
+    for (let i = activityEvents.length - 1; i >= 0; i--) {
+      const parsed = parseStepEvent(activityEvents[i]);
+      if (parsed.output && parsed.output.trim()) {
+        return {
+          command: parsed.command || parsed.file || parsed.text,
+          output: parsed.output,
+        };
+      }
+    }
+    return null;
+  }, [activityEvents]);
+
+  const activityStepCount = useMemo(() => {
+    return activityEvents.filter(
+      (e) => e.kind === "tool_call" || e.kind === "file_change" || e.kind === "gate"
+    ).length;
   }, [activityEvents]);
 
   const wasBusyRef = useRef(false);
@@ -1881,6 +1937,24 @@ export function ThreadPane({
               });
             })()}
 
+            {showWorkingBubble && (
+              <LiveAgentWorkingBubble
+                backend={activeRun?.provider || backend}
+                statusText={workingStatusText}
+                elapsedSeconds={elapsedSeconds}
+                recentActivities={recentActivities}
+                latestCommand={latestOutputInfo?.command}
+                latestOutput={latestOutputInfo?.output}
+                steps={activityEvents}
+                stepCount={activityStepCount}
+                onOpenFile={(path, line) => {
+                  if (!inspectorOpen) onOpenInspector?.();
+                  updateRouteState({ panel: "changes", file: path });
+                  if (line != null) void openInEditor(path, line);
+                }}
+              />
+            )}
+
             </div>
           )}
 
@@ -1923,14 +1997,6 @@ export function ThreadPane({
                 </summary>
                 {activityOpen && (
                   <div className="thread-details-content space-y-3">
-                    {isWorking && (
-                      <LiveAgentWorkingBubble
-                        backend={activeRun?.provider || backend}
-                        statusText={workingStatusText}
-                        elapsedSeconds={elapsedSeconds}
-                        recentActivities={recentActivities}
-                      />
-                    )}
                     {(stepCount > 0 || isWorking) && (
                       <section aria-label="Steps">
                         <details className="thread-subdetails group/steps rounded-lg border border-border/50 bg-surface/20">

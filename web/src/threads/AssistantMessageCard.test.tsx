@@ -171,4 +171,60 @@ describe("AssistantMessageCard & LiveAgentWorkingBubble", () => {
     fireEvent.click(speakBtn);
     expect(speakMock).toHaveBeenCalled();
   });
+
+  it("renders live output preview when latestOutput is provided", () => {
+    render(
+      <LiveAgentWorkingBubble
+        backend="claude"
+        statusText="Running: cargo test"
+        elapsedSeconds={12}
+        latestCommand="cargo test --workspace"
+        latestOutput="running 12 tests\ntest result: ok. 12 passed"
+        recentActivities={[
+          {
+            id: "act-1",
+            label: "Run cargo test --workspace",
+            icon: "terminal",
+            color: "text-warning",
+            command: "cargo test --workspace",
+            output: "running 12 tests\ntest result: ok. 12 passed",
+          },
+        ]}
+      />
+    );
+
+    const preview = screen.getByTestId("live-output-preview");
+    expect(preview).toBeInTheDocument();
+    expect(screen.getByText("cargo test --workspace")).toBeInTheDocument();
+    expect(screen.getByText(/running 12 tests/)).toBeInTheDocument();
+  });
+
+  it("allows toggling steps explorer and inspecting intermediate outputs in LiveAgentWorkingBubble", () => {
+    const mockSteps: ThreadEvent[] = [
+      {
+        id: "step-1",
+        card_id: "card-1",
+        seq: 1,
+        kind: "tool_call",
+        author: "claude",
+        text: "Ran cargo build",
+        created_at: new Date().toISOString(),
+        data: { name: "shell", input: { command: "cargo build" }, output: "Compiling barkcli v0.1.0..." },
+      },
+    ];
+
+    render(
+      <LiveAgentWorkingBubble
+        backend="claude"
+        statusText="Running: cargo build"
+        elapsedSeconds={3}
+        steps={mockSteps}
+        stepCount={1}
+      />
+    );
+
+    expect(screen.getByText("All steps (1)")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("All steps (1)"));
+    expect(screen.getByText("Compiling barkcli v0.1.0...")).toBeInTheDocument();
+  });
 });

@@ -121,7 +121,7 @@ export function parseStepEvent(event: ThreadEvent): StepItem {
   return { id: event.id, kind: "generic", text: rawText || name || "Step", detail, output, status };
 }
 
-function stepSummary(step: StepItem): { icon: string; label: string; value?: string; meta?: string } {
+export function stepSummary(step: StepItem): { icon: string; label: string; value?: string; meta?: string } {
   switch (step.kind) {
     case "thought": return { icon: "spark", label: step.title || "Thought", value: step.body ? step.body.replace(/\s+/g, " ").slice(0, 90) : undefined };
     case "analyze": return { icon: "doc", label: "Read", value: step.file ? `${step.file}${step.lineRange ? ` ${step.lineRange}` : ""}` : step.text };
