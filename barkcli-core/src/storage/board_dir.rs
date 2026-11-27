@@ -5,13 +5,11 @@ use anyhow::{Context, Result};
 pub const BOARD_DIR_NAME: &str = ".board";
 
 pub fn find_board_dir_opt() -> Result<Option<PathBuf>> {
-    if let Ok(project) = std::env::var("BARKCLI_PROJECT") {
-        let p = PathBuf::from(project);
-        let candidate = p.join(BOARD_DIR_NAME);
-        if candidate.is_dir() {
-            return Ok(Some(candidate));
-        }
-    }
+    // Prefer a `.board` discovered by walking up from the current working
+    // directory. This keeps tests and in-project invocations anchored to the
+    // tree they are actually running in, even when BARKCLI_PROJECT is set by
+    // an outer harness (bark daemon, CI). Fall back to the env var only when
+    // no board is reachable from CWD.
     let cwd = std::env::current_dir().context("failed to get current directory")?;
     let mut current: Option<&Path> = Some(cwd.as_path());
     while let Some(dir) = current {
@@ -20,6 +18,13 @@ pub fn find_board_dir_opt() -> Result<Option<PathBuf>> {
             return Ok(Some(candidate));
         }
         current = dir.parent();
+    }
+    if let Ok(project) = std::env::var("BARKCLI_PROJECT") {
+        let p = PathBuf::from(project);
+        let candidate = p.join(BOARD_DIR_NAME);
+        if candidate.is_dir() {
+            return Ok(Some(candidate));
+        }
     }
     Ok(None)
 }
@@ -44,6 +49,15 @@ pub fn ensure_board_dir() -> Result<PathBuf> {
 }
 
 pub fn find_project_root() -> Result<PathBuf> {
+    // Prefer a board discovered from CWD (see find_board_dir_opt) so that
+    // in-project and test runs stay anchored to their own tree even when
+    // BARKCLI_PROJECT is set by an outer harness. Fall back to the env var
+    // only when no board is reachable from CWD.
+    if let Ok(board_dir) = find_board_dir() {
+        if let Some(parent) = board_dir.parent() {
+            return Ok(parent.to_path_buf());
+        }
+    }
     if let Ok(project) = std::env::var("BARKCLI_PROJECT") {
         let p = PathBuf::from(project);
         if p.is_dir() {
