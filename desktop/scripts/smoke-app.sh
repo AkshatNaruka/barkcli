@@ -10,7 +10,7 @@ APP="${1:-$ROOT/desktop/target/release/bundle/macos/Bark.app}"
 DESKTOP="$APP/Contents/MacOS/barkcli-desktop"
 SIDECAR="$APP/Contents/MacOS/barkcli"
 SMOKE_SECS="${BARKCLI_SMOKE_SECS:-20}"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/bark-smoke.XXXXXX")"
+TMP="$(mktemp -d "/tmp/bark-smoke.XXXXXX")"
 APP_PID=""
 
 dump_logs() {
