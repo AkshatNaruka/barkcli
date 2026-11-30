@@ -8796,7 +8796,21 @@ fn spawn_planning_turn(
     let skill = barkcli_core::skills::SkillRegistry::load_all(Some(&board_name))
         .ok()
         .and_then(|registry| registry.get("planning").map(|skill| skill.content.clone()));
-    let research_prompt = planning_prompt(&request_text, &card_id, skill.as_deref());
+    // Providers do not reliably surface a final Assistant event for plan
+    // agents, so the plan is handed back through one dedicated metadata file.
+    let plan_slug = barkcli_core::util::slug::to_slug(&card_id);
+    let plan_path = root.join(".board").join("plans").join(format!("{plan_slug}.json"));
+    if let Some(parent) = plan_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::remove_file(&plan_path);
+    let plan_path_display = plan_path.display().to_string();
+    let research_prompt = planning_prompt(
+        &request_text,
+        &card_id,
+        skill.as_deref(),
+        Some(&plan_path_display),
+    );
 
     let prepared = barkcli_core::runtime::chat::prepare_chat_in_root(
         &root,
@@ -8916,6 +8930,7 @@ fn spawn_planning_turn(
     let done_text = final_text.clone();
     let done_stream = stream_buffer.clone();
     let done_saw = saw_final.clone();
+    let done_plan_path = plan_path.clone();
     std::thread::spawn(move || {
         let outcome = handle.wait();
         let body = if done_saw.load(Ordering::SeqCst) {
@@ -8925,9 +8940,18 @@ fn spawn_planning_turn(
             // Assistant event. Reassemble the streamed answer from them.
             done_stream.lock().map(|v| v.clone()).unwrap_or_default()
         };
-        let proposal = parse_response(&body).ok().map(|plan| {
-            into_proposal(plan, &done_card, &done_card, &proposed_by)
-        }).or_else(|| {
+        let from_file = std::fs::read_to_string(&done_plan_path)
+            .ok()
+            .and_then(|text| parse_response(&text).ok());
+        let proposal = from_file
+            .or_else(|| parse_response(&body).ok())
+            .map(|plan| {
+                // The file is a one-shot handoff; do not let a later turn
+                // accidentally reuse the same plan.
+                let _ = std::fs::remove_file(&done_plan_path);
+                into_proposal(plan, &done_card, &done_card, &proposed_by)
+            })
+            .or_else(|| {
             // Offline fallback keeps the approval gate functional when the
             // agent is unavailable or ignores the JSON contract.
             let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&done_board);

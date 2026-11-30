@@ -46,11 +46,22 @@ pub struct ResearchPlan {
 /// The planner runs read-only in the checkout. It must research before it
 /// proposes, and it must return machine-readable JSON so the UI can render a
 /// real plan instead of a generic split.
-pub fn planning_prompt(request: &str, card_title: &str, skill: Option<&str>) -> String {
+pub fn planning_prompt(
+    request: &str,
+    card_title: &str,
+    skill: Option<&str>,
+    output_path: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str("You are Bark's planning agent. Produce a research-backed implementation plan.\n");
     out.push_str("RULES\n");
-    out.push_str("- Read-only: do NOT edit, create, or delete any file. Use your search/read tools.\n");
+    out.push_str("- Read-only: do NOT edit, create, or delete any project file. Use your search/read tools.\n");
+    if let Some(path) = output_path.filter(|p| !p.trim().is_empty()) {
+        out.push_str(&format!(
+            "- The ONLY file you may write is `{}`: write exactly the JSON object there. This is how Bark receives the plan; do not print it instead.\n",
+            path
+        ));
+    }
     out.push_str("- Research the repository first: find the files, tests, commands, and conventions that this request actually touches. Cite what you find in `research`.\n");
     out.push_str("- Do not invent a generic 'slice 1 + tests' split. Derive atomic steps from the request and the code you inspected.\n");
     out.push_str("- 2-6 steps, each independently implementable, with concrete acceptance criteria and a real gate command when the repo has one.\n");
@@ -279,9 +290,15 @@ mod tests {
 
     #[test]
     fn prompt_demands_research_and_carries_the_planning_skill() {
-        let prompt = planning_prompt("Add a ping route", "Ping", Some("- EARS requirements"));
+        let prompt = planning_prompt(
+            "Add a ping route",
+            "Ping",
+            Some("- EARS requirements"),
+            Some(".board/plans/ping.json"),
+        );
         assert!(prompt.contains("Research the repository first"));
         assert!(prompt.contains("do NOT edit"));
+        assert!(prompt.contains(".board/plans/ping.json"));
         assert!(prompt.contains("Return ONLY one JSON object"));
         assert!(prompt.contains("EARS requirements"));
         assert!(prompt.contains("Add a ping route"));
