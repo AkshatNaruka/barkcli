@@ -837,7 +837,7 @@ fn test_agent_config_provider_ollama() {
 
     let (out, _, ok) = run_board(&["agent", "config", "show"], &dir);
     assert!(ok, "agent config show failed: {}", out);
-    assert!(out.contains("localhost:11434"), "ollama base url missing: {}", out);
+    assert!(out.contains("127.0.0.1:11434"), "ollama base url missing: {}", out);
     assert!(out.contains("llama3.2"), "ollama model missing: {}", out);
 }
 

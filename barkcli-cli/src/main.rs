@@ -964,16 +964,16 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
         Some("show") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec show <id>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec show <id>"))?;
             barkcli_core::commands::spec::show(board, spec_id)
         }
         Some("create") | Some("new") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let title = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec create <title>"))?;
+            let title = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec create <title>"))?;
             let mut description = None;
             let mut priority = None;
-            let mut i = 3;
+            let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
                     "-d" | "--description" => { i += 1; description = args.get(i).map(|s| s.as_str()); }
@@ -987,11 +987,11 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
         Some("update") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec update <id> [options]"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec update <id> [options]"))?;
             let mut status = None;
             let mut priority = None;
             let mut description = None;
-            let mut i = 3;
+            let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
                     "-s" | "--status" => { i += 1; status = args.get(i).map(|s| s.as_str()); }
@@ -1006,36 +1006,36 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
         Some("delete") | Some("rm") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec delete <id>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec delete <id>"))?;
             barkcli_core::commands::spec::delete(board, spec_id)
         }
         Some("add-req") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec add-req <spec-id> <title>"))?;
-            let title = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec add-req <spec-id> <title>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec add-req <spec-id> <title>"))?;
+            let title = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec add-req <spec-id> <title>"))?;
             barkcli_core::commands::spec::add_requirement(board, spec_id, title)
         }
         Some("link-code") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
-            let req_id = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
-            let path = args.get(4).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
+            let req_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
+            let path = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
             barkcli_core::commands::spec::link_code(board, spec_id, req_id, path)
         }
         Some("link-task") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
-            let req_id = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
-            let task_id = args.get(4).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
+            let req_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
+            let task_id = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-task <spec-id> <req-id> <task-id>"))?;
             barkcli_core::commands::spec::link_task(board, spec_id, req_id, task_id)
         }
         Some("trace") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let spec_id = args.get(2).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec trace <id>"))?;
+            let spec_id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec trace <id>"))?;
             barkcli_core::commands::spec::trace(board, spec_id)
         }
         Some("coverage") => {
@@ -1046,7 +1046,7 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
         Some("scan-stale") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-            let files: Vec<String> = args[2..].iter()
+            let files: Vec<String> = args[1..].iter()
                 .filter(|s| !s.starts_with('-'))
                 .cloned()
                 .collect();
