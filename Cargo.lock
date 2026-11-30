@@ -194,6 +194,7 @@ dependencies = [
  "barkcli-claims",
  "barkcli-core",
  "barkcli-eval",
+ "barkcli-graph",
  "barkcli-protocol",
  "barkcli-sandbox",
  "barkcli-server",
@@ -228,6 +229,7 @@ name = "barkcli-core"
 version = "0.4.66"
 dependencies = [
  "anyhow",
+ "barkcli-graph",
  "chrono",
  "comfy-table",
  "fs2",
@@ -255,6 +257,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "barkcli-graph"
+version = "0.4.66"
+dependencies = [
+ "anyhow",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

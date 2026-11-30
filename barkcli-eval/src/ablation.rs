@@ -58,7 +58,7 @@ impl McpProfile {
 
     pub fn tool_count(self) -> usize {
         match self {
-            Self::Flat => 97,
+            Self::Flat => 101,
             Self::Planner | Self::Coder | Self::Evaluator => 12,
         }
     }
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn profiles_bound_tool_counts() {
-        assert_eq!(McpProfile::Flat.tool_count(), 97);
+        assert_eq!(McpProfile::Flat.tool_count(), 101);
         assert!(McpProfile::Coder.tool_count() <= 12);
         assert_eq!(AblationMatrix::default().configs.len(), 6);
     }

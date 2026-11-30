@@ -884,6 +884,14 @@ fn main() {
                 }
                 return;
             }
+            #[cfg(feature = "graph")]
+            "graph" => {
+                if let Err(e) = barkcli_graph::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
             #[cfg(feature = "protocol")]
             "acp" => {
                 if let Err(e) = barkcli_protocol::cli::run(&rest[1..].to_vec()) {

@@ -27,9 +27,9 @@ and is verified with the same deterministic test discipline.
 - [x] Checkpoint: protocol/claims tests + workspace tests
 
 ### Phase 3 — Context engineering & code graph
-- [ ] Task 3.1: `barkcli-graph` crate — deterministic observation masking, cache-stable prefix layout
-- [ ] Task 3.2: SQLite code graph + 3 MCP localization tools + file-backed initializer
-- [ ] Checkpoint: graph tests + workspace tests
+- [x] Task 3.1: `barkcli-graph` crate — deterministic observation masking, cache-stable prefix layout
+- [x] Task 3.2: SQLite code graph + 3 MCP localization tools + file-backed initializer
+- [x] Checkpoint: graph tests + workspace tests
 
 ### Phase 4 — Earned curated memory
 - [ ] Task 4.1: Gate-verified strategy distiller + noise filter + atomic ACE deltas (k<=4)

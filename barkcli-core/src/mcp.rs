@@ -1930,6 +1930,21 @@ impl McpServer {
                 }
             }),
             serde_json::json!({
+                "name": "graph_search_entity",
+                "description": "Find symbols/files in the local Rust/TS code graph.",
+                "inputSchema": {"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}
+            }),
+            serde_json::json!({
+                "name": "graph_traverse_deps",
+                "description": "Traverse dependencies from a code-graph entity.",
+                "inputSchema": {"type":"object","properties":{"id":{"type":"string"},"hops":{"type":"integer"}},"required":["id"]}
+            }),
+            serde_json::json!({
+                "name": "graph_slice_context",
+                "description": "Compact context slice for a query: matches plus one-hop dependencies.",
+                "inputSchema": {"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}
+            }),
+            serde_json::json!({
                 "name": "submit_spec_escalation",
                 "description": "Halt cleanly when a test spec is broken or conflicting. Requests human clarification instead of modifying tests to pass.",
                 "inputSchema": {
@@ -2154,6 +2169,9 @@ impl McpServer {
             "health" => self.tool_health(arguments),
             "guard_scan" => self.tool_guard_scan(arguments),
             "submit_spec_escalation" => self.tool_submit_spec_escalation(arguments),
+            "graph_search_entity" => self.tool_graph_search_entity(arguments),
+            "graph_traverse_deps" => self.tool_graph_traverse_deps(arguments),
+            "graph_slice_context" => self.tool_graph_slice_context(arguments),
             "receipt_list" => self.tool_receipt_list(arguments),
             "receipt_get" => self.tool_receipt_get(arguments),
             "receipt_verify" => self.tool_receipt_verify(arguments),
@@ -3678,6 +3696,28 @@ impl McpServer {
         let report = crate::commands::health::health()?;
         Ok(serde_json::to_value(&report).unwrap_or(serde_json::json!({})))
     }
+    fn tool_graph_search_entity(&self, args: Value) -> Result<Value> {
+        let root = crate::storage::board_dir::find_project_root()?;
+        let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+        let graph = barkcli_graph::CodeGraph::open(&root)?;
+        Ok(serde_json::to_value(graph.search(query, 20)?)?)
+    }
+
+    fn tool_graph_traverse_deps(&self, args: Value) -> Result<Value> {
+        let root = crate::storage::board_dir::find_project_root()?;
+        let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+        let hops = args.get("hops").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let graph = barkcli_graph::CodeGraph::open(&root)?;
+        Ok(serde_json::to_value(graph.traverse(id, hops)?)?)
+    }
+
+    fn tool_graph_slice_context(&self, args: Value) -> Result<Value> {
+        let root = crate::storage::board_dir::find_project_root()?;
+        let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+        let graph = barkcli_graph::CodeGraph::open(&root)?;
+        Ok(serde_json::to_value(graph.slice(query)?)?)
+    }
+
     /// P1.2: let an agent halt cleanly on a broken test spec instead of
     /// reward-hacking. The escalation is an append-only audit record and a
     /// thread event; it never edits tests or marks the card complete.
@@ -4301,7 +4341,7 @@ mod tests {
         let server = McpServer::new();
         let response = server.handle_tools_list(request("tools/list", serde_json::json!({})));
         let all = response.result.unwrap()["tools"].as_array().unwrap().clone();
-        assert_eq!(all.len(), 98);
+        assert_eq!(all.len(), 101);
 
         // Pure function: no env mutation, so parallel tests stay deterministic.
         let scoped = super::stage_scoped_tools_with_profile(all.clone(), "coder");
