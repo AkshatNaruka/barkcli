@@ -282,7 +282,7 @@ You (intent)  →  barkcli (plan)  →  Agent (work)  →  barkcli (review)  →
 ```
 
 1. **Intake** — describe what you want in plain language. `barkcli intake "Add OAuth login"`.
-2. **Plan** — agents propose a decomposition; you approve, edit, or reject. `barkcli plan <card>`.
+2. **Plan** — pick Plan mode in a thread and the agent researches the checkout read-only (files, tests, conventions), then proposes a grounded step-by-step plan with findings and risks. Approve and Run executes exactly that approved plan; Request Changes sends it back for another research pass. `barkcli plan <card>` does the same from the CLI.
 3. **Dispatch** — scoped packets (with file context + skills) go to agents. `barkcli dispatch`.
 4. **Review** — completed work is validated before it lands. `barkcli review`.
 5. **Merge** — you merge when review passes.

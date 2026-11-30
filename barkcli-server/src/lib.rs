@@ -6985,8 +6985,24 @@ async fn start_thread_run_handler(
         barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
             .map_err(|e| ServerError::internal(e.to_string()))?
     };
+    let mut run_request = req.run;
+    if let Some(plan_id) = req.plan_event_id.as_deref() {
+        // Approve and Run must execute the plan the user actually reviewed,
+        // not the raw follow-up text left in the composer.
+        let events = barkcli_core::threads::read_events_from_dir(&threads_dir, &card_id)
+            .unwrap_or_default();
+        if let Some(event) = events.iter().find(|event| event.id == plan_id) {
+            if let Some(prompt) = event
+                .data
+                .as_ref()
+                .and_then(|data| barkcli_core::agent::planning::prompt_from_proposal(data))
+            {
+                run_request.prompt = Some(prompt);
+            }
+        }
+    }
     let run = service
-        .start_for_card(&card_id, req.run, Some(sink))
+        .start_for_card(&card_id, run_request, Some(sink))
         .map_err(|e| ServerError::bad(e.to_string()))?;
     if let Some(plan_id) = req.plan_event_id {
         let event = barkcli_core::threads::ThreadEvent::new(&card_id,
@@ -8728,6 +8744,233 @@ fn persist_chat_event_at(
     let _ = tx.send(event.clone());
 }
 
+/// Start a research-and-plan turn. The agent runs read-only in the owning
+/// checkout, inspects the repository, and returns a structured plan. When it
+/// finishes we emit a `PlanProposed` event in the exact shape the existing
+/// approval gate already consumes. On any failure we fall back to the offline
+/// planner so Plan mode never leaves the user with nothing to approve.
+fn spawn_planning_turn(
+    state: Arc<AppState>,
+    card_id: String,
+    request_text: String,
+    root: std::path::PathBuf,
+    board_name: String,
+    provider: String,
+    model: Option<String>,
+    threads_dir: std::path::PathBuf,
+    proposed_by: String,
+) -> std::result::Result<String, ServerError> {
+    use barkcli_core::agent::planning::{into_proposal, parse_response, planning_prompt};
+
+    if state
+        .chat
+        .lock()
+        .map_err(|_| ServerError::internal("chat state is poisoned"))?
+        .contains_key(&card_id)
+    {
+        return Err(ServerError::bad(
+            "this thread is already working; stop it or wait before planning again",
+        ));
+    }
+
+    let registry = barkcli_core::runtime::ProviderRegistry::standard();
+    let adapter = registry
+        .get(&provider)
+        .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider}")))?;
+    let status = adapter.probe();
+    if !status.available {
+        return Err(ServerError::bad(format!(
+            "{} is not installed. Install it or choose another local agent.",
+            status.name
+        )));
+    }
+    if status.authenticated == Some(false) {
+        return Err(ServerError::bad(
+            status
+                .auth_hint
+                .clone()
+                .unwrap_or_else(|| format!("{} is not signed in.", status.name)),
+        ));
+    }
+
+    let skill = barkcli_core::skills::SkillRegistry::load_all(Some(&board_name))
+        .ok()
+        .and_then(|registry| registry.get("planning").map(|skill| skill.content.clone()));
+    let research_prompt = planning_prompt(&request_text, &card_id, skill.as_deref());
+
+    let prepared = barkcli_core::runtime::chat::prepare_chat_in_root(
+        &root,
+        &barkcli_core::runtime::ChatRequest {
+            card_id: card_id.clone(),
+            text: research_prompt,
+            provider: provider.clone(),
+            model: model.clone(),
+            files: Vec::new(),
+            board_name: Some(board_name.clone()),
+            planning: true,
+        },
+    )
+    .map_err(|error| ServerError::internal(error.to_string()))?;
+
+    let turn_id = prepared.turn_id.clone();
+    let final_text = Arc::new(StdMutex::new(String::new()));
+    let saw_final = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let tx_sink = state.thread_tx.clone();
+    let dir_sink = threads_dir.clone();
+    let card_sink = card_id.clone();
+    let turn_sink = turn_id.clone();
+    let provider_sink = provider.clone();
+    let final_sink = final_text.clone();
+    let saw_final_sink = saw_final.clone();
+    let sink: barkcli_core::runtime::EventSink = Arc::new(move |event| match event {
+        barkcli_core::runtime::RuntimeEvent::Assistant { text, partial } => {
+            if partial {
+                let mut delta = barkcli_core::threads::ThreadEvent::new(
+                    &card_sink,
+                    barkcli_core::threads::ThreadEventKind::AssistantDelta,
+                    &provider_sink,
+                    text.clone(),
+                    None,
+                );
+                delta.run_id = Some(turn_sink.clone());
+                delta.turn_id = Some(turn_sink.clone());
+                let _ = tx_sink.send(delta);
+            } else {
+                if let Ok(mut buffer) = final_sink.lock() {
+                    *buffer = text.clone();
+                }
+                saw_final_sink.store(true, Ordering::SeqCst);
+            }
+        }
+        barkcli_core::runtime::RuntimeEvent::ToolCall { .. } => {
+            let mut ev = barkcli_core::threads::ThreadEvent::new(
+                &card_sink,
+                barkcli_core::threads::ThreadEventKind::ToolCall,
+                &provider_sink,
+                event.summary(),
+                serde_json::to_value(&event).ok(),
+            );
+            ev.run_id = Some(turn_sink.clone());
+            ev.turn_id = Some(turn_sink.clone());
+            persist_chat_event_at(&dir_sink, &card_sink, &tx_sink, &ev);
+        }
+        barkcli_core::runtime::RuntimeEvent::Failed { message, .. } => {
+            let mut ev = barkcli_core::threads::ThreadEvent::new(
+                &card_sink,
+                barkcli_core::threads::ThreadEventKind::RunFailed,
+                &provider_sink,
+                message.clone(),
+                None,
+            );
+            ev.run_id = Some(turn_sink.clone());
+            ev.turn_id = Some(turn_sink.clone());
+            persist_chat_event_at(&dir_sink, &card_sink, &tx_sink, &ev);
+        }
+        _ => {}
+    });
+
+    let handle = adapter
+        .start(prepared.start.clone(), sink)
+        .map_err(|error| ServerError::bad(error.to_string()))?;
+    let pid = handle.pid();
+
+    let start_ev = {
+        let mut event = barkcli_core::threads::ThreadEvent::new(
+            &card_id,
+            barkcli_core::threads::ThreadEventKind::RunStarted,
+            &provider,
+            format!("{} is researching the project…", status.name),
+            Some(serde_json::json!({ "mode": "plan" })),
+        );
+        event.run_id = Some(turn_id.clone());
+        event.turn_id = Some(turn_id.clone());
+        persist_chat_event_at(&threads_dir, &card_id, &state.thread_tx, &event);
+    };
+    let _ = start_ev;
+
+    state
+        .chat
+        .lock()
+        .map_err(|_| ServerError::internal("chat state is poisoned"))?
+        .insert(
+            card_id.clone(),
+            ChatRuntime {
+                pid,
+                turn_id: turn_id.clone(),
+                provider: provider.clone(),
+            },
+        );
+
+    let done_state = state.clone();
+    let done_card = card_id.clone();
+    let done_dir = threads_dir.clone();
+    let done_turn = turn_id.clone();
+    let done_board = board_name.clone();
+    let done_provider = provider.clone();
+    let done_text = final_text.clone();
+    let done_saw = saw_final.clone();
+    std::thread::spawn(move || {
+        let outcome = handle.wait();
+        let body = if done_saw.load(Ordering::SeqCst) {
+            done_text.lock().map(|v| v.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let proposal = parse_response(&body).ok().map(|plan| {
+            into_proposal(plan, &done_card, &done_card, &proposed_by)
+        }).or_else(|| {
+            // Offline fallback keeps the approval gate functional when the
+            // agent is unavailable or ignores the JSON contract.
+            let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&done_board);
+            planner.propose(&done_board, &done_card, &proposed_by).ok()
+        });
+
+        if let Some(proposal) = proposal {
+            let mut event = barkcli_core::threads::ThreadEvent::new(
+                &done_card,
+                barkcli_core::threads::ThreadEventKind::PlanProposed,
+                "barkcli",
+                "Plan ready for review".to_string(),
+                serde_json::to_value(&proposal).ok(),
+            );
+            event.run_id = Some(done_turn.clone());
+            event.turn_id = Some(done_turn.clone());
+            persist_chat_event_at(&done_dir, &done_card, &done_state.thread_tx, &event);
+            let _ = done_state.tx.send("reload".to_string());
+        } else if let Err(error) = outcome {
+            let mut event = barkcli_core::threads::ThreadEvent::new(
+                &done_card,
+                barkcli_core::threads::ThreadEventKind::RunFailed,
+                &done_provider,
+                format!("Planning failed: {error}"),
+                None,
+            );
+            event.run_id = Some(done_turn.clone());
+            event.turn_id = Some(done_turn.clone());
+            persist_chat_event_at(&done_dir, &done_card, &done_state.thread_tx, &event);
+        }
+
+        let mut done = barkcli_core::threads::ThreadEvent::new(
+            &done_card,
+            // The web composer treats `chat_done` as the unlock sentinel for
+            // any `chat_*` turn, including research/planning turns.
+            barkcli_core::threads::ThreadEventKind::Custom("chat_done".into()),
+            "barkcli",
+            String::new(),
+            Some(serde_json::json!({ "turn_id": done_turn })),
+        );
+        done.run_id = Some(done_turn.clone());
+        done.turn_id = Some(done_turn.clone());
+        persist_chat_event_at(&done_dir, &done_card, &done_state.thread_tx, &done);
+        if let Ok(mut chat) = done_state.chat.lock() {
+            chat.remove(&done_card);
+        }
+    });
+
+    Ok(turn_id)
+}
+
 /// One read-only conversation turn with the selected local agent CLI.
 /// The provider runs in the project root with `plan` permissions; it never
 /// gets a worktree, a commit, or a merge. Build work still goes through the
@@ -8842,6 +9085,7 @@ async fn chat_thread_handler(
             model: req.model.clone(),
             files: req.files.clone(),
             board_name: Some(board_name.clone()),
+            planning: false,
         },
     )
     .map_err(|e| ServerError::bad(e.to_string()))?;
@@ -9385,17 +9629,45 @@ async fn create_thread_handler(
             }, Some(sink)))
             .map_err(|error| ServerError::bad(error.to_string()))?;
     } else {
-        let mut st = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
-        if let Ok(proposal) = st.propose(&board_name, &card_id, "planner") {
-            let plan_ev = barkcli_core::threads::ThreadEvent::new(
-                &card_id,
-                barkcli_core::threads::ThreadEventKind::PlanProposed,
-                "barkcli",
-                format!("Proposed plan with {} child tasks", proposal.children.len()),
-                Some(serde_json::to_value(&proposal).unwrap_or_default()),
-            );
-            let _ = barkcli_core::threads::append_event(&card_id, &plan_ev);
-            let _ = state.thread_tx.send(plan_ev);
+        // Plan mode: research the project with a read-only agent, then present
+        // a real plan for approval. The fallback inside spawn_planning_turn
+        // keeps the offline heuristic available if the agent cannot run.
+        let planner_provider = if b_name.is_empty() || b_name == "board" {
+            "opencode".to_string()
+        } else {
+            b_name.clone()
+        };
+        let planning_root = resolved_project_root
+            .as_deref()
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| default_root.clone());
+        let planner_threads_dir = planning_root.join(".board").join("threads");
+        if let Err(error) = spawn_planning_turn(
+            state.clone(),
+            card_id.clone(),
+            text.to_string(),
+            planning_root,
+            board_name.clone(),
+            planner_provider,
+            req.model.clone(),
+            planner_threads_dir,
+            "planner".to_string(),
+        ) {
+            // A hard failure still yields something reviewable rather than a
+            // dead thread; the user can Request Changes to refine it.
+            let mut st = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
+            if let Ok(proposal) = st.propose(&board_name, &card_id, "barkcli (offline)") {
+                let plan_ev = barkcli_core::threads::ThreadEvent::new(
+                    &card_id,
+                    barkcli_core::threads::ThreadEventKind::PlanProposed,
+                    "barkcli",
+                    format!("Offline plan (agent unavailable: {})", error.message),
+                    Some(serde_json::to_value(&proposal).unwrap_or_default()),
+                );
+                let _ = barkcli_core::threads::append_event(&card_id, &plan_ev);
+                let _ = state.thread_tx.send(plan_ev);
+            }
         }
     }
 
@@ -9463,8 +9735,8 @@ async fn post_thread_message_handler(
         .map_err(|e| ServerError::internal(e.to_string()))?;
     let _ = state.thread_tx.send(user_ev.clone());
 
-    // Planning is explicit and offline. Ordinary messages never infer execution
-    // approval from words such as "yes" or "proceed".
+    // Planning is explicit. Ordinary messages never infer execution approval
+    // from words such as "yes" or "proceed".
     if req.mode.as_deref() == Some("plan_first") {
         barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
             let card = board.cards.iter_mut().find(|card| card.id == card_id)
@@ -9474,23 +9746,33 @@ async fn post_thread_message_handler(
             card.touch();
             Ok(())
         }).map_err(|error| ServerError::bad(error.to_string()))?;
-        let proposal_json = if root == current_root {
-            let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
-            let proposal = planner.propose(&board_name, &card_id, "barkcli (offline)")
-                .map_err(|error| ServerError::bad(error.to_string()))?;
-            serde_json::to_value(proposal).ok()
-        } else {
-            // Cross-project thread: the offline planner is bound to the open
-            // project, so emit a lightweight plan instead of planning against
-            // the wrong board.
-            None
+        let planner_provider = match req.backend.as_deref().unwrap_or("").to_lowercase().as_str() {
+            "" | "board" => "opencode".to_string(),
+            "claude" => "claude-code".to_string(),
+            other => other.to_string(),
         };
-        let event = barkcli_core::threads::ThreadEvent::new(&card_id,
-            barkcli_core::threads::ThreadEventKind::PlanProposed, "barkcli", "Plan ready for review",
-            proposal_json);
-        barkcli_core::threads::append_event_to_dir(&threads_dir, &card_id, &event)
-            .map_err(|error| ServerError::internal(error.to_string()))?;
-        let _ = state.thread_tx.send(event);
+        if let Err(error) = spawn_planning_turn(
+            state.clone(),
+            card_id.clone(),
+            text.to_string(),
+            root.clone(),
+            board_name.clone(),
+            planner_provider,
+            req.model.clone(),
+            threads_dir.clone(),
+            "barkcli".to_string(),
+        ) {
+            let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
+            if let Ok(proposal) = planner.propose(&board_name, &card_id, "barkcli (offline)") {
+                let event = barkcli_core::threads::ThreadEvent::new(&card_id,
+                    barkcli_core::threads::ThreadEventKind::PlanProposed, "barkcli",
+                    format!("Offline plan (agent unavailable: {})", error.message),
+                    serde_json::to_value(&proposal).ok());
+                barkcli_core::threads::append_event_to_dir(&threads_dir, &card_id, &event)
+                    .map_err(|error| ServerError::internal(error.to_string()))?;
+                let _ = state.thread_tx.send(event);
+            }
+        }
     }
     let _ = state.tx.send("reload".into());
     return Ok(Json(serde_json::to_value(&user_ev).unwrap_or_default()));
