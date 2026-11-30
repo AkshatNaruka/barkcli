@@ -287,7 +287,7 @@ export default function FeaturesPage() {
               <p className="text-[#E5AA7A] mb-2">$ barkcli skills install rust-lang/clippy-fix</p>
               <p className="text-white/70">✓ Verified SHA-256 and locked into .board/skills.lock</p>
               <p className="text-[#E5AA7A] mb-2">$ barkcli tools list</p>
-              <p className="text-emerald-400">83 MCP tools active across stdio & HTTP</p>
+              <p className="text-emerald-400">97 MCP tools active across stdio & HTTP</p>
             </div>
           </div>
         </section>

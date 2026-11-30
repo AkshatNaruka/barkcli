@@ -4,7 +4,7 @@
 //
 // Do NOT hardcode counts anywhere — import MCP_TOOL_COUNT instead.
 
-export const MCP_TOOL_COUNT = 83;
+export const MCP_TOOL_COUNT = 97;
 
 export const MCP_TOOLS = [
   "agent_heartbeat",

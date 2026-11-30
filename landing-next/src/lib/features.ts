@@ -250,7 +250,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "15 world-class built-in engineering skills (TDD, debugging, refactoring, API design, SWE-bench)",
       "Install verified skills from skills.sh with SHA-256 lockfile pinning",
-      "83 standard MCP tools exposed over stdio and JSON-RPC HTTP",
+      "97 standard MCP tools exposed over stdio and JSON-RPC HTTP",
       "Auto-discovery of external agent binaries (e.g. fx, deepsec, agent-browser)",
       "Strict provenance tracking and tamper-proof execution guarantees",
       "Cross-agent compatibility with Claude Code, Cursor, Codex, and OpenCode",
@@ -263,7 +263,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       },
       {
         cmd: "barkcli tools list",
-        output: "Active MCP Tools: 83\nExternal Toolchain: fx, deepsec, agent-browser, ripgrep\nMode: Local stdio & loopback HTTP",
+        output: "Active MCP Tools: 97\nExternal Toolchain: fx, deepsec, agent-browser, ripgrep\nMode: Local stdio & loopback HTTP",
         desc: "Inspect available MCP tools and connected CLI helpers.",
       },
     ],
