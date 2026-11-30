@@ -16,6 +16,7 @@ Usage:
   barkcli graph traverse <entity-id> [--hops N]
   barkcli graph slice <query>
   barkcli graph mask <run-id> <observations.json>
+  barkcli graph memory retrieve <repo> <language> [--k N]
 ";
 
 pub fn run(args: &[String]) -> Result<()> {
@@ -57,6 +58,21 @@ pub fn run(args: &[String]) -> Result<()> {
             let graph = CodeGraph::open(&root)?;
             println!("{}", serde_json::to_string_pretty(&graph.traverse(&id, hops)?)?);
         }
+        "memory" => match args.get(1).map(String::as_str) {
+            Some("retrieve") => {
+                let repo = args.get(2).cloned().unwrap_or_default();
+                let language = args.get(3).cloned().unwrap_or_default();
+                let k = args
+                    .iter()
+                    .position(|arg| arg == "--k")
+                    .and_then(|i| args.get(i + 1))
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(4);
+                let store = crate::memory::StrategyStore::open(&root)?;
+                println!("{}", serde_json::to_string_pretty(&store.retrieve(&repo, &language, k)?)?);
+            }
+            _ => bail!("usage: barkcli graph memory retrieve <repo> <language>"),
+        },
         "mask" => {
             let run_id = args.get(1).cloned().unwrap_or_default();
             let path = args.get(2).cloned().unwrap_or_default();

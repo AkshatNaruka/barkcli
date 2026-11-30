@@ -32,9 +32,9 @@ and is verified with the same deterministic test discipline.
 - [x] Checkpoint: graph tests + workspace tests
 
 ### Phase 4 — Earned curated memory
-- [ ] Task 4.1: Gate-verified strategy distiller + noise filter + atomic ACE deltas (k<=4)
-- [ ] Task 4.2: Held-out generalization validation command
-- [ ] Checkpoint: memory tests + workspace tests
+- [x] Task 4.1: Gate-verified strategy distiller + noise filter + atomic ACE deltas (k<=4)
+- [x] Task 4.2: Held-out generalization validation command
+- [x] Checkpoint: memory tests + workspace tests
 
 ### Phase 5 — Test-time scaling & meta-harness
 - [ ] Task 5.1: `--mode race --on-fail-only` multi-attempt support with hybrid ranking
