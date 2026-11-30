@@ -6,8 +6,11 @@ import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, Projec
 
 const threadDetailCache = new Map<string, ThreadDetail>();
 
-function threadCacheKey(threadId: string, boardName?: string, scope?: string): string {
-  return `${scope || ""}:${boardName || ""}:${threadId}`;
+function threadCacheKey(threadId: string, _boardName?: string, _scope?: string): string {
+  // Thread content is global and resolved by the server across projects.
+  // Keying by id alone keeps a previously opened thread instant when the user
+  // switches checkouts, instead of flashing a skeleton on every click.
+  return threadId;
 }
 
 /** @internal test-only: clears the module thread detail cache. */

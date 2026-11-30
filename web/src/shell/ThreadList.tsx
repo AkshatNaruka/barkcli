@@ -10,6 +10,7 @@ import { ProjectAvatar } from "../components/ProjectAvatar";
 import { ProjectSourcesModal } from "../components/ProjectSourcesModal";
 import { ProjectPickerModal } from "../components/ProjectPickerModal";
 import { isDesktop, projectDisplayName, switchProject } from "../lib/desktop";
+import { takeHandoff, writeHandoff } from "../lib/handoff";
 
 import { PaneResizeHandle } from "../components/PaneResizeHandle";
 import { readLocal, writeLocal } from "../lib/drafts";
@@ -176,14 +177,24 @@ export function ThreadList({
     );
     if (elsewhere && isDesktop()) {
       setSwitching(true);
-      // The project switch lands on a new server origin, so sessionStorage
-      // cannot carry the selection. Put the thread in the landing hash instead.
+      // The project switch lands on a new server origin. Carry the selection
+      // both in the landing hash and in a port-independent one-shot cookie.
+      writeHandoff("thread", thread.id);
+      window.dispatchEvent(
+        new CustomEvent("bark-project-switching", {
+          detail: threadProject(thread, projectName) || "another project",
+        })
+      );
       const opened = await switchProject(
         targetRoot!,
         "chat",
         routeHash({ route: "chat", thread: thread.id })
       );
-      if (!opened) setSwitching(false);
+      if (!opened) {
+        takeHandoff("thread");
+        window.dispatchEvent(new Event("bark-project-switch-done"));
+        setSwitching(false);
+      }
       return;
     }
     navigate("chat", { board: boardName || undefined, thread: thread.id });
