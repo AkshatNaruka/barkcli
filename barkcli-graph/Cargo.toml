@@ -2,7 +2,7 @@
 name = "barkcli-graph"
 description = "Phase 3 context hygiene: observation masking, SQLite code graph, curated memory hooks"
 license = "MIT"
-version = "0.4.67"
+version = "0.4.68"
 edition = "2021"
 
 [dependencies]
