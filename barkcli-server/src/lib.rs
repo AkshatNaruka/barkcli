@@ -8829,7 +8829,7 @@ fn spawn_planning_turn(
         barkcli_core::runtime::RuntimeEvent::Assistant { text, partial } => {
             if partial {
                 if let Ok(mut buffer) = stream_sink.lock() {
-                    buffer.push_str(text);
+                    buffer.push_str(&text);
                 }
                 let mut delta = barkcli_core::threads::ThreadEvent::new(
                     &card_sink,
