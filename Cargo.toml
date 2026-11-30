@@ -6,6 +6,8 @@ members = [
     "barkcli-tui",
     "barkcli-server",
     "barkcli-eval",
+    "barkcli-verify",
+    "barkcli-sandbox",
 ]
 # The desktop shell builds separately (Tauri pulls its own dependency tree).
 exclude = ["desktop"]

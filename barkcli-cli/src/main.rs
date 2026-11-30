@@ -884,6 +884,22 @@ fn main() {
                 }
                 return;
             }
+            #[cfg(feature = "verify")]
+            "verify-gate" => {
+                if let Err(e) = barkcli_verify::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
+            #[cfg(feature = "sandbox")]
+            "sandbox" => {
+                if let Err(e) = barkcli_sandbox::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
             #[cfg(feature = "eval")]
             "eval" => {
                 if let Err(e) = barkcli_eval::cli::run(&rest[1..].to_vec()) {

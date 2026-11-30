@@ -1929,6 +1929,19 @@ impl McpServer {
                     "required": ["title","body"]
                 }
             }),
+            serde_json::json!({
+                "name": "submit_spec_escalation",
+                "description": "Halt cleanly when a test spec is broken or conflicting. Requests human clarification instead of modifying tests to pass.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "card_id": {"type":"string","description":"Card or thread id"},
+                        "reason": {"type":"string","description":"Why the spec cannot be satisfied honestly"},
+                        "test_paths": {"type":"array","items":{"type":"string"},"description":"Conflicting test files"}
+                    },
+                    "required": ["card_id","reason"]
+                }
+            }),
         ];
         let tools = stage_scoped_tools(tools);
         JsonRpcResponse {
@@ -2140,6 +2153,7 @@ impl McpServer {
             "agent_loop_status" => self.tool_agent_loop_status(arguments),
             "health" => self.tool_health(arguments),
             "guard_scan" => self.tool_guard_scan(arguments),
+            "submit_spec_escalation" => self.tool_submit_spec_escalation(arguments),
             "receipt_list" => self.tool_receipt_list(arguments),
             "receipt_get" => self.tool_receipt_get(arguments),
             "receipt_verify" => self.tool_receipt_verify(arguments),
@@ -3664,6 +3678,52 @@ impl McpServer {
         let report = crate::commands::health::health()?;
         Ok(serde_json::to_value(&report).unwrap_or(serde_json::json!({})))
     }
+    /// P1.2: let an agent halt cleanly on a broken test spec instead of
+    /// reward-hacking. The escalation is an append-only audit record and a
+    /// thread event; it never edits tests or marks the card complete.
+    fn tool_submit_spec_escalation(&self, args: Value) -> Result<Value> {
+        let card_id = args
+            .get("card_id")
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| anyhow::anyhow!("card_id is required"))?;
+        let reason = args
+            .get("reason")
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| anyhow::anyhow!("reason is required"))?;
+        let test_paths: Vec<String> = args
+            .get("test_paths")
+            .cloned()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        let root = crate::storage::board_dir::find_project_root()?;
+        let dir = root.join(".board").join("verify");
+        std::fs::create_dir_all(&dir)?;
+        let entry = serde_json::json!({
+            "card_id": card_id,
+            "reason": reason,
+            "test_paths": test_paths,
+            "status": "needs_human",
+            "created_at": chrono::Utc::now().to_rfc3339(),
+        });
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("escalations.jsonl"))?;
+        writeln!(file, "{}", serde_json::to_string(&entry)?)?;
+        let event = crate::threads::ThreadEvent::new(
+            card_id,
+            crate::threads::ThreadEventKind::Custom("spec_escalation".into()),
+            "agent",
+            reason.to_string(),
+            Some(entry.clone()),
+        );
+        let _ = crate::threads::append_event(card_id, &event);
+        Ok(entry)
+    }
+
     fn tool_guard_scan(&self, args: Value) -> Result<Value> {
         let root = crate::storage::board_dir::find_project_root()?;
         let config = crate::storage::config_store::read_config(&root.join(".board"))
@@ -4241,7 +4301,7 @@ mod tests {
         let server = McpServer::new();
         let response = server.handle_tools_list(request("tools/list", serde_json::json!({})));
         let all = response.result.unwrap()["tools"].as_array().unwrap().clone();
-        assert_eq!(all.len(), 97);
+        assert_eq!(all.len(), 98);
 
         // Pure function: no env mutation, so parallel tests stay deterministic.
         let scoped = super::stage_scoped_tools_with_profile(all.clone(), "coder");
@@ -4250,6 +4310,17 @@ mod tests {
         assert!(scoped.iter().all(|tool| tool["name"] != "milestone_list"));
         let flat = super::stage_scoped_tools_with_profile(all.clone(), "flat");
         assert_eq!(flat.len(), all.len());
+    }
+
+    #[test]
+    fn escalation_requires_card_id_and_reason() {
+        let server = McpServer::new();
+        assert!(server
+            .tool_submit_spec_escalation(serde_json::json!({ "reason": "broken test" }))
+            .is_err());
+        assert!(server
+            .tool_submit_spec_escalation(serde_json::json!({ "card_id": "card-1" }))
+            .is_err());
     }
 
     #[test]
