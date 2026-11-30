@@ -35,7 +35,7 @@ pub struct ResearchPlan {
     pub summary: String,
     #[serde(default)]
     pub research: Vec<String>,
-    #[serde(default)]
+    #[serde(default, alias = "tasks")]
     pub steps: Vec<ResearchStep>,
     #[serde(default)]
     pub risks: Vec<String>,

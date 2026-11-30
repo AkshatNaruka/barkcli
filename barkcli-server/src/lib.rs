@@ -8814,6 +8814,7 @@ fn spawn_planning_turn(
 
     let turn_id = prepared.turn_id.clone();
     let final_text = Arc::new(StdMutex::new(String::new()));
+    let stream_buffer = Arc::new(StdMutex::new(String::new()));
     let saw_final = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     let tx_sink = state.thread_tx.clone();
@@ -8822,10 +8823,14 @@ fn spawn_planning_turn(
     let turn_sink = turn_id.clone();
     let provider_sink = provider.clone();
     let final_sink = final_text.clone();
+    let stream_sink = stream_buffer.clone();
     let saw_final_sink = saw_final.clone();
     let sink: barkcli_core::runtime::EventSink = Arc::new(move |event| match event {
         barkcli_core::runtime::RuntimeEvent::Assistant { text, partial } => {
             if partial {
+                if let Ok(mut buffer) = stream_sink.lock() {
+                    buffer.push_str(text);
+                }
                 let mut delta = barkcli_core::threads::ThreadEvent::new(
                     &card_sink,
                     barkcli_core::threads::ThreadEventKind::AssistantDelta,
@@ -8909,13 +8914,16 @@ fn spawn_planning_turn(
     let done_board = board_name.clone();
     let done_provider = provider.clone();
     let done_text = final_text.clone();
+    let done_stream = stream_buffer.clone();
     let done_saw = saw_final.clone();
     std::thread::spawn(move || {
         let outcome = handle.wait();
         let body = if done_saw.load(Ordering::SeqCst) {
             done_text.lock().map(|v| v.clone()).unwrap_or_default()
         } else {
-            String::new()
+            // Some providers only stream deltas and never emit a final
+            // Assistant event. Reassemble the streamed answer from them.
+            done_stream.lock().map(|v| v.clone()).unwrap_or_default()
         };
         let proposal = parse_response(&body).ok().map(|plan| {
             into_proposal(plan, &done_card, &done_card, &proposed_by)
