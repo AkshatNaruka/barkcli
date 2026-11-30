@@ -58,7 +58,9 @@ vi.mock("../lib/hashnav", () => ({
   useRouteState: () => ({ route: "chat", thread: "thread-1" }),
 }));
 
-const switchProject = vi.fn(async (path: string) => ({ path, name: "ses" }));
+const switchProject = vi.fn(
+  async (path: string, _target?: string, _hash?: string) => ({ path, name: "ses" })
+);
 vi.mock("../lib/desktop", () => ({
   isDesktop: () => true,
   switchProject: (path: string, target?: string, hash?: string) => switchProject(path, target, hash),
