@@ -884,6 +884,22 @@ fn main() {
                 }
                 return;
             }
+            #[cfg(feature = "protocol")]
+            "acp" => {
+                if let Err(e) = barkcli_protocol::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
+            #[cfg(feature = "claims")]
+            "claims" => {
+                if let Err(e) = barkcli_claims::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
             #[cfg(feature = "verify")]
             "verify-gate" => {
                 if let Err(e) = barkcli_verify::cli::run(&rest[1..].to_vec()) {

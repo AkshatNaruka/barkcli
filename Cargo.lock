@@ -191,8 +191,10 @@ name = "barkcli"
 version = "0.4.66"
 dependencies = [
  "anyhow",
+ "barkcli-claims",
  "barkcli-core",
  "barkcli-eval",
+ "barkcli-protocol",
  "barkcli-sandbox",
  "barkcli-server",
  "barkcli-tui",
@@ -208,6 +210,17 @@ dependencies = [
  "sha2",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "barkcli-claims"
+version = "0.4.66"
+dependencies = [
+ "anyhow",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -242,6 +255,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "barkcli-protocol"
+version = "0.4.66"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

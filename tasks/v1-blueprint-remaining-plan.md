@@ -21,10 +21,10 @@ and is verified with the same deterministic test discipline.
 - [x] Checkpoint: verify/sandbox tests + workspace tests
 
 ### Phase 2 — Universal ACP & merge train v2
-- [ ] Task 2.1: `barkcli-protocol` crate — bidirectional ACP v1 client/server traits + JSON-RPC session/update + elicitation
-- [ ] Task 2.2: `barkcli-claims` crate — SQLite-WAL claim registry, scope-annotated DAG planner, AST ownership checks
-- [ ] Task 2.3: Topological merge train with integrated-HEAD re-gating and concurrent-change summary injection
-- [ ] Checkpoint: protocol/claims tests + workspace tests
+- [x] Task 2.1: `barkcli-protocol` crate — bidirectional ACP v1 client/server traits + JSON-RPC session/update + elicitation
+- [x] Task 2.2: `barkcli-claims` crate — SQLite-WAL claim registry, scope-annotated DAG planner, AST ownership checks
+- [x] Task 2.3: Topological merge train with integrated-HEAD re-gating and concurrent-change summary injection
+- [x] Checkpoint: protocol/claims tests + workspace tests
 
 ### Phase 3 — Context engineering & code graph
 - [ ] Task 3.1: `barkcli-graph` crate — deterministic observation masking, cache-stable prefix layout
