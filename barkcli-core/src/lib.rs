@@ -7,6 +7,7 @@ pub mod commands;
 pub mod context;
 pub mod context_file;
 pub mod editor;
+pub mod event_sourced;
 pub mod guard;
 pub mod harness;
 pub mod history;

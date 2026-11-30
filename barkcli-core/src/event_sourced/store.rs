@@ -67,6 +67,8 @@ pub(crate) struct InMemoryInner {
     /// Per-stream `stream_seq` counter (last assigned).
     pub(crate) stream_versions: HashMap<StreamId, u64>,
     pub(crate) receipts: HashMap<CommandId, CommandReceipt>,
+    /// P0.1: SHA-256 chain of accepted command receipts.
+    pub(crate) chain: Vec<super::receipt_chain::ChainEntry>,
     pub(crate) outbox: Vec<OutboxMessage>,
     pub(crate) checkpoints: HashMap<String, u64>,
 }
@@ -199,6 +201,16 @@ pub struct SqliteEventStore {
     conn: Mutex<Connection>,
 }
 
+/// Open (or create) the append-only event log for a project root.
+///
+/// Phase 0 blueprint P0.1: `.board/events.sqlite` is the durable source of
+/// truth; existing `*.board` YAML files remain the readable projection.
+pub fn open_project_event_store(root: &Path) -> Result<SqliteEventStore, EventSourcedError> {
+    let dir = root.join(".board");
+    std::fs::create_dir_all(&dir).map_err(|e| EventSourcedError::Store(e.to_string()))?;
+    SqliteEventStore::open(dir.join("events.sqlite"))
+}
+
 impl SqliteEventStore {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, EventSourcedError> {
         let conn = Connection::open(path).map_err(storage_error)?;
@@ -208,6 +220,12 @@ impl SqliteEventStore {
     pub fn in_memory() -> Result<Self, EventSourcedError> {
         let conn = Connection::open_in_memory().map_err(storage_error)?;
         Self::initialize(conn)
+    }
+
+    /// Verify every typed receipt in this store is chained and untampered.
+    pub fn verify_receipt_chain(&self) -> Result<(), EventSourcedError> {
+        let conn = self.lock_conn();
+        super::receipt_chain::verify_receipt_chain(&conn)
     }
 
     fn initialize(conn: Connection) -> Result<Self, EventSourcedError> {
@@ -260,6 +278,19 @@ impl SqliteEventStore {
                     CREATE TABLE IF NOT EXISTS projection_checkpoints (
                         name           TEXT PRIMARY KEY,
                         last_global_seq INTEGER NOT NULL
+                    );
+                    -- P0.1: append-only SHA-256 receipt chain. Never UPDATE or
+                    -- DELETE rows here; a broken chain is a tamper signal.
+                    CREATE TABLE IF NOT EXISTS receipt_chain (
+                        seq              INTEGER PRIMARY KEY,
+                        command_id       TEXT NOT NULL UNIQUE,
+                        command_type     TEXT NOT NULL,
+                        stream_id        TEXT NOT NULL,
+                        result_event_ids TEXT NOT NULL,
+                        payload_hash     TEXT NOT NULL,
+                        prev_hash        TEXT NOT NULL,
+                        hash             TEXT NOT NULL UNIQUE,
+                        accepted_at      TEXT NOT NULL
                     );
                     ",
                 )
@@ -615,4 +646,56 @@ pub(crate) fn append_in_sqlite(
 #[cfg(test)]
 pub(super) fn event_type_of(event: &NewEvent) -> &str {
     &event.event_type
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_sourced::event::NewEvent;
+    use serde_json::json;
+
+    fn temp_project(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "bark_eval_{}_{}",
+            tag,
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn project_event_store_is_append_only_and_replayable() {
+        let root = temp_project("event_store");
+        let store = open_project_event_store(&root).unwrap();
+        let db = root.join(".board").join("events.sqlite");
+        assert!(db.exists(), "event store must be created under .board/");
+
+        let created = NewEvent::new(
+            "card_created",
+            json!({ "card_id": "eval-1", "title": "Eval task" }),
+            Utc::now(),
+        );
+        let stored = store.append("card:eval-1", Some(0), &[created]).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].stream_seq, 1);
+        assert_eq!(store.stream_version("card:eval-1").unwrap(), 1);
+        assert_eq!(store.global_seq().unwrap(), 1);
+        assert_eq!(store.read_stream("card:eval-1", 0).unwrap().len(), 1);
+
+        // A stale expected version is rejected: the log is append-only and
+        // optimistic-concurrency guarded, never silently overwritten.
+        let moved = NewEvent::new("card_moved", json!({ "column": "doing" }), Utc::now());
+        assert!(store.append("card:eval-1", Some(0), &[moved.clone()]).is_err());
+        store.append("card:eval-1", Some(1), &[moved]).unwrap();
+        assert_eq!(store.stream_version("card:eval-1").unwrap(), 2);
+        assert_eq!(store.read_stream("card:eval-1", 1).unwrap().len(), 1);
+
+        // Durability: a fresh handle replays the same committed facts.
+        let reopened = SqliteEventStore::open(&db).unwrap();
+        assert_eq!(reopened.global_seq().unwrap(), 2);
+        assert_eq!(reopened.read_all(0, 10).unwrap().len(), 2);
+
+        std::fs::remove_dir_all(root).ok();
+    }
 }

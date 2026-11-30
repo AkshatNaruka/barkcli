@@ -83,6 +83,15 @@ impl EventSink for InMemoryEventStore {
                 return Err(EventSourcedError::DuplicateReceipt(receipt.command_id.clone()));
             }
             inner.receipts.insert(receipt.command_id.clone(), receipt.clone());
+            let prev = inner
+                .chain
+                .last()
+                .map(|entry| entry.hash.clone())
+                .unwrap_or_else(|| super::receipt_chain::GENESIS_HASH.to_string());
+            let seq = inner.chain.len() as u64 + 1;
+            inner
+                .chain
+                .push(super::receipt_chain::ChainEntry::new(seq, receipt, &prev));
         }
         for message in &batch.outbox {
             inner.outbox.push(message.clone());
@@ -173,6 +182,9 @@ fn commit_in_transaction(
             ],
         )
         .map_err(storage_error)?;
+        // P0.1: bind this receipt to the chain head inside the same
+        // transaction. A commit is only durable if its chain entry lands too.
+        super::receipt_chain::append_in_tx(conn, receipt)?;
     }
     for message in &batch.outbox {
         conn.execute(

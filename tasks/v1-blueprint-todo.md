@@ -28,7 +28,7 @@ Branch: `feat/v1-eval-foundation`. Plan: `tasks/v1-blueprint-plan.md`. Do not to
 **Estimated scope:** M
 
 ## Checkpoint A
-- [ ] Core tests green, board YAML projection verified, receipt tamper test passes
+- [x] Core tests green, board YAML projection verified, receipt tamper test passes
 
 ## Task 3: `barkcli-eval` crate + frozen RunRecord suite
 **Description:** Create workspace crate and 30 deterministic frozen Rust/TS task fixtures with git provenance and known-good oracles.
