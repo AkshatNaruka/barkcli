@@ -162,6 +162,7 @@ export function ThreadList({
         title: thread.title,
         pinned: Boolean(thread.pinned),
         settled: isSettled(thread),
+        board: thread.board,
       },
       x,
       y,

@@ -170,6 +170,10 @@ pub struct ThreadSummary {
     /// Display name of the project associated with this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_name: Option<String>,
+    /// Board file (without extension) that owns this thread's card. Lets the
+    /// navigator target the correct board even across projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
     /// Workspace strategy for this thread: "root", "worktree", or "scratch".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_strategy: Option<String>,
@@ -273,6 +277,21 @@ pub fn thread_path(card_id: &str) -> Result<PathBuf> {
 /// intentionally retained as audit evidence; this only deletes the transcript.
 pub fn delete_thread_file(card_id: &str) -> Result<bool> {
     let path = thread_path(card_id)?;
+    let existed = path.exists();
+    if existed {
+        std::fs::remove_file(&path)
+            .with_context(|| format!("failed to delete thread file {:?}", path))?;
+    }
+    let _ = std::fs::remove_file(path.with_extension("jsonl.lock"));
+    Ok(existed)
+}
+
+/// Remove a thread conversation file that lives inside an explicit project
+/// root (used when deleting a thread from another checkout).
+pub fn delete_thread_file_at(root: &std::path::Path, card_id: &str) -> Result<bool> {
+    let dir = root.join(".board").join("threads");
+    let safe_name = crate::util::slug::to_slug(card_id);
+    let path = dir.join(format!("{}.jsonl", safe_name));
     let existed = path.exists();
     if existed {
         std::fs::remove_file(&path)
@@ -387,6 +406,66 @@ pub fn load_or_init_thread(board_name: &str, card: &Card) -> Result<Vec<ThreadEv
     Ok(events)
 }
 
+/// Root-scoped variant of [`load_or_init_thread`] for threads that live in a
+/// different checkout than the one currently open.
+pub fn load_or_init_thread_at(
+    root: &std::path::Path,
+    board_name: &str,
+    card: &Card,
+) -> Result<Vec<ThreadEvent>> {
+    let dir = root.join(".board").join("threads");
+    let mut events = read_events_from_dir(&dir, &card.id)?;
+    if events.is_empty() {
+        let initial_text = match &card.description {
+            Some(d) if !d.trim().is_empty() => d.clone(),
+            _ => card.title.clone(),
+        };
+        let user_event = ThreadEvent::new(
+            &card.id,
+            ThreadEventKind::User,
+            "you",
+            initial_text,
+            Some(serde_json::json!({
+                "title": card.title,
+                "priority": card.priority,
+                "column": card.column,
+                "labels": card.labels,
+            })),
+        );
+        append_event_to_dir(&dir, &card.id, &user_event)?;
+        events.push(user_event);
+
+        let autopilot_path = root
+            .join(".board")
+            .join("orchestration")
+            .join(format!("{}_autopilot.json", board_name));
+        if let Ok(content) = std::fs::read_to_string(&autopilot_path) {
+            if let Ok(state) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(children) = state
+                    .get("proposals")
+                    .and_then(|p| p.get(&card.id))
+                    .and_then(|c| c.get("children"))
+                    .and_then(|c| c.as_array())
+                    .cloned()
+                {
+                    if !children.is_empty() {
+                        let plan_event = ThreadEvent::new(
+                            &card.id,
+                            ThreadEventKind::PlanProposed,
+                            "barkcli",
+                            format!("Proposed plan with {} child tasks", children.len()),
+                            Some(serde_json::json!({ "children": children })),
+                        );
+                        append_event_to_dir(&dir, &card.id, &plan_event)?;
+                        events.push(plan_event);
+                    }
+                }
+            }
+        }
+    }
+    Ok(events)
+}
+
 /// Thread classification with a pre-built liveness snapshot (preferred: one
 /// snapshot per board read instead of one per card).
 pub fn classify_status_group_with(
@@ -467,6 +546,7 @@ pub fn list_threads(board_name: &str) -> Result<Vec<ThreadSummary>> {
             pinned: card.pinned,
             project_root,
             project_name,
+            board: Some(board_name.to_string()),
             workspace_strategy,
         });
     }
@@ -517,6 +597,11 @@ pub fn list_threads_in_project(project_root: &std::path::Path) -> Result<Vec<Thr
         let Ok(board) = serde_yaml::from_str::<crate::models::Board>(&content) else {
             continue;
         };
+        let board_name = bp
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("board")
+            .to_string();
         for card in &board.cards {
             if !seen.insert(card.id.clone()) {
                 continue;
@@ -558,6 +643,7 @@ pub fn list_threads_in_project(project_root: &std::path::Path) -> Result<Vec<Thr
                 pinned: card.pinned,
                 project_root: project_root_str,
                 project_name,
+                board: Some(board_name.clone()),
                 workspace_strategy,
             });
         }

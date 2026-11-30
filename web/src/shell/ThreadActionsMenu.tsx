@@ -10,6 +10,8 @@ export interface ThreadActionTarget {
   title: string;
   pinned?: boolean;
   settled?: boolean;
+  /** Board that owns this thread. Falls back to the open board when absent. */
+  board?: string;
 }
 
 interface ThreadActionsMenuProps {
@@ -65,6 +67,9 @@ export function ThreadActionsMenu({
   const menu = useRef<HTMLDivElement>(null);
   const folderState = loadFolderState(boardName || "default");
   const currentFolderId = folderState.threadFolderMap[target.id] || null;
+  // Threads are global across projects, so mutate against the board that
+  // actually owns this thread rather than whichever project is open.
+  const mutationBoard = target.board || boardName || undefined;
 
   useEffect(() => {
     if (dialog) return;
@@ -120,7 +125,7 @@ export function ThreadActionsMenu({
 
   const pin = () =>
     void run(
-      () => updateThread(target.id, { board: boardName || undefined, pinned: !target.pinned }),
+      () => updateThread(target.id, { board: mutationBoard, pinned: !target.pinned }),
       () => {
         onChanged();
         onClose();
@@ -129,7 +134,7 @@ export function ThreadActionsMenu({
 
   const settle = () =>
     void run(
-      () => updateThread(target.id, { board: boardName || undefined, settled: !target.settled }),
+      () => updateThread(target.id, { board: mutationBoard, settled: !target.settled }),
       () => {
         onChanged();
         onClose();
@@ -140,7 +145,7 @@ export function ThreadActionsMenu({
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await forkThread(target.id, { board: boardName || undefined });
+    const result = await forkThread(target.id, { board: mutationBoard });
     setBusy(false);
     if (!result.ok || !result.threadId) {
       if (isMissingThread(result.error)) {
@@ -157,7 +162,7 @@ export function ThreadActionsMenu({
 
   const copy = async () => {
     setError(null);
-    const board = boardName ? `&board=${encodeURIComponent(boardName)}` : "";
+    const board = mutationBoard ? `&board=${encodeURIComponent(mutationBoard)}` : "";
     const link = `${window.location.origin}${window.location.pathname}#/chat?thread=${encodeURIComponent(target.id)}${board}`;
     if (await copyText(link)) {
       setCopied(true);
@@ -169,7 +174,7 @@ export function ThreadActionsMenu({
 
   const rename = () =>
     void run(
-      () => updateThread(target.id, { board: boardName || undefined, title: title.trim() }),
+      () => updateThread(target.id, { board: mutationBoard, title: title.trim() }),
       () => {
         onChanged();
         setDialog(null);
@@ -179,7 +184,7 @@ export function ThreadActionsMenu({
 
   const remove = () =>
     void run(
-      () => deleteThread(target.id, boardName || undefined),
+      () => deleteThread(target.id, mutationBoard),
       () => {
         onDeleted();
         setDialog(null);

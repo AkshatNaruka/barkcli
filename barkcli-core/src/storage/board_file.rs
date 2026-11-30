@@ -9,6 +9,57 @@ pub fn board_path(name: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{}.board", name)))
 }
 
+/// Resolve a board file path inside an explicit project root. Used by the
+/// desktop server to mutate threads that live in a *different* checkout than
+/// the one currently open.
+pub fn board_path_at(root: &std::path::Path, name: &str) -> PathBuf {
+    root.join(format!("{}.board", name))
+}
+
+/// Read a board that lives in an explicit project root.
+pub fn read_board_at(root: &std::path::Path, name: &str) -> Result<Board> {
+    let path = board_path_at(root, name);
+    let content =
+        std::fs::read_to_string(&path).context(format!("failed to read {}", path.display()))?;
+    let board: Board =
+        serde_yaml::from_str(&content).context(format!("failed to parse {}", path.display()))?;
+    Ok(board)
+}
+
+/// Atomically read-modify-write a board inside an explicit project root.
+pub fn update_board_at<F>(root: &std::path::Path, name: &str, f: F) -> Result<()>
+where
+    F: FnOnce(&mut Board) -> Result<()>,
+{
+    let path = board_path_at(root, name);
+    crate::util::lock::with_lock(&path, || {
+        let content = std::fs::read_to_string(&path)
+            .context(format!("failed to read {}", path.display()))?;
+        let mut board: Board = serde_yaml::from_str(&content)
+            .context(format!("failed to parse {}", path.display()))?;
+
+        f(&mut board)?;
+
+        let content =
+            serde_yaml::to_string(&board).context("failed to serialize board to YAML")?;
+        let dir = path
+            .parent()
+            .context("board path has no parent directory")?;
+        std::fs::create_dir_all(dir)
+            .context(format!("failed to create directory {}", dir.display()))?;
+        let temp_name = format!(".boardtmp.{}.{}", name, std::process::id());
+        let temp_path = dir.join(&temp_name);
+        std::fs::write(&temp_path, &content)
+            .context(format!("failed to write temp file {}", temp_path.display()))?;
+        std::fs::rename(&temp_path, &path).context(format!(
+            "failed to rename {} -> {}",
+            temp_path.display(),
+            path.display()
+        ))?;
+        Ok(())
+    })
+}
+
 pub fn board_dir() -> Result<PathBuf> {
     let root = find_project_root()?;
     Ok(root.join(".board"))

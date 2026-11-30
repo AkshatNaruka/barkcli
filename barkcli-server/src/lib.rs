@@ -6292,6 +6292,67 @@ async fn projects_handler(
     Ok(Json(serde_json::json!({ "projects": projects })))
 }
 
+/// Find the board (inside one project root) that owns `card_id`.
+fn thread_board_in_root(
+    root: &std::path::Path,
+    card_id: &str,
+) -> Option<(std::path::PathBuf, String)> {
+    let entries = std::fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("board") {
+            continue;
+        }
+        let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(board) = serde_yaml::from_str::<Board>(&content) {
+                if board.cards.iter().any(|c| c.id == card_id) {
+                    return Some((root.to_path_buf(), name.to_string()));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Locate the `(project_root, board)` that owns `card_id`. This makes the
+/// thread navigator's global, cross-project rows fully actionable: a thread
+/// shown from another checkout can still be renamed, settled, forked, or
+/// deleted instead of failing with a spurious "thread not found".
+fn resolve_thread_location(
+    card_id: &str,
+    requested_board: Option<&str>,
+) -> Option<(std::path::PathBuf, String)> {
+    let current_root = project_root_or_cwd();
+    // 1. The explicitly requested board in the current project.
+    if let Some(board) = requested_board {
+        let path = barkcli_core::storage::board_file::board_path_at(&current_root, board);
+        if path.exists() {
+            if let Ok(b) = barkcli_core::storage::board_file::read_board_at(&current_root, board) {
+                if b.cards.iter().any(|c| c.id == card_id) {
+                    return Some((current_root.clone(), board.to_string()));
+                }
+            }
+        }
+    }
+    // 2. Any board in the current project.
+    if let Some(found) = thread_board_in_root(&current_root, card_id) {
+        return Some(found);
+    }
+    // 3. Boards across recently opened projects.
+    for root in read_desktop_recent_project_roots() {
+        if root == current_root {
+            continue;
+        }
+        if let Some(found) = thread_board_in_root(&root, card_id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 async fn list_threads_handler(
     State(state): State<Arc<AppState>>,
     Query(params): Query<BoardQuery>,
@@ -6324,61 +6385,43 @@ async fn list_threads_handler(
 }
 
 async fn get_thread_handler(
-    State(state): State<Arc<AppState>>,
+    State(_state): State<Arc<AppState>>,
     Path(card_id): Path<String>,
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let board_name = resolve_board_name(&state, params.name)?;
-    let board = read_board(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
-    let mut card = board.cards.into_iter().find(|c| c.id == card_id);
-    let mut fallback_root = Some(project_root_or_cwd());
-
-    let events = if let Some(ref c) = card {
-        barkcli_core::threads::load_or_init_thread(&board_name, c)
-            .map_err(|e| ServerError::internal(e.to_string()))?
-    } else {
-        let mut found_events = barkcli_core::threads::read_events(&card_id).unwrap_or_default();
-        if found_events.is_empty() {
-            for recent_root in read_desktop_recent_project_roots() {
-                if let Ok(entries) = std::fs::read_dir(&recent_root) {
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if path.extension().and_then(|e| e.to_str()) == Some("board") {
-                            if let Ok(content) = std::fs::read_to_string(&path) {
-                                if let Ok(other_board) = serde_yaml::from_str::<Board>(&content) {
-                                    if let Some(other_card) =
-                                        other_board.cards.into_iter().find(|c| c.id == card_id)
-                                    {
-                                        card = Some(other_card);
-                                        fallback_root = Some(recent_root.clone());
-                                        let tdir = recent_root.join(".board").join("threads");
-                                        found_events = barkcli_core::threads::read_events_from_dir(
-                                            &tdir, &card_id,
-                                        )
-                                        .unwrap_or_default();
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if card.is_some() {
-                    break;
-                }
+    // Threads are global across projects, so resolve the card from whichever
+    // board/root actually owns it instead of assuming the open project.
+    let location = resolve_thread_location(&card_id, params.name.as_deref());
+    let (mut card, events, project_root) = match location {
+        Some((root, board_name)) => {
+            let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            let card = board.cards.into_iter().find(|c| c.id == card_id);
+            let events = match card.as_ref() {
+                Some(c) => barkcli_core::threads::load_or_init_thread_at(&root, &board_name, c),
+                None => Ok(Vec::new()),
             }
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+            (card, events, Some(root))
         }
-        found_events
+        None => (None, Vec::new(), None),
     };
+
+    let fallback_root = project_root.clone().or_else(|| Some(project_root_or_cwd()));
     let (project_root, project_name, workspace_strategy) =
         barkcli_core::threads::extract_thread_project_metadata(
             card.as_ref(),
             &events,
             fallback_root.as_deref(),
         );
-    let runs = barkcli_core::runtime::RuntimeStore::from_project()
-        .and_then(|store| store.list_runs(Some(&card_id)))
-        .unwrap_or_default();
+    let runs = match project_root.as_deref() {
+        Some(root) => {
+            barkcli_core::runtime::RuntimeStore::from_project_root(std::path::Path::new(root))
+                .and_then(|store| store.list_runs(Some(&card_id)))
+                .unwrap_or_default()
+        }
+        None => Vec::new(),
+    };
     Ok(Json(serde_json::json!({
         "id": card_id,
         "card": card,
@@ -6412,9 +6455,10 @@ async fn update_thread_handler(
     if req.title.is_none() && req.pinned.is_none() && req.settled.is_none() {
         return Err(ServerError::bad("no thread change requested"));
     }
-    let board_name = resolve_board_name(&state, req.board)?;
+    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())
+        .ok_or_else(|| ServerError::bad("thread not found"))?;
     let mut updated = None;
-    barkcli_core::storage::board_file::update_board(&board_name, |board| {
+    barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
         let card = board
             .cards
             .iter_mut()
@@ -6473,8 +6517,10 @@ async fn fork_thread_handler(
     Path(card_id): Path<String>,
     Json(req): Json<ForkThreadRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let board_name = resolve_board_name(&state, req.board)?;
-    let board = read_board(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
+    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())
+        .ok_or_else(|| ServerError::bad("thread not found"))?;
+    let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
+        .map_err(|e| ServerError::internal(e.to_string()))?;
     let original = board
         .cards
         .iter()
@@ -6482,7 +6528,8 @@ async fn fork_thread_handler(
         .cloned()
         .ok_or_else(|| ServerError::bad("thread not found"))?;
 
-    let mut events = barkcli_core::threads::read_events(&card_id)
+    let threads_dir = root.join(".board").join("threads");
+    let mut events = barkcli_core::threads::read_events_from_dir(&threads_dir, &card_id)
         .map_err(|e| ServerError::internal(e.to_string()))?;
     if let Some(event_id) = req.event_id.as_deref() {
         let index = events
@@ -6500,7 +6547,7 @@ async fn fork_thread_handler(
         .map(str::to_string)
         .unwrap_or_else(|| format!("{} (fork)", original.title));
     let mut new_id = String::new();
-    barkcli_core::storage::board_file::update_board(&board_name, |board| {
+    barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
         let existing: Vec<String> = board.cards.iter().map(|card| card.id.clone()).collect();
         new_id = barkcli_core::util::slug::unique_slug(&title, &existing);
         let mut card = original.clone();
@@ -6526,7 +6573,7 @@ async fn fork_thread_handler(
         );
         copy.seq = index as u64 + 1;
         copy.created_at = event.created_at.clone();
-        barkcli_core::threads::append_event(&new_id, &copy)
+        barkcli_core::threads::append_event_to_dir(&threads_dir, &new_id, &copy)
             .map_err(|e| ServerError::internal(e.to_string()))?;
     }
 
@@ -6543,7 +6590,6 @@ async fn delete_thread_handler(
     Path(card_id): Path<String>,
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let board_name = resolve_board_name(&state, params.name)?;
     if state.chat.lock().map(|chats| chats.contains_key(&card_id)).unwrap_or(false) {
         return Err(ServerError::bad("Stop the active reply before deleting this thread."));
     }
@@ -6555,24 +6601,26 @@ async fn delete_thread_handler(
     }) {
         return Err(ServerError::bad("Stop the active build before deleting this thread."));
     }
-    let board = read_board(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
-    if !board.cards.iter().any(|card| card.id == card_id) {
-        return Err(ServerError::bad("thread not found"));
-    }
-    barkcli_core::storage::board_file::update_board(&board_name, |board| {
+    let (root, board_name) = resolve_thread_location(&card_id, params.name.as_deref())
+        .ok_or_else(|| ServerError::bad("thread not found"))?;
+    barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
         board.cards.retain(|card| card.id != card_id);
         Ok(())
     })
     .map_err(|e| ServerError::internal(e.to_string()))?;
-    let _ = barkcli_core::threads::delete_thread_file(&card_id);
+    let _ = barkcli_core::threads::delete_thread_file_at(&root, &card_id);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
 async fn list_thread_runs_handler(
     Path(card_id): Path<String>,
+    Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let runs = barkcli_core::runtime::RuntimeStore::from_project()
+    let root = resolve_thread_location(&card_id, params.name.as_deref())
+        .map(|(root, _board)| root)
+        .unwrap_or_else(project_root_or_cwd);
+    let runs = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|e| ServerError::internal(e.to_string()))?
         .list_runs(Some(&card_id))
         .map_err(|e| ServerError::internal(e.to_string()))?;
@@ -9343,15 +9391,24 @@ async fn post_thread_message_handler(
             "attachments": req.attachments,
         })),
     );
-    barkcli_core::threads::append_event(&card_id, &user_ev)
+    let current_root = project_root_or_cwd();
+    let (root, board_name) = match resolve_thread_location(&card_id, req.board.as_deref()) {
+        Some(location) => location,
+        None => (
+            current_root.clone(),
+            resolve_board_name(&state, req.board)?,
+        ),
+    };
+
+    let threads_dir = root.join(".board").join("threads");
+    barkcli_core::threads::append_event_to_dir(&threads_dir, &card_id, &user_ev)
         .map_err(|e| ServerError::internal(e.to_string()))?;
     let _ = state.thread_tx.send(user_ev.clone());
 
-    let board_name = resolve_board_name(&state, req.board)?;
     // Planning is explicit and offline. Ordinary messages never infer execution
     // approval from words such as "yes" or "proceed".
     if req.mode.as_deref() == Some("plan_first") {
-        barkcli_core::storage::board_file::update_board(&board_name, |board| {
+        barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
             let card = board.cards.iter_mut().find(|card| card.id == card_id)
                 .ok_or_else(|| anyhow::anyhow!("thread card not found"))?;
             let previous = card.description.clone().unwrap_or_default();
@@ -9359,13 +9416,22 @@ async fn post_thread_message_handler(
             card.touch();
             Ok(())
         }).map_err(|error| ServerError::bad(error.to_string()))?;
-        let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
-        let proposal = planner.propose(&board_name, &card_id, "barkcli (offline)")
-            .map_err(|error| ServerError::bad(error.to_string()))?;
+        let proposal_json = if root == current_root {
+            let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
+            let proposal = planner.propose(&board_name, &card_id, "barkcli (offline)")
+                .map_err(|error| ServerError::bad(error.to_string()))?;
+            serde_json::to_value(proposal).ok()
+        } else {
+            // Cross-project thread: the offline planner is bound to the open
+            // project, so emit a lightweight plan instead of planning against
+            // the wrong board.
+            None
+        };
         let event = barkcli_core::threads::ThreadEvent::new(&card_id,
             barkcli_core::threads::ThreadEventKind::PlanProposed, "barkcli", "Plan ready for review",
-            serde_json::to_value(proposal).ok());
-        barkcli_core::threads::append_event(&card_id, &event).map_err(|error| ServerError::internal(error.to_string()))?;
+            proposal_json);
+        barkcli_core::threads::append_event_to_dir(&threads_dir, &card_id, &event)
+            .map_err(|error| ServerError::internal(error.to_string()))?;
         let _ = state.thread_tx.send(event);
     }
     let _ = state.tx.send("reload".into());
@@ -9386,11 +9452,19 @@ async fn stream_thread_handler(
     // are replayed rather than lost. Clients deduplicate persisted event ids.
     let rx = state.thread_tx.subscribe();
     let after_seq = params.after_seq.unwrap_or(0);
-    let existing_events = barkcli_core::threads::read_events(&card_id)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|ev| ev.seq == 0 || ev.seq > after_seq)
-        .collect::<Vec<_>>();
+    // Resolve the owning root so cross-project threads replay from the right
+    // transcript instead of the open project's thread directory.
+    let existing_events = match resolve_thread_location(&card_id, None) {
+        Some((root, _)) => barkcli_core::threads::read_events_from_dir(
+            &root.join(".board").join("threads"),
+            &card_id,
+        ),
+        None => barkcli_core::threads::read_events(&card_id),
+    }
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|ev| ev.seq == 0 || ev.seq > after_seq)
+    .collect::<Vec<_>>();
     let cid = card_id.clone();
     let initial_stream = futures::stream::iter(existing_events.into_iter().map(|ev| {
         Ok(Event::default().json_data(&ev).unwrap_or_else(|_| Event::default().data("{}")))
@@ -10568,6 +10642,47 @@ cards:
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].kind, barkcli_core::threads::ThreadEventKind::User);
         }
+    }
+
+    #[tokio::test]
+    async fn thread_actions_resolve_cards_in_other_boards_of_the_same_project() {
+        let project = with_temp_project();
+        std::fs::write(
+            project.root().join("main.board"),
+            "title: main\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+        )
+        .unwrap();
+        std::fs::write(
+            project.root().join("tasks.board"),
+            "title: tasks\ncolumns:\n- id: todo\n  name: Todo\ncards:\n- id: add-login-feature\n  title: Add login feature\n  column: todo\n",
+        )
+        .unwrap();
+
+        // The navigator renders global rows while the currently-open board is
+        // `main`; the card actually lives in `tasks`. Mutations must locate it
+        // instead of returning a spurious "thread not found".
+        let app = Router::new()
+            .route(
+                "/api/threads/{id}",
+                axum::routing::patch(update_thread_handler).delete(delete_thread_handler),
+            )
+            .with_state(test_state(None));
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/threads/add-login-feature?name=main")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "delete should resolve the card's real board");
+        let board =
+            barkcli_core::storage::board_file::read_board_at(project.root(), "tasks").unwrap();
+        assert!(!board.cards.iter().any(|c| c.id == "add-login-feature"));
     }
 
     #[tokio::test]

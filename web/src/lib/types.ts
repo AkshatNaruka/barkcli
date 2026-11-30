@@ -332,6 +332,8 @@ export interface ThreadSummary {
   project_root?: string | null;
   /** Bound project display name for this thread. */
   project_name?: string;
+  /** Board file (without extension) that owns this thread's card. */
+  board?: string;
   /** Workspace strategy for this thread: "root", "worktree", or "scratch". */
   workspace_strategy?: "root" | "worktree" | "scratch" | string;
 }
