@@ -42,10 +42,10 @@ and is verified with the same deterministic test discipline.
 - [x] Checkpoint: runner tests + workspace tests
 
 ### Phase 6 — Compounding loops
-- [ ] Task 6.1: `barkcli optimize` Karpathy-style metric ratchet + `results.tsv`
-- [ ] Task 6.2: `barkcli refine` snapshotted harness refinement + sleep-time skill factory
-- [ ] Task 6.3: RL-ready message-graph `RunRecord` exporter (`barkcli eval export`)
-- [ ] Final checkpoint: full workspace + web tests, README/docs parity, push
+- [x] Task 6.1: `barkcli optimize` Karpathy-style metric ratchet + `results.tsv`
+- [x] Task 6.2: `barkcli refine` snapshotted harness refinement + sleep-time skill factory
+- [x] Task 6.3: RL-ready message-graph `RunRecord` exporter (`barkcli eval export`)
+- [x] Final checkpoint: full workspace + web tests, README/docs parity, push
 
 ## Architecture decisions
 - New subsystems are workspace crates compiled into the single `barkcli` binary.

@@ -375,6 +375,15 @@ Evaluation (Phase 0 eval foundation)
                                 Flags: BARK_CONTEXT_MODE=auto|human|off,
                                 BARK_MCP_PROFILE=flat|planner|coder|evaluator,
                                 BARK_EVAL_MATRIX=1
+  barkcli eval race|meta        Fail-only racing / offline meta-harness
+  barkcli eval optimize ...     Karpathy-style metric ratchet (results.tsv)
+  barkcli eval refine snapshot  Snapshot mutable harness state
+  barkcli eval export --run-id ID --format verifiers|lego-rl
+  barkcli verify-gate oracle pin|check | contract init | lint <files>
+  barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
+  barkcli acp --demo <json-rpc>  ACP v1 JSON-RPC server (T3 Code / Zed / JetBrains)
+  barkcli claims acquire|release|plan|verify
+  barkcli graph index|search|traverse|slice|mask|memory retrieve
   barkcli eval --help           Full flag reference
 
 Card operations (board-agnostic; legacy `barkcli <board> <cmd>` also works)

@@ -6,6 +6,9 @@
 //! `BARK_EVAL_LIVE=1` and is intentionally kept out of the default path.
 
 pub mod ablation;
+pub mod export;
+pub mod optimize;
+pub mod refine;
 pub mod cli;
 pub mod metrics;
 pub mod meta;
@@ -15,6 +18,9 @@ pub mod suite;
 pub mod tamper;
 
 pub use ablation::{AblationMatrix, ContextMode, McpProfile};
+pub use export::{export_run, ExportRecord, MessageNode};
+pub use optimize::{append_results, ratchet, OptimizeIteration};
+pub use refine::{skill_candidate, snapshot, HarnessSnapshot, SkillCandidate};
 pub use metrics::{AggregatedMetrics, SeedMetrics};
 pub use meta::{MetaProposal, validate_held_out};
 pub use race::{race, RaceAttempt, RaceResult};
