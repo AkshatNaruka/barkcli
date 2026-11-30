@@ -81,12 +81,41 @@ fn git_in(root: &PathBuf, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Create a worktree for `branch`, reusing the branch when it already exists.
+///
+/// A failed run releases its worktree but intentionally keeps the branch so the
+/// work can be inspected. A manual cleanup can also remove a worktree without
+/// deleting its branch. In both cases the branch is an orphan: no worktree
+/// checks it out, so a new attempt can safely reuse it instead of failing.
+/// Reusing preserves any commits the abandoned attempt made.
+fn create_worktree_from_branch(root: &PathBuf, path: &PathBuf, branch: &str) -> Result<()> {
+    let path_arg = path.to_str().context("non-utf8 worktree path")?;
+    let branch_exists = !git_in(root, &["branch", "--list", branch])?.is_empty();
+
+    if branch_exists {
+        let checked_out = list_worktrees_in(root)?
+            .iter()
+            .any(|(_, other_branch, _)| other_branch == branch);
+        if checked_out {
+            anyhow::bail!(
+                "branch '{}' is already checked out in another worktree; release that worktree before starting a new attempt",
+                branch
+            );
+        }
+        // Reuse the existing branch, keeping any work committed on it.
+        git_in(root, &["worktree", "add", path_arg, branch])?;
+    } else {
+        git_in(root, &["worktree", "add", path_arg, "-b", branch])?;
+    }
+    Ok(())
+}
+
 /// Acquire an isolated worktree for a task.
 ///
-/// Creates `.board/worktrees/<slug>` on a fresh branch `bark/<slug>`
-/// from HEAD. Safe even when the main checkout has uncommitted changes
-/// (worktrees are isolated and do not inherit the working tree).
-/// Fails if the slug is invalid or the worktree/branch already exists.
+/// Creates `.board/worktrees/<slug>` on branch `bark/<slug>` from HEAD.
+/// Safe even when the main checkout has uncommitted changes (worktrees are
+/// isolated and do not inherit the working tree). An orphan branch left by a
+/// previous attempt is reused rather than blocking the new worktree.
 /// Enforces `MAX_CONCURRENT_WORKTREES`.
 pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
     let clean_slug = sanitize_slug(slug)?;
@@ -123,25 +152,7 @@ pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
     }
 
     let branch = format!("bark/{}", clean_slug);
-    // Fail if branch already exists (resume path should reuse explicitly).
-    let branches = git_in(&root, &["branch", "--list", &branch])?;
-    if !branches.is_empty() {
-        anyhow::bail!(
-            "branch '{}' already exists; remove it or resume the existing session",
-            branch
-        );
-    }
-
-    git_in(
-        &root,
-        &[
-            "worktree",
-            "add",
-            path.to_str().context("non-utf8 worktree path")?,
-            "-b",
-            &branch,
-        ],
-    )?;
+    create_worktree_from_branch(&root, &path, &branch)?;
 
     // Configure shared build cache (e.g. symlinking target) to conserve disk and memory
     let _ = setup_shared_build_cache(&path);
@@ -336,6 +347,15 @@ pub fn prune_stale_worktrees() -> Result<usize> {
                 if !active_paths.contains(&path) {
                     if std::fs::remove_dir_all(&path).is_ok() {
                         pruned_count += 1;
+                        // Removing an unregistered worktree directory can leave
+                        // its branch orphaned. Delete it so a later attempt with
+                        // the same slug is not blocked by `git worktree add -b`.
+                        if let Some(slug) = path.file_name().and_then(|name| name.to_str()) {
+                            if sanitize_slug(slug).is_ok() {
+                                let branch = format!("bark/{}", slug);
+                                let _ = git_in(&project_root()?, &["branch", "-D", &branch]);
+                            }
+                        }
                     }
                 }
             }
@@ -413,5 +433,69 @@ mod tests {
         assert!(sanitize_slug(".hidden").is_err());
         assert!(sanitize_slug("trailing.").is_err());
         assert!(sanitize_slug("   ").is_err());
+    }
+
+    fn temp_repo() -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "bark-worktree-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        git_in(&root, &["init", "-q"]).unwrap();
+        std::fs::write(root.join("README"), "init\n").unwrap();
+        git_in(&root, &["add", "README"]).unwrap();
+        git_in(
+            &root,
+            &[
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "user.name=Test",
+                "commit",
+                "-qm",
+                "init",
+            ],
+        )
+        .unwrap();
+        root
+    }
+
+    fn worktree_path(root: &PathBuf, slug: &str) -> PathBuf {
+        let path = root.join(".board").join("worktrees").join(slug);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn test_create_worktree_from_branch_creates_new_branch() {
+        let root = temp_repo();
+        let path = worktree_path(&root, "fresh");
+        create_worktree_from_branch(&root, &path, "bark/fresh").unwrap();
+        assert!(path.join("README").exists());
+        assert_eq!(git_in(&path, &["branch", "--show-current"]).unwrap(), "bark/fresh");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn test_create_worktree_from_branch_reuses_orphan_branch() {
+        let root = temp_repo();
+        // Simulate a failed run whose worktree was removed but branch survived.
+        git_in(&root, &["branch", "bark/orphan"]).unwrap();
+        let path = worktree_path(&root, "orphan");
+        create_worktree_from_branch(&root, &path, "bark/orphan").unwrap();
+        assert!(path.join("README").exists());
+        assert_eq!(git_in(&path, &["branch", "--show-current"]).unwrap(), "bark/orphan");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn test_create_worktree_from_branch_rejects_checked_out_branch() {
+        let root = temp_repo();
+        let first = worktree_path(&root, "first");
+        create_worktree_from_branch(&root, &first, "bark/taken").unwrap();
+        let second = worktree_path(&root, "second");
+        let error = create_worktree_from_branch(&root, &second, "bark/taken").unwrap_err();
+        assert!(error.to_string().contains("already checked out"));
+        std::fs::remove_dir_all(&root).ok();
     }
 }
