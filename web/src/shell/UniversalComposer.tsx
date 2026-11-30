@@ -17,6 +17,7 @@ import {
   switchProject,
 } from "../lib/desktop";
 import { formatPromptWithAttachments, type PromptAttachment } from "../lib/attachments";
+import { routeHash } from "../lib/hashnav";
 
 interface UniversalComposerProps {
   isOpen: boolean;
@@ -178,18 +179,25 @@ function DraftComposer({
               : `Switch to ${target.name} in the Bark desktop app, or run \`barkcli serve\` in that folder. Your draft is saved.`
           );
         }
-        const stashed = stashPendingThread({
+        const pending: PendingThread = {
           text: prompt,
           mode: composerMode,
           backend: agent.backend || undefined,
           model: agent.model.trim() || undefined,
           workspaceStrategy: strategy,
-        });
+        };
+        const stashed = stashPendingThread(pending);
         if (!stashed) throw new Error("Could not hand the draft to the other project. Your draft is saved.");
         setSwitching(true);
         setText("");
         onClose();
-        const opened = await switchProject(noProject ? SCRATCH_PROJECT_PATH : target.path, "chat");
+        // Carry the draft in the landing hash too: sessionStorage does not
+        // survive the switch to the new sidecar origin.
+        const opened = await switchProject(
+          noProject ? SCRATCH_PROJECT_PATH : target.path,
+          "chat",
+          routeHash({ route: "chat", pending: JSON.stringify(pending) })
+        );
         if (!opened) {
           try {
             window.sessionStorage.removeItem("bark:pending-thread");

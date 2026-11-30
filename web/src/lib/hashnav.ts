@@ -13,10 +13,12 @@ export interface RouteState {
   draft?: string;
   focus?: string;
   pr?: string;
+  /** One-shot handoff to a thread started in another project. */
+  pending?: string;
 }
-const KEYS = ["board", "thread", "run", "panel", "file", "tool", "draft", "focus", "pr"] as const;
+const KEYS = ["board", "thread", "run", "panel", "file", "tool", "draft", "focus", "pr", "pending"] as const;
 const PANELS = ["plan", "changes", "checks", "evidence", "context", "diagnostics", "browser", "terminal", "working"];
-const validValue = (value: string | null): value is string => Boolean(value && value.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(value));
+const validValue = (value: string | null, max = 1000): value is string => Boolean(value && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value));
 
 export function parseRouteState(hash: string): RouteState {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
@@ -25,7 +27,7 @@ export function parseRouteState(hash: string): RouteState {
   const params = new URLSearchParams(query);
   for (const key of KEYS) {
     const value = params.get(key);
-    if (!validValue(value)) continue;
+    if (!validValue(value, key === "pending" ? 20000 : 1000)) continue;
     if (key === "panel" && !PANELS.includes(value)) continue;
     if (key === "file" && (value.startsWith("/") || value.includes("\\") || value.split("/").includes("..") || /^[a-z]+:/i.test(value))) continue;
     Object.assign(state, { [key]: value });

@@ -123,10 +123,16 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
   // switch. Once the target project is open, create it there and jump in.
   useEffect(() => {
     if (!projectReady) return;
-    let raw: string | null = null;
+    // A project switch moves the webview to a new sidecar origin, where
+    // sessionStorage is empty. The hash is the reliable handoff channel.
+    let raw: string | null = location.pending ?? null;
     try {
-      raw = window.sessionStorage.getItem("bark:pending-thread");
-      if (raw) window.sessionStorage.removeItem("bark:pending-thread");
+      if (raw) {
+        updateRouteState({ pending: undefined }, true);
+      } else {
+        raw = window.sessionStorage.getItem("bark:pending-thread");
+        if (raw) window.sessionStorage.removeItem("bark:pending-thread");
+      }
     } catch { /* storage is optional */ }
     if (!raw) return;
     let cancelled = false;
@@ -179,7 +185,7 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
       }
     })();
     return () => { cancelled = true; };
-  }, [projectReady, boardName]);
+  }, [projectReady, boardName, location.pending]);
   const created = (id: string) => {
     onConsumeSeed?.(); navigate("chat", { thread: id, board: boardName || undefined });
   };

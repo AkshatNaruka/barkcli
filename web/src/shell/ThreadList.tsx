@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ThreadSummary } from "../lib/types";
 import { connectWs, fetchThreads, deleteThread, updateThread } from "../lib/api";
-import { navigate, useRouteState } from "../lib/hashnav";
+import { navigate, routeHash, useRouteState } from "../lib/hashnav";
 import { filterThreads, relativeTime, threadStatus } from "../lib/threads";
 import { Icon } from "../components/Icon";
 import { ThreadActionsMenu, type ThreadActionTarget } from "./ThreadActionsMenu";
@@ -176,14 +176,14 @@ export function ThreadList({
     );
     if (elsewhere && isDesktop()) {
       setSwitching(true);
-      try {
-        window.sessionStorage.setItem("bark:thread", thread.id);
-      } catch { /* storage is optional */ }
-      const opened = await switchProject(targetRoot!, "chat");
-      if (!opened) {
-        setSwitching(false);
-        try { window.sessionStorage.removeItem("bark:thread"); } catch {}
-      }
+      // The project switch lands on a new server origin, so sessionStorage
+      // cannot carry the selection. Put the thread in the landing hash instead.
+      const opened = await switchProject(
+        targetRoot!,
+        "chat",
+        routeHash({ route: "chat", thread: thread.id })
+      );
+      if (!opened) setSwitching(false);
       return;
     }
     navigate("chat", { board: boardName || undefined, thread: thread.id });

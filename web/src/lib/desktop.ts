@@ -103,9 +103,15 @@ export async function openProjectDialog(): Promise<DesktopProject | null> {
 
 export async function switchProject(
   path: string,
-  target?: Route
+  target?: Route,
+  /** Full hash route to land on, e.g. `#/chat?thread=abc`. */
+  routeHash?: string
 ): Promise<DesktopProject | null> {
-  return invoke<DesktopProject | null>("switch_project", target ? { path, target } : { path });
+  return invoke<DesktopProject | null>("switch_project", {
+    path,
+    ...(target ? { target } : {}),
+    ...(routeHash ? { routeHash } : {}),
+  });
 }
 
 export async function currentProject(): Promise<DesktopProject | null> {
