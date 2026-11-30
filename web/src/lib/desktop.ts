@@ -110,7 +110,7 @@ export async function switchProject(
   return invoke<DesktopProject | null>("switch_project", {
     path,
     ...(target ? { target } : {}),
-    ...(routeHash ? { routeHash } : {}),
+    ...(routeHash ? { routeHash, route_hash: routeHash } : {}),
   });
 }
 
