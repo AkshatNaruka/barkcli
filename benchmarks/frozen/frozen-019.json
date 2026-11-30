@@ -1,0 +1,16 @@
+{
+  "id": "frozen-019",
+  "title": "fix(web): pin the surface plus button outside the tab strip",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "5d7d84521ce06a8c2de8955139be6ee697c80679",
+  "changed_files": [
+    "web/src/shell/InspectorPane.test.tsx",
+    "web/src/shell/InspectorPane.tsx",
+    "web/src/shell/SurfacesPanel.test.tsx",
+    "web/src/shell/SurfacesPanel.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.74,
+  "provenance": "git history commit 5d7d84521ce06a8c2de8955139be6ee697c80679"
+}

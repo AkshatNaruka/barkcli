@@ -884,6 +884,14 @@ fn main() {
                 }
                 return;
             }
+            #[cfg(feature = "eval")]
+            "eval" => {
+                if let Err(e) = barkcli_eval::cli::run(&rest[1..].to_vec()) {
+                    eprintln!("error: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
             "context" => {
                 match rest.get(1).map(|s| s.as_str()) {
                     Some("refresh") => {

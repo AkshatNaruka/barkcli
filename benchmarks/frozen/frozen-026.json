@@ -1,0 +1,14 @@
+{
+  "id": "frozen-026",
+  "title": "feat(web): add cross-project navigation and scratch threads",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "f25282f46857b293d2f7b3632625c30a4fd8c529",
+  "changed_files": [
+    "barkcli-server/src/lib.rs",
+    "desktop/src/main.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.74,
+  "provenance": "git history commit f25282f46857b293d2f7b3632625c30a4fd8c529"
+}

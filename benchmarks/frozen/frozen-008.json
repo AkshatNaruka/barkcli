@@ -1,0 +1,16 @@
+{
+  "id": "frozen-008",
+  "title": "feat: auto-support and live sync for new AI models across providers",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "51a566042d8794a6e9cc59ba536cc9cc6423a678",
+  "changed_files": [
+    "barkcli-core/src/runtime/provider.rs",
+    "barkcli-core/src/runtime/providers.rs",
+    "barkcli-core/src/settings/mod.rs",
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.74,
+  "provenance": "git history commit 51a566042d8794a6e9cc59ba536cc9cc6423a678"
+}

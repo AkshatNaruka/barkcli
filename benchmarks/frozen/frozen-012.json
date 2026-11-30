@@ -1,0 +1,15 @@
+{
+  "id": "frozen-012",
+  "title": "feat(ui): refine thread composer layout inspired by T3 Code (declutter controls, align metadata strip)",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "0b958917101815486acdc11c713cf28ff6b42e10",
+  "changed_files": [
+    "web/src/shell/UniversalComposer.tsx",
+    "web/src/threads/ThreadComposer.tsx",
+    "web/src/threads/ThreadPane.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.95,
+  "provenance": "git history commit 0b958917101815486acdc11c713cf28ff6b42e10"
+}

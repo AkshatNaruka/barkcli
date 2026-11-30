@@ -1,0 +1,14 @@
+{
+  "id": "frozen-002",
+  "title": "fix(threads): keep chat, runs, and answers scoped to the thread's project",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "e7c24bd51e3d1db15281c56e704565aebabc1502",
+  "changed_files": [
+    "barkcli-core/src/agent/autopilot.rs",
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.86,
+  "provenance": "git history commit e7c24bd51e3d1db15281c56e704565aebabc1502"
+}

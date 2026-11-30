@@ -1,0 +1,14 @@
+{
+  "id": "frozen-028",
+  "title": "feat(web): make the \"/\" palette a flat list anchored to the composer",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "ccc98330438675a6075ee51d46131ae0894f914a",
+  "changed_files": [
+    "web/src/threads/SlashCommandMenu.test.tsx",
+    "web/src/threads/SlashCommandMenu.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.95,
+  "provenance": "git history commit ccc98330438675a6075ee51d46131ae0894f914a"
+}

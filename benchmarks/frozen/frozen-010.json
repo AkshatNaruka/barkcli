@@ -1,0 +1,17 @@
+{
+  "id": "frozen-010",
+  "title": "feat(ui): add drag-to-resize sidebar support with persistence and reset",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "368c93bd3ffa1bf9f5eeabd4dcf32ee0e54d6aea",
+  "changed_files": [
+    "web/src/components/PaneResizeHandle.tsx",
+    "web/src/shell/ProjectToolsSidebar.tsx",
+    "web/src/shell/ThreadList.test.tsx",
+    "web/src/shell/ThreadList.tsx",
+    "web/src/shell/ThreadsShell.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.84,
+  "provenance": "git history commit 368c93bd3ffa1bf9f5eeabd4dcf32ee0e54d6aea"
+}

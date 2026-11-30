@@ -1,0 +1,14 @@
+{
+  "id": "frozen-007",
+  "title": "fix(ui): remove double outer borders from project picker and sources modals for modern minimal layout",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "b75cf4cef517d13bb0700edc47272dce647f9bc7",
+  "changed_files": [
+    "web/src/components/ProjectPickerModal.tsx",
+    "web/src/components/ProjectSourcesModal.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.89,
+  "provenance": "git history commit b75cf4cef517d13bb0700edc47272dce647f9bc7"
+}

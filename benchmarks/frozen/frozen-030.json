@@ -1,0 +1,15 @@
+{
+  "id": "frozen-030",
+  "title": "style(web): render the command palette as flat T3-style rows",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "d9d56384922dadfcdfa699b111bc08e8a56d7bf5",
+  "changed_files": [
+    "web/src/components/CommandPalette.test.tsx",
+    "web/src/components/CommandPalette.tsx",
+    "web/src/lib/commands.ts"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.88,
+  "provenance": "git history commit d9d56384922dadfcdfa699b111bc08e8a56d7bf5"
+}

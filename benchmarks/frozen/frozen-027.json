@@ -1,0 +1,16 @@
+{
+  "id": "frozen-027",
+  "title": "refactor(web): bind new threads to the open project instead of asking",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "2aa18618ab0614c852d81b8e9dbe92fdbf2c2083",
+  "changed_files": [
+    "web/src/shell/ThreadsShell.tsx",
+    "web/src/shell/UniversalComposer.test.tsx",
+    "web/src/shell/UniversalComposer.tsx",
+    "web/src/threads/ThreadComposer.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.83,
+  "provenance": "git history commit 2aa18618ab0614c852d81b8e9dbe92fdbf2c2083"
+}

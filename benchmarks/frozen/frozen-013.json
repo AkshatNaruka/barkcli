@@ -1,0 +1,13 @@
+{
+  "id": "frozen-013",
+  "title": "fix(desktop): enable on-device voice dictation and add microphone permissions for macOS app",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "12496c731041fb9a2b9e80741f61de417784401f",
+  "changed_files": [
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.89,
+  "provenance": "git history commit 12496c731041fb9a2b9e80741f61de417784401f"
+}

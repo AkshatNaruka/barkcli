@@ -1,0 +1,14 @@
+{
+  "id": "frozen-004",
+  "title": "fix(threads): gracefully handle missing/stale threads instead of showing 'thread not found'",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "8881f77d093ab6ec66f260b1e4f62afdaf1dfc89",
+  "changed_files": [
+    "web/src/shell/ThreadActionsMenu.tsx",
+    "web/src/threads/ThreadPane.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.79,
+  "provenance": "git history commit 8881f77d093ab6ec66f260b1e4f62afdaf1dfc89"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "frozen-018",
+  "title": "feat(web): read the brain as an anchor map, not a 64-node hairball",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "0158d7fa7b7903b3b14d72cc6ef285b2956eb81e",
+  "changed_files": [
+    "landing-next/src/app/page.tsx",
+    "landing-next/src/lib/features.ts",
+    "web/src/components/BrainView.test.tsx",
+    "web/src/components/BrainView.tsx",
+    "web/src/components/brain/GraphNodeCard.tsx",
+    "web/src/components/brain/layout.ts"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.83,
+  "provenance": "git history commit 0158d7fa7b7903b3b14d72cc6ef285b2956eb81e"
+}

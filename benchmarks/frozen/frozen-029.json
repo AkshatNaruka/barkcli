@@ -1,0 +1,20 @@
+{
+  "id": "frozen-029",
+  "title": "feat(context): wire every agent instruction file to project_context.md",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "732867d49351b7fc0fd2d014b4778693b9d1289c",
+  "changed_files": [
+    "barkcli-core/src/cli.rs",
+    "barkcli-core/src/commands/context.rs",
+    "barkcli-core/src/commands/init.rs",
+    "barkcli-core/src/context_file/agents.rs",
+    "barkcli-core/src/context_file/digest.rs",
+    "barkcli-core/src/context_file/mod.rs",
+    "barkcli-core/tests/context_agent_files.rs",
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.8,
+  "provenance": "git history commit 732867d49351b7fc0fd2d014b4778693b9d1289c"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "frozen-020",
+  "title": "feat(web): draw the orchestra as a workflow, rules as a grid, agent API as project-specific",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "b361e8625f4069b372becf28116b85d627fa1e1c",
+  "changed_files": [
+    "web/src/components/AgentPromptView.test.tsx",
+    "web/src/components/AgentPromptView.tsx",
+    "web/src/components/OrchestraWorkView.test.tsx",
+    "web/src/components/OrchestraWorkView.tsx",
+    "web/src/components/OrchestraWorkflowGraph.tsx",
+    "web/src/components/RulesView.test.tsx",
+    "web/src/components/RulesView.tsx",
+    "web/src/components/orchestra/OrchestraTerminalNode.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.73,
+  "provenance": "git history commit b361e8625f4069b372becf28116b85d627fa1e1c"
+}

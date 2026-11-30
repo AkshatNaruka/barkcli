@@ -1,0 +1,13 @@
+{
+  "id": "frozen-006",
+  "title": "fix(storage): prioritize CWD over BARKCLI_PROJECT when resolving board root",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "67a7647f46b8e4c23af47feec865ba67616cff64",
+  "changed_files": [
+    "barkcli-core/src/storage/board_dir.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.77,
+  "provenance": "git history commit 67a7647f46b8e4c23af47feec865ba67616cff64"
+}

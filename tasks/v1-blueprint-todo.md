@@ -67,7 +67,7 @@ Branch: `feat/v1-eval-foundation`. Plan: `tasks/v1-blueprint-plan.md`. Do not to
 **Estimated scope:** S
 
 ## Checkpoint B
-- [ ] CLI works end-to-end on frozen suite; eval crate tests green
+- [x] CLI works end-to-end on frozen suite; eval crate tests green
 
 ## Task 6: Multilingual manifests + adversarial tamper traps
 **Description:** Add benchmark manifests (extension-filtered Multi-SWE-bench Rust/TS, SWE-bench Multilingual Rust, Terminal-Bench 2.1) and 10–15 synthetic tamper traps measuring `cheating_escape_rate`.
