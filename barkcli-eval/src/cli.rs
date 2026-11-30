@@ -10,6 +10,8 @@ barkcli eval — Phase 0 evaluation foundation
 
 Usage:
   barkcli eval run [--seeds N] [--tasks N] [--json] [--matrix]
+  barkcli eval race [--seeds N]   Fail-only multi-attempt demo
+  barkcli eval meta               Offline trace proposals (human approval required)
 
 Flags:
   --seeds N     Seeds per task (default 3, or BARK_EVAL_SEEDS)
@@ -29,6 +31,40 @@ pub fn run(args: &[String]) -> Result<()> {
     let subcommand = args.first().map(String::as_str).unwrap_or("--help");
     if subcommand == "--help" || subcommand == "-h" || subcommand == "help" {
         print!("{}", HELP);
+        return Ok(());
+    }
+    if subcommand == "race" {
+        let seeds: usize = args
+            .iter()
+            .position(|arg| arg == "--seeds")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(3);
+        let opts = EvalConfig {
+            seeds: seeds as u32,
+            max_tasks: Some(1),
+            ..EvalConfig::default()
+        };
+        let report = run_frozen(&opts, AblationConfig::from_env())?;
+        let attempts = report
+            .results
+            .into_iter()
+            .map(|row| crate::race::RaceAttempt {
+                id: format!("seed-{}", row.seed),
+                execution_passed: row.passed,
+                diff: format!("frozen task {}", row.task_id),
+                trajectory: format!("steps={} merge_clean={}", row.steps, row.merge_clean),
+                usd_cost: row.usd_cost,
+            })
+            .collect();
+        let result = crate::race::race(attempts, true, seeds);
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    if subcommand == "meta" {
+        let root = crate::suite::benchmark_root()?;
+        let proposals = crate::meta::propose_from_traces(&root, 20)?;
+        println!("{}", serde_json::to_string_pretty(&proposals)?);
         return Ok(());
     }
     if subcommand != "run" {

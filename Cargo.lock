@@ -254,6 +254,7 @@ name = "barkcli-eval"
 version = "0.4.66"
 dependencies = [
  "anyhow",
+ "barkcli-verify",
  "serde",
  "serde_json",
  "sha2",

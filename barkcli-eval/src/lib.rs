@@ -8,12 +8,16 @@
 pub mod ablation;
 pub mod cli;
 pub mod metrics;
+pub mod meta;
+pub mod race;
 pub mod runner;
 pub mod suite;
 pub mod tamper;
 
 pub use ablation::{AblationMatrix, ContextMode, McpProfile};
 pub use metrics::{AggregatedMetrics, SeedMetrics};
+pub use meta::{MetaProposal, validate_held_out};
+pub use race::{race, RaceAttempt, RaceResult};
 pub use runner::{EvalConfig, EvalReport, SeedResult};
 pub use suite::{load_suite, FrozenTask};
 pub use tamper::{load_traps, TamperTrap};

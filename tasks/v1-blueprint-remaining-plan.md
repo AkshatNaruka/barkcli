@@ -37,9 +37,9 @@ and is verified with the same deterministic test discipline.
 - [x] Checkpoint: memory tests + workspace tests
 
 ### Phase 5 — Test-time scaling & meta-harness
-- [ ] Task 5.1: `--mode race --on-fail-only` multi-attempt support with hybrid ranking
-- [ ] Task 5.2: Offline meta-harness trace optimizer (read-only traces, human approval)
-- [ ] Checkpoint: runner tests + workspace tests
+- [x] Task 5.1: `--mode race --on-fail-only` multi-attempt support with hybrid ranking
+- [x] Task 5.2: Offline meta-harness trace optimizer (read-only traces, human approval)
+- [x] Checkpoint: runner tests + workspace tests
 
 ### Phase 6 — Compounding loops
 - [ ] Task 6.1: `barkcli optimize` Karpathy-style metric ratchet + `results.tsv`
