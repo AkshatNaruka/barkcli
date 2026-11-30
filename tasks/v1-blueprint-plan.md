@@ -19,23 +19,23 @@ This branch deliberately does **not** implement Phases 1–6 (sandbox, ACP, clai
 ## Task list
 
 ### Phase A — Deterministic state foundation
-- [ ] Task 1: Event-sourced append-only `.board/events.sqlite` store with typed events and YAML projector (`barkcli-core`)
-- [ ] Task 2: SHA-256 chained typed receipts for every state transition + verification API (`barkcli-core`)
+- [x] Task 1: Event-sourced append-only `.board/events.sqlite` store with typed events and YAML projector (`barkcli-core`)
+- [x] Task 2: SHA-256 chained typed receipts for every state transition + verification API (`barkcli-core`)
 
 ### Checkpoint A
 - [ ] `cargo test -p barkcli-core` passes; replay of an event stream reproduces the same board YAML; receipt chain verifies tamper detection
 
 ### Phase B — Frozen eval runner
-- [ ] Task 3: `barkcli-eval` workspace crate: frozen 30-task RunRecord suite loader + fixtures (`benchmarks/frozen/`)
-- [ ] Task 4: 3-seed replay harness with metrics (pass_rate, variance, input/output tokens, wall_clock_s, usd_cost, steps, merge_cleanliness, 95% CI)
-- [ ] Task 5: `barkcli eval run` CLI command wired through `barkcli-core/src/cli.rs`, with env-var matrix flags
+- [x] Task 3: `barkcli-eval` workspace crate: frozen 30-task RunRecord suite loader + fixtures (`benchmarks/frozen/`)
+- [x] Task 4: 3-seed replay harness with metrics (pass_rate, variance, input/output tokens, wall_clock_s, usd_cost, steps, merge_cleanliness, 95% CI)
+- [x] Task 5: `barkcli eval run` CLI command wired through `barkcli-core/src/cli.rs`, with env-var matrix flags
 
 ### Checkpoint B
 - [ ] `barkcli eval run --help` works; a 3-seed run on the frozen suite prints a complete metrics table; `cargo test -p barkcli-eval` passes
 
 ### Phase C — Anchors & ablations
-- [ ] Task 6: `benchmarks/` manifests for extension-filtered Multi-SWE-bench Rust/TS + SWE-bench Multilingual Rust + Terminal-Bench 2.1, plus 10–15 synthetic tamper traps and `cheating_escape_rate` measurement
-- [ ] Task 7: Ablation flags (`BARK_CONTEXT_MODE`, `BARK_MCP_PROFILE`) + baseline A/B reporting for context mode and MCP tool count
+- [x] Task 6: `benchmarks/` manifests for extension-filtered Multi-SWE-bench Rust/TS + SWE-bench Multilingual Rust + Terminal-Bench 2.1, plus 10–15 synthetic tamper traps and `cheating_escape_rate` measurement
+- [x] Task 7: Ablation flags (`BARK_CONTEXT_MODE`, `BARK_MCP_PROFILE`) + baseline A/B reporting for context mode and MCP tool count
 
 ### Checkpoint C
 - [ ] `barkcli eval run --matrix` reports per-config deltas; `cargo test --workspace` and `npm --prefix web test` pass

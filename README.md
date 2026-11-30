@@ -369,6 +369,14 @@ Project commands
   barkcli today                 Agenda: overdue / today / next 7 days
   barkcli calendar [YYYY-MM]    ASCII month calendar
 
+Evaluation (Phase 0 eval foundation)
+  barkcli eval run              Replay 30 frozen Rust/TS RunRecord tasks, 3 seeds
+                                --tasks N --seeds N --json --matrix
+                                Flags: BARK_CONTEXT_MODE=auto|human|off,
+                                BARK_MCP_PROFILE=flat|planner|coder|evaluator,
+                                BARK_EVAL_MATRIX=1
+  barkcli eval --help           Full flag reference
+
 Card operations (board-agnostic; legacy `barkcli <board> <cmd>` also works)
   barkcli add <title>           -d, -p, -l, -a, --column, --due, --effort
   barkcli list                  -c, -p, -l filters

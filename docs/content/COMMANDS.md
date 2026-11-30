@@ -960,6 +960,34 @@ barkcli spec scan-stale src/auth/*.rs
 
 ---
 
+## Evaluation
+
+### `barkcli eval run`
+
+Replay the frozen Phase 0 suite (30 Rust/TypeScript tasks derived from real git
+commits) and report pass rate, variance, 95% confidence intervals, token usage,
+USD cost, wall-clock time, and merge cleanliness. Runs are deterministic by
+default — no agents are spawned and no network access occurs.
+
+```bash
+barkcli eval run --seeds 3          # full frozen suite
+barkcli eval run --tasks 10 --json  # machine-readable report
+barkcli eval run --matrix           # A/B ablation matrix
+```
+
+Ablation flags:
+
+- `BARK_CONTEXT_MODE=auto|human|off` — generated `project_context.md`, minimal
+  human `.board/REPO_RULES.md`, or no repository context.
+- `BARK_MCP_PROFILE=flat|planner|coder|evaluator` — all tools (default) or a
+  stage-scoped 12-tool profile.
+- `BARK_EVAL_MATRIX=1` — run the matrix instead of a single configuration.
+- `BARK_EVAL_LIVE=1` — reserved for live agent execution (inert in this build).
+
+See `benchmarks/README.md` for suite provenance.
+
+---
+
 ## Flags Reference
 
 Common flags available across commands.

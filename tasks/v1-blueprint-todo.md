@@ -94,7 +94,7 @@ Branch: `feat/v1-eval-foundation`. Plan: `tasks/v1-blueprint-plan.md`. Do not to
 **Estimated scope:** L
 
 ## Checkpoint C
-- [ ] Phase 0 exit criterion met: toggling any component yields 3-seed pass rate, cost/task, and 95% CI
+- [x] Phase 0 exit criterion met: toggling any component yields 3-seed pass rate, cost/task, and 95% CI
 
 ## Deferred to later branches
 P1-01…P1-06, P2-01…P2-05, P3-01…P3-05, P4-01…P4-04, P5-01…P5-02, P6-01…P6-02 (see blueprint §6).

@@ -574,6 +574,26 @@ impl ContextEngine {
     }
 
     fn project_context(&self, cap_tokens: usize) -> String {
+        // Phase 0 ablation (BARK_CONTEXT_MODE): auto | human | off.
+        // Expiry condition: re-run the 3-seed A/B matrix on every major model
+        // release; delete a mode that fails to beat the others on solve rate.
+        let mode = std::env::var("BARK_CONTEXT_MODE")
+            .unwrap_or_else(|_| "auto".to_string())
+            .to_lowercase();
+        if mode == "off" {
+            return String::new();
+        }
+        if mode == "human" {
+            let path = self.root.join(".board").join("REPO_RULES.md");
+            let raw = std::fs::read_to_string(&path).unwrap_or_default();
+            if raw.trim().is_empty() {
+                return String::new();
+            }
+            return format!(
+                "## Repo rules (`.board/REPO_RULES.md`)\n\n{}",
+                truncate_tokens(raw.trim(), cap_tokens.min(400))
+            );
+        }
         let path = self.root.join(crate::context_file::FILE_NAME);
         let raw = std::fs::read_to_string(&path).unwrap_or_default();
         if raw.trim().is_empty() {

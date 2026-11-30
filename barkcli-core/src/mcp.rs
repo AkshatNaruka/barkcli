@@ -106,6 +106,48 @@ use crate::storage::context::read_context;
 pub const MCP_VERSION: &str = "2024-11-05";
 
 /// MCP Server implementation
+/// Phase 0 ablation (`BARK_MCP_PROFILE`): stage-scoped tool profiles.
+/// `flat` preserves every tool for backward compatibility; role profiles
+/// expose only 12 tools each. Expiry condition: remove profiles if future
+/// models select tools reliably from the full list.
+fn stage_scoped_tools(tools: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    let profile = std::env::var("BARK_MCP_PROFILE")
+        .unwrap_or_else(|_| "flat".to_string())
+        .to_lowercase();
+    stage_scoped_tools_with_profile(tools, &profile)
+}
+
+/// Pure variant used by tests and by callers that already resolved the profile.
+fn stage_scoped_tools_with_profile(
+    tools: Vec<serde_json::Value>,
+    profile: &str,
+) -> Vec<serde_json::Value> {
+    let allow: &[&str] = match profile {
+        "planner" => &[
+            "board_list", "board_get", "card_list", "card_get", "context_scan", "context_get",
+            "context_file_get", "code_search", "callgraph_get", "memory_search", "brain_neighbors",
+            "intake",
+        ],
+        "coder" => &[
+            "card_get", "card_update", "card_move", "task_get", "task_claim", "task_complete",
+            "context_get", "code_search", "verify", "guard_scan", "packet_get", "progress_note",
+        ],
+        "evaluator" => &[
+            "verify", "gate_check", "guard_scan", "receipt_list", "receipt_get", "receipt_verify",
+            "review_queue", "context_get", "code_search", "card_get", "session_logs", "health",
+        ],
+        _ => return tools,
+    };
+    tools
+        .into_iter()
+        .filter(|tool| {
+            tool.get("name")
+                .and_then(|name| name.as_str())
+                .is_some_and(|name| allow.contains(&name))
+        })
+        .collect()
+}
+
 pub struct McpServer {
     board_name: Option<String>,
     agent_id: Option<String>,
@@ -1888,6 +1930,7 @@ impl McpServer {
                 }
             }),
         ];
+        let tools = stage_scoped_tools(tools);
         JsonRpcResponse {
             jsonrpc: "2.0".to_string(),
             id: request.id,
@@ -4191,6 +4234,22 @@ mod tests {
         ] {
             assert!(names.contains(&name), "missing tool `{name}`");
         }
+    }
+
+    #[test]
+    fn stage_scoped_profiles_limit_tools_without_touching_flat() {
+        let server = McpServer::new();
+        let response = server.handle_tools_list(request("tools/list", serde_json::json!({})));
+        let all = response.result.unwrap()["tools"].as_array().unwrap().clone();
+        assert_eq!(all.len(), 97);
+
+        // Pure function: no env mutation, so parallel tests stay deterministic.
+        let scoped = super::stage_scoped_tools_with_profile(all.clone(), "coder");
+        assert!(scoped.len() <= 12);
+        assert!(scoped.iter().any(|tool| tool["name"] == "task_claim"));
+        assert!(scoped.iter().all(|tool| tool["name"] != "milestone_list"));
+        let flat = super::stage_scoped_tools_with_profile(all.clone(), "flat");
+        assert_eq!(flat.len(), all.len());
     }
 
     #[test]
