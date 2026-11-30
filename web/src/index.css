@@ -407,7 +407,7 @@ summary.sidebar-group { cursor: pointer; }
 .sidebar-pin { flex-shrink: 0; color: var(--accent-text); }
 .sidebar-thread-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .sidebar-empty { padding: 14px 10px; color: var(--muted); font-size: 12px; }
-.workspace-sidebar footer { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 8px 2px; border-top: 1px solid var(--border); }
+.workspace-sidebar footer { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 2px; border-top: 1px solid var(--border); }
 .workspace-sidebar footer button { display: flex; align-items: center; gap: 5px; min-height: 32px; font-size: 12px; color: var(--muted); padding: 4px 7px; border-radius: 6px; }
 .workspace-sidebar footer button:hover { color: var(--text); background: var(--card); }
 .thread-menu { position: fixed; z-index: 80; width: 228px; padding: 6px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow); }
@@ -1630,7 +1630,10 @@ summary.sidebar-group { cursor: pointer; }
   background: color-mix(in srgb, var(--surface) 58%, var(--bg));
 }
 .thread-list.is-collapsed { display: none; }
-.thread-list-head { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 10px 10px 10px 16px; }
+/* Keep the search field readable at every sidebar width: when the header
+   cannot fit the search box beside the actions, wrap the actions to a second
+   row instead of squeezing the placeholder down to just its icon. */
+.thread-list-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 10px 10px 10px 16px; }
 .thread-list-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .thread-list-title > span:first-child { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
 .thread-list-total { font-family: ui-monospace, "SF Mono", monospace; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1656,7 +1659,8 @@ summary.sidebar-group { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 7px;
-  flex-shrink: 0;
+  flex: 1 1 140px;
+  min-width: 140px;
   margin: 0 10px 4px;
   padding: 7px 9px;
   border: 1px solid var(--border);

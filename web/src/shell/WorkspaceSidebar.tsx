@@ -295,6 +295,7 @@ export function WorkspaceSidebar({
         <footer>
           <button onClick={() => go(() => onCommand("command-palette"))} title="Search or command (⌘K)" aria-label="Search or command">
             <Icon name="search" size={15} />
+            <span>Search</span>
           </button>
           <button onClick={() => go(() => onCommand("usage"))} title="Usage & Limits (⌘U)">
             <Icon name="chart" size={14} />

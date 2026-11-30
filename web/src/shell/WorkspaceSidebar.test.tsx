@@ -43,4 +43,11 @@ describe("WorkspaceSidebar layout", () => {
     expect(screen.getByRole("button", { name: /New thread/ })).toBeInTheDocument();
     expect(screen.queryByText(/Recent folders/i)).not.toBeInTheDocument();
   });
+
+  it("keeps a visible Search label in the footer even at minimum sidebar width", () => {
+    render(<WorkspaceSidebar {...props} />);
+    const search = screen.getByRole("button", { name: "Search or command" });
+    expect(search).toHaveTextContent("Search");
+    expect(search).toHaveAttribute("title", expect.stringContaining("⌘K"));
+  });
 });
