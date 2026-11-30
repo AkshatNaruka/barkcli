@@ -6353,6 +6353,26 @@ fn resolve_thread_location(
     None
 }
 
+/// Locate the project root that owns `run_id`, searching the open project and
+/// recently opened ones. Globally-listed threads can then inspect or answer
+/// runs that belong to another checkout.
+fn resolve_run_root(run_id: &str) -> Option<std::path::PathBuf> {
+    let mut roots = vec![project_root_or_cwd()];
+    for root in read_desktop_recent_project_roots() {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    for root in roots {
+        if let Ok(store) = barkcli_core::runtime::RuntimeStore::from_project_root(&root) {
+            if store.load_run(run_id).is_ok() {
+                return Some(root);
+            }
+        }
+    }
+    None
+}
+
 async fn list_threads_handler(
     State(state): State<Arc<AppState>>,
     Query(params): Query<BoardQuery>,
@@ -6630,7 +6650,8 @@ async fn list_thread_runs_handler(
 async fn get_run_handler(
     Path(run_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let run = barkcli_core::runtime::RuntimeStore::from_project()
+    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+    let run = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|e| ServerError::internal(e.to_string()))?
         .load_run(&run_id)
         .map_err(|e| ServerError::bad(format!("run not found: {e}")))?;
@@ -6910,9 +6931,18 @@ async fn start_thread_run_handler(
     if state.chat.lock().map_err(|_| ServerError::internal("chat state is poisoned"))?.contains_key(&card_id) {
         return Err(ServerError::bad("This thread is waiting for a reply. Stop it or wait before building."));
     }
-    let board_name = resolve_board_name(&state, params.name)?;
+    let current_root = project_root_or_cwd();
+    let (root, board_name) = match resolve_thread_location(&card_id, params.name.as_deref()) {
+        Some(location) => location,
+        None => (
+            current_root.clone(),
+            resolve_board_name(&state, params.name)?,
+        ),
+    };
+    let threads_dir = root.join(".board").join("threads");
     if let Some(expected) = req.plan_event_id.as_deref() {
-        let events = barkcli_core::threads::read_events(&card_id).unwrap_or_default();
+        let events =
+            barkcli_core::threads::read_events_from_dir(&threads_dir, &card_id).unwrap_or_default();
         let latest = events.iter().rev().find(|event| matches!(event.kind,
             barkcli_core::threads::ThreadEventKind::PlanProposed | barkcli_core::threads::ThreadEventKind::PlanApproved));
         if !latest.is_some_and(|event| event.id == expected && event.kind == barkcli_core::threads::ThreadEventKind::PlanProposed) {
@@ -6925,26 +6955,27 @@ async fn start_thread_run_handler(
     });
     // Resolve the thread's project root so execution (worktree/gate/merge) runs
     // in the correct project context, not just the server's current project.
-    let events = barkcli_core::threads::read_events(&card_id).unwrap_or_default();
-    let board = barkcli_core::storage::board_file::read_board(&board_name).ok();
+    let events =
+        barkcli_core::threads::read_events_from_dir(&threads_dir, &card_id).unwrap_or_default();
+    let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name).ok();
     let card = board.as_ref().and_then(|b| b.cards.iter().find(|c| c.id == card_id).cloned());
     let (project_root, _, _) = barkcli_core::threads::extract_thread_project_metadata(
         card.as_ref(),
         &events,
-        None,
+        Some(&root),
     );
-    let service = if let Some(ref root) = project_root {
-        let path = std::path::Path::new(root);
+    let service = if let Some(ref project_root) = project_root {
+        let path = std::path::Path::new(project_root);
         if path.is_dir() {
             barkcli_core::runtime::RunService::from_project_root(&board_name, path)
-                .or_else(|_| barkcli_core::runtime::RunService::from_project(&board_name))
+                .or_else(|_| barkcli_core::runtime::RunService::from_project_root(&board_name, &root))
                 .map_err(|e| ServerError::internal(e.to_string()))?
         } else {
-            barkcli_core::runtime::RunService::from_project(&board_name)
+            barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
                 .map_err(|e| ServerError::internal(e.to_string()))?
         }
     } else {
-        barkcli_core::runtime::RunService::from_project(&board_name)
+        barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
             .map_err(|e| ServerError::internal(e.to_string()))?
     };
     let run = service
@@ -6954,12 +6985,12 @@ async fn start_thread_run_handler(
         let event = barkcli_core::threads::ThreadEvent::new(&card_id,
             barkcli_core::threads::ThreadEventKind::PlanApproved, "you", "Plan approved; build started",
             Some(serde_json::json!({ "plan_event_id": plan_id, "run_id": run.id })));
-        let _ = barkcli_core::threads::append_event(&card_id, &event);
+        let _ = barkcli_core::threads::append_event_to_dir(&threads_dir, &card_id, &event);
         let _ = state.thread_tx.send(event);
-        let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
+        let mut planner = barkcli_core::agent::autopilot::AutopilotState::load_at(&root, &board_name);
         planner.proposals.remove(&card_id);
         if !planner.approved.contains(&card_id) { planner.approved.push(card_id.clone()); }
-        let _ = planner.save();
+        let _ = planner.save_at(&root);
     }
     broadcast_contribution(&state.tx, "contribution_published", &run.id);
     let _ = state.tx.send("reload".to_string());
@@ -6972,7 +7003,8 @@ async fn run_diff_handler(
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, params.name)?;
-    let service = barkcli_core::runtime::RunService::from_project(&board_name)
+    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+    let service = barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
         .map_err(|e| ServerError::internal(e.to_string()))?;
     let diff = service
         .diff(&run_id)
@@ -6986,7 +7018,8 @@ async fn run_gate_handler(
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, params.name)?;
-    let service = barkcli_core::runtime::RunService::from_project(&board_name)
+    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+    let service = barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
         .map_err(|e| ServerError::internal(e.to_string()))?;
     let run = service
         .store()
@@ -8395,12 +8428,11 @@ async fn approve_run_handler(
     Json(req): Json<ApproveRunRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, params.name)?;
-    let run = barkcli_core::runtime::RuntimeStore::from_project()
+    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+    let run = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|e| ServerError::internal(e.to_string()))?
         .load_run(&run_id)
         .map_err(|e| ServerError::bad(format!("run not found: {e}")))?;
-    let board_dir = barkcli_core::storage::board_dir::find_board_dir()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
     // B4.2: validate SHA attestation when provided (approval intent bound to reviewed revision).
     if let Some(expected) = req.expected_head_sha.as_deref().filter(|s| !s.trim().is_empty()) {
         let actual = run
@@ -8437,14 +8469,14 @@ async fn approve_run_handler(
         })),
     );
     let _ = barkcli_core::threads::append_event_to_dir(
-        &board_dir.join("threads"),
+        &root.join(".board").join("threads"),
         &run.card_id,
         &event,
     );
     let _ = state.thread_tx.send(event);
     let mut outcome = None;
     if req.approved && req.merge {
-        let service = barkcli_core::runtime::RunService::from_project(&board_name)
+        let service = barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
             .map_err(|e| ServerError::internal(e.to_string()))?;
         outcome = Some(
             service
@@ -8521,9 +8553,14 @@ async fn answer_thread_question_handler(
     Path(card_id): Path<String>,
     Json(req): Json<AnswerThreadQuestionRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let questions_dir = barkcli_core::storage::board_dir::find_board_dir()
-        .map_err(|error| ServerError::internal(error.to_string()))?
-        .join("threads");
+    // Threads are global across projects; read the transcript from the root
+    // that actually owns this card instead of the open project.
+    let questions_dir = match resolve_thread_location(&card_id, None) {
+        Some((root, _)) => root.join(".board").join("threads"),
+        None => barkcli_core::storage::board_dir::find_board_dir()
+            .map_err(|error| ServerError::internal(error.to_string()))?
+            .join("threads"),
+    };
     let events = barkcli_core::threads::read_events_from_dir(&questions_dir, &card_id)
         .map_err(|error| ServerError::internal(error.to_string()))?;
 
@@ -8632,12 +8669,11 @@ async fn answer_run_handler(
     Path(run_id): Path<String>,
     Json(req): Json<AnswerRunRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let run = barkcli_core::runtime::RuntimeStore::from_project()
+    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+    let run = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|e| ServerError::internal(e.to_string()))?
         .load_run(&run_id)
         .map_err(|e| ServerError::bad(format!("run not found: {e}")))?;
-    let board_dir = barkcli_core::storage::board_dir::find_board_dir()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
     let event = barkcli_core::threads::ThreadEvent::new(
         &run.card_id,
         barkcli_core::threads::ThreadEventKind::Answer,
@@ -8646,7 +8682,7 @@ async fn answer_run_handler(
         Some(serde_json::json!({ "run_id": run.id })),
     );
     let _ = barkcli_core::threads::append_event_to_dir(
-        &board_dir.join("threads"),
+        &root.join(".board").join("threads"),
         &run.card_id,
         &event,
     );
@@ -8673,12 +8709,15 @@ struct ChatThreadRequest {
     attachments: Option<serde_json::Value>,
 }
 
-fn persist_chat_event(
+/// Root-scoped event persistence for chat replies. Replies for a thread that
+/// lives in another checkout land in that project's transcript.
+fn persist_chat_event_at(
+    dir: &std::path::Path,
     card_id: &str,
     tx: &broadcast::Sender<barkcli_core::threads::ThreadEvent>,
     event: &barkcli_core::threads::ThreadEvent,
 ) {
-    let _ = barkcli_core::threads::append_event(card_id, event);
+    let _ = barkcli_core::threads::append_event_to_dir(dir, card_id, event);
     let _ = tx.send(event.clone());
 }
 
@@ -8710,8 +8749,16 @@ async fn chat_thread_handler(
         ));
     }
 
-    let board_name = resolve_board_name(&state, req.board.clone())?;
-    let store = barkcli_core::runtime::RuntimeStore::from_project()
+    let current_root = project_root_or_cwd();
+    let (root, board_name) = match resolve_thread_location(&card_id, req.board.clone().as_deref()) {
+        Some(location) => location,
+        None => (
+            current_root.clone(),
+            resolve_board_name(&state, req.board.clone())?,
+        ),
+    };
+    let threads_dir = root.join(".board").join("threads");
+    let store = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|error| ServerError::internal(error.to_string()))?;
     if store.list_runs(Some(&card_id)).map_err(|error| ServerError::internal(error.to_string()))?
         .iter().any(|run| !run.status.is_terminal()) {
@@ -8740,7 +8787,8 @@ async fn chat_thread_handler(
                 .unwrap_or_else(|| format!("{} is not signed in.", status.name)),
         ));
     }
-    let board = read_board(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
+    let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
+        .map_err(|e| ServerError::internal(e.to_string()))?;
     if !board.cards.iter().any(|card| card.id == card_id) {
         return Err(ServerError::bad(format!("card '{card_id}' not found")));
     }
@@ -8760,12 +8808,13 @@ async fn chat_thread_handler(
         })),
     );
     if !req.skip_user_event {
-        persist_chat_event(&card_id, &state.thread_tx, &user_ev);
+        persist_chat_event_at(&threads_dir, &card_id, &state.thread_tx, &user_ev);
     }
 
     let card_ref = board.cards.iter().find(|c| c.id == card_id);
-    let existing_events = barkcli_core::threads::read_events(&card_id).unwrap_or_default();
-    let default_root = project_root_or_cwd();
+    let existing_events =
+        barkcli_core::threads::read_events_from_dir(&threads_dir, &card_id).unwrap_or_default();
+    let default_root = root.clone();
     let (thread_project_root, _, _) = barkcli_core::threads::extract_thread_project_metadata(
         card_ref,
         &existing_events,
@@ -8799,6 +8848,7 @@ async fn chat_thread_handler(
     let failed_seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let failed_for_sink = failed_seen.clone();
     let tx_for_sink = state.thread_tx.clone();
+    let threads_dir_for_sink = threads_dir.clone();
     let card_for_sink = card_id.clone();
     let turn_for_sink = turn_id.clone();
     let provider_for_sink = provider.clone();
@@ -8843,7 +8893,7 @@ async fn chat_thread_handler(
                         );
                         event.run_id = Some(turn_for_sink.clone());
                         event.turn_id = Some(turn_for_sink.clone());
-                        persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                        persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
                     }
                     if let Some(request) = request {
                         let mut event = barkcli_core::threads::ThreadEvent::new(
@@ -8855,7 +8905,7 @@ async fn chat_thread_handler(
                         );
                         event.run_id = Some(turn_for_sink.clone());
                         event.turn_id = Some(turn_for_sink.clone());
-                        persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                        persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
                     }
                 }
             }
@@ -8869,7 +8919,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_for_sink.clone());
                 event.turn_id = Some(turn_for_sink.clone());
-                persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
             }
             barkcli_core::runtime::RuntimeEvent::ApprovalRequested { .. }
             | barkcli_core::runtime::RuntimeEvent::Question { .. } => {
@@ -8882,7 +8932,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_for_sink.clone());
                 event.turn_id = Some(turn_for_sink.clone());
-                persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
             }
             barkcli_core::runtime::RuntimeEvent::Failed { message, .. } => {
                 failed_for_sink.store(true, Ordering::SeqCst);
@@ -8895,7 +8945,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_for_sink.clone());
                 event.turn_id = Some(turn_for_sink.clone());
-                persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
             }
             barkcli_core::runtime::RuntimeEvent::Interrupted => {
                 let mut event = barkcli_core::threads::ThreadEvent::new(
@@ -8907,7 +8957,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_for_sink.clone());
                 event.turn_id = Some(turn_for_sink.clone());
-                persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
             }
             barkcli_core::runtime::RuntimeEvent::Usage { .. } => {
                 let mut event = barkcli_core::threads::ThreadEvent::new(
@@ -8919,7 +8969,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_for_sink.clone());
                 event.turn_id = Some(turn_for_sink.clone());
-                persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
             }
             barkcli_core::runtime::RuntimeEvent::Log { level, message } => {
                 if level == "stderr" || message.to_lowercase().contains("error") {
@@ -8932,7 +8982,7 @@ async fn chat_thread_handler(
                     );
                     event.run_id = Some(turn_for_sink.clone());
                     event.turn_id = Some(turn_for_sink.clone());
-                    persist_chat_event(&card_for_sink, &tx_for_sink, &event);
+                    persist_chat_event_at(&threads_dir_for_sink, &card_for_sink, &tx_for_sink, &event);
                 }
             }
             barkcli_core::runtime::RuntimeEvent::Session { id } => {
@@ -8964,7 +9014,7 @@ async fn chat_thread_handler(
         event.turn_id = Some(turn_id.clone());
         event
     };
-    persist_chat_event(&card_id, &state.thread_tx, &start_ev);
+    persist_chat_event_at(&threads_dir, &card_id, &state.thread_tx, &start_ev);
 
     state
         .chat
@@ -8986,6 +9036,7 @@ async fn chat_thread_handler(
     let provider_done = provider.clone();
     let buffer_done = buffer.clone();
     let final_done = final_seen.clone();
+    let threads_dir_done = threads_dir.clone();
     std::thread::spawn(move || {
         let outcome = handle.wait();
         if !final_done.load(Ordering::SeqCst) {
@@ -9003,7 +9054,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_done.clone());
                 event.turn_id = Some(turn_done.clone());
-                persist_chat_event(&card_done, &tx_done, &event);
+                persist_chat_event_at(&threads_dir_done, &card_done, &tx_done, &event);
             }
         }
         if let Err(error) = outcome {
@@ -9017,7 +9068,7 @@ async fn chat_thread_handler(
                 );
                 event.run_id = Some(turn_done.clone());
                 event.turn_id = Some(turn_done.clone());
-                persist_chat_event(&card_done, &tx_done, &event);
+                persist_chat_event_at(&threads_dir_done, &card_done, &tx_done, &event);
             }
         }
         let mut done = barkcli_core::threads::ThreadEvent::new(
@@ -9029,7 +9080,7 @@ async fn chat_thread_handler(
         );
         done.run_id = Some(turn_done.clone());
         done.turn_id = Some(turn_done);
-        persist_chat_event(&card_done, &tx_done, &done);
+        persist_chat_event_at(&threads_dir_done, &card_done, &tx_done, &done);
         if let Ok(mut chat) = chat_state.lock() {
             chat.remove(&card_done);
         }

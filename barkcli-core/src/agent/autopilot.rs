@@ -171,6 +171,34 @@ impl AutopilotState {
         Ok(())
     }
 
+    fn path_at(root: &std::path::Path, board: &str) -> std::path::PathBuf {
+        root.join(".board")
+            .join("orchestration")
+            .join(format!("{}_autopilot.json", board))
+    }
+
+    /// Load autopilot state for a board inside an explicit project root.
+    pub fn load_at(root: &std::path::Path, board: &str) -> Self {
+        std::fs::read_to_string(Self::path_at(root, board))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Self {
+                board_name: board.to_string(),
+                ..Default::default()
+            })
+    }
+
+    /// Persist autopilot state into an explicit project root.
+    pub fn save_at(&mut self, root: &std::path::Path) -> Result<()> {
+        let p = Self::path_at(root, &self.board_name.clone());
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        self.updated_at = Some(Utc::now());
+        std::fs::write(p, serde_json::to_string_pretty(self)?)?;
+        Ok(())
+    }
+
     /// Build (or rebuild) a proposal for a card using the offline heuristic
     /// when no LLM is configured — same output as `barkcli plan --dry-run`.
     pub fn propose(
