@@ -282,7 +282,7 @@ You (intent)  →  barkcli (plan)  →  Agent (work)  →  barkcli (review)  →
 ```
 
 1. **Intake** — describe what you want in plain language. `barkcli intake "Add OAuth login"`.
-2. **Plan** — agents propose a decomposition; you approve, edit, or reject. `barkcli plan <card>`.
+2. **Plan** — pick Plan mode in a thread and the agent researches the checkout read-only (files, tests, conventions), then proposes a grounded step-by-step plan with findings and risks. Approve and Run executes exactly that approved plan; Request Changes sends it back for another research pass. `barkcli plan <card>` does the same from the CLI.
 3. **Dispatch** — scoped packets (with file context + skills) go to agents. `barkcli dispatch`.
 4. **Review** — completed work is validated before it lands. `barkcli review`.
 5. **Merge** — you merge when review passes.
@@ -368,6 +368,23 @@ Project commands
   barkcli import <name> [file]  Import board
   barkcli today                 Agenda: overdue / today / next 7 days
   barkcli calendar [YYYY-MM]    ASCII month calendar
+
+Evaluation (Phase 0 eval foundation)
+  barkcli eval run              Replay 30 frozen Rust/TS RunRecord tasks, 3 seeds
+                                --tasks N --seeds N --json --matrix
+                                Flags: BARK_CONTEXT_MODE=auto|human|off,
+                                BARK_MCP_PROFILE=flat|planner|coder|evaluator,
+                                BARK_EVAL_MATRIX=1
+  barkcli eval race|meta        Fail-only racing / offline meta-harness
+  barkcli eval optimize ...     Karpathy-style metric ratchet (results.tsv)
+  barkcli eval refine snapshot  Snapshot mutable harness state
+  barkcli eval export --run-id ID --format verifiers|lego-rl
+  barkcli verify-gate oracle pin|check | contract init | lint <files>
+  barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
+  barkcli acp --demo <json-rpc>  ACP v1 JSON-RPC server (T3 Code / Zed / JetBrains)
+  barkcli claims acquire|release|plan|verify
+  barkcli graph index|search|traverse|slice|mask|memory retrieve
+  barkcli eval --help           Full flag reference
 
 Card operations (board-agnostic; legacy `barkcli <board> <cmd>` also works)
   barkcli add <title>           -d, -p, -l, -a, --column, --due, --effort

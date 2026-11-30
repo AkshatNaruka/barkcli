@@ -55,6 +55,9 @@ pub struct ChatRequest {
     /// missing or compilation fails, chat falls back to a compact hand-built
     /// prompt instead of blocking the reply.
     pub board_name: Option<String>,
+    /// A planning turn must not append the question contract: the planner is
+    /// told to return a JSON plan, never to ask the user a question.
+    pub planning: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -96,8 +99,9 @@ fn prepare_chat_at(
     }
     let mut prompt = compile_prompt(root, request, &files)?;
     // The thread dock can only answer questions the agent actually asks, so the
-    // contract travels with every chat prompt.
-    if !prompt.contains("Asking the user (Bark thread dock)") {
+    // contract travels with every chat prompt — except planning turns, which
+    // must return a machine-readable plan instead of a question.
+    if !request.planning && !prompt.contains("Asking the user (Bark thread dock)") {
         prompt.push_str("\n\n");
         prompt.push_str(super::question::contract());
         prompt.push('\n');
@@ -111,7 +115,7 @@ fn prepare_chat_at(
         cwd: root.display().to_string(),
         provider: request.provider.clone(),
         model: model.clone(),
-        role: Some("assistant".to_string()),
+        role: Some(if request.planning { "product-owner" } else { "assistant" }.to_string()),
         agent_id: None,
         permission_mode: CHAT_PERMISSION_MODE.to_string(),
         provider_session_id,
@@ -184,7 +188,7 @@ fn compile_prompt(root: &Path, request: &ChatRequest, files: &[String]) -> Resul
                 card_id: request.card_id.clone(),
                 card,
                 run_id: None,
-                role: Some("assistant".to_string()),
+                role: Some(if request.planning { "product-owner" } else { "assistant" }.to_string()),
                 provider: request.provider.clone(),
                 permission_mode: CHAT_PERMISSION_MODE.to_string(),
                 extra_prompt: Some(extra),
@@ -370,6 +374,7 @@ mod tests {
             model: None,
             files: vec![],
             board_name: None,
+            planning: false,
         };
         let prompt = compile_prompt(&dir, &request, &[]).unwrap();
         assert!(prompt.contains("read-only coding assistant"));

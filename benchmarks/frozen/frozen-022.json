@@ -1,0 +1,14 @@
+{
+  "id": "frozen-022",
+  "title": "feat(web): keep thread details closed, and let Steps and activity fold",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "01b998a0f04d125dadcd6fee015d3c5dbba69316",
+  "changed_files": [
+    "web/src/threads/ThreadPane.test.tsx",
+    "web/src/threads/ThreadPane.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.78,
+  "provenance": "git history commit 01b998a0f04d125dadcd6fee015d3c5dbba69316"
+}

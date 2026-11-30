@@ -473,10 +473,11 @@ async fn switch_project(
     state: State<'_, ServerState>,
     path: String,
     route_target: Option<String>,
+    route_hash: Option<String>,
 ) -> Result<DesktopProject, String> {
     let bin = state.bin.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        switch_project_blocking(&app, &bin, path, route_target)
+        switch_project_blocking(&app, &bin, path, route_target, route_hash)
     })
     .await
     .map_err(|error| format!("project switch task failed: {error}"))?
@@ -491,11 +492,23 @@ fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// A route handoff travels in the hash so it survives the sidecar switch:
+/// `sessionStorage` is scoped to the old port and is lost when the webview
+/// navigates to the new server origin.
+fn valid_route_hash(hash: &str) -> bool {
+    hash.starts_with("#/")
+        && hash.len() <= 20_000
+        && hash
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "?=&%/+-_.:~".contains(c))
+}
+
 fn switch_project_blocking(
     app: &AppHandle,
     bin: &Path,
     path: String,
     route_target: Option<String>,
+    route_hash: Option<String>,
 ) -> Result<DesktopProject, String> {
     let expanded = expand_home(&path);
     // "No project" is a real scratch workspace rather than a mode. Create it on
@@ -577,8 +590,11 @@ fn switch_project_blocking(
         })
         .unwrap_or("chat")
         .to_string();
+    let hash = route_hash
+        .filter(|hash| valid_route_hash(hash))
+        .unwrap_or_else(|| format!("#/{route}"));
     let url = format!(
-        "http://127.0.0.1:{}/?token={}#/{route}",
+        "http://127.0.0.1:{}/?token={}{hash}",
         new_port, new_token
     );
     let handle = app.clone();

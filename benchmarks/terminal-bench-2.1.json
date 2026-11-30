@@ -1,0 +1,17 @@
+{
+  "name": "terminal-bench-2.1",
+  "version": "1.0",
+  "source": "https://github.com/laude-institute/terminal-bench",
+  "offline": true,
+  "local_fixtures": "frozen/",
+  "filter": {
+    "task_type": "shell_fluency"
+  },
+  "languages": [
+    "shell"
+  ],
+  "licenses": [
+    "see upstream dataset"
+  ],
+  "provenance": "Manifest only; no dataset vendored or fetched at eval time."
+}

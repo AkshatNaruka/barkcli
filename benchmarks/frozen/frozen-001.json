@@ -1,0 +1,17 @@
+{
+  "id": "frozen-001",
+  "title": "feat(core): activate event-sourced SQLite log with SHA-256 receipt chain",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "ea8e59552a309158c4a60019a68b7577f660d659",
+  "changed_files": [
+    "barkcli-core/src/event_sourced/mod.rs",
+    "barkcli-core/src/event_sourced/receipt_chain.rs",
+    "barkcli-core/src/event_sourced/sink.rs",
+    "barkcli-core/src/event_sourced/store.rs",
+    "barkcli-core/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.77,
+  "provenance": "git history commit ea8e59552a309158c4a60019a68b7577f660d659"
+}

@@ -1,0 +1,25 @@
+{
+  "name": "swe-bench-multilingual-rust",
+  "version": "1.0",
+  "source": "https://github.com/SWE-bench/SWE-bench-Multilingual",
+  "offline": true,
+  "local_fixtures": "frozen/",
+  "filter": {
+    "repos": [
+      "tokio",
+      "axum",
+      "ripgrep",
+      "bat",
+      "ruff",
+      "nushell",
+      "coreutils"
+    ]
+  },
+  "languages": [
+    "rust"
+  ],
+  "licenses": [
+    "see upstream dataset"
+  ],
+  "provenance": "Manifest only; no dataset vendored or fetched at eval time."
+}

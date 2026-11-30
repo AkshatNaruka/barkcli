@@ -1,0 +1,20 @@
+{
+  "id": "frozen-023",
+  "title": "feat(web): make the left rail the only navigation",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "0d76f31500201e110fb0efbb85d144202b3dfd50",
+  "changed_files": [
+    "web/src/App.tsx",
+    "web/src/components/CommandPalette.tsx",
+    "web/src/components/SettingsView.test.tsx",
+    "web/src/components/SettingsView.tsx",
+    "web/src/lib/surfaces.test.ts",
+    "web/src/lib/surfaces.ts",
+    "web/src/shell/AppRail.test.tsx",
+    "web/src/shell/AppRail.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.75,
+  "provenance": "git history commit 0d76f31500201e110fb0efbb85d144202b3dfd50"
+}

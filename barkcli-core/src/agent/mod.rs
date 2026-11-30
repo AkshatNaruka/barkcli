@@ -8,6 +8,7 @@ pub mod gate;
 pub mod identity;
 pub mod liveness;
 pub mod orchestrate;
+pub mod planning;
 pub mod orchestra_service;
 pub mod product_plan;
 pub mod prompt;

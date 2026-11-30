@@ -6,8 +6,11 @@ import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, Projec
 
 const threadDetailCache = new Map<string, ThreadDetail>();
 
-function threadCacheKey(threadId: string, boardName?: string, scope?: string): string {
-  return `${scope || ""}:${boardName || ""}:${threadId}`;
+function threadCacheKey(threadId: string, _boardName?: string, _scope?: string): string {
+  // Thread content is global and resolved by the server across projects.
+  // Keying by id alone keeps a previously opened thread instant when the user
+  // switches checkouts, instead of flashing a skeleton on every click.
+  return threadId;
 }
 
 /** @internal test-only: clears the module thread detail cache. */
@@ -1789,8 +1792,24 @@ export function ThreadPane({
                             </span>
                           </div>
                           <p className="mt-1 text-[11.5px] leading-relaxed text-muted-strong font-normal">
-                            {proposal.rationale || "Proposed plan with atomic tasks."}
+                            {proposal.summary ||
+                              proposal.rationale ||
+                              "Proposed plan with atomic tasks."}
                           </p>
+                          {Array.isArray(proposal.research) &&
+                            proposal.research.length > 0 && (
+                              <details className="plan-research mt-2">
+                                <summary>
+                                  Research · {proposal.research.length} finding
+                                  {proposal.research.length === 1 ? "" : "s"}
+                                </summary>
+                                <ul>
+                                  {proposal.research.map((finding: string, index: number) => (
+                                    <li key={`${finding}-${index}`}>{finding}</li>
+                                  ))}
+                                </ul>
+                              </details>
+                            )}
                         </div>
                       </div>
 
@@ -1849,6 +1868,19 @@ export function ThreadPane({
                             </li>
                           ))}
                         </ol>
+                      )}
+
+                      {Array.isArray(proposal.risks) && proposal.risks.length > 0 && (
+                        <div className="plan-risks mt-3">
+                          <span className="font-mono text-[9.5px] uppercase tracking-wide text-warning font-semibold">
+                            Risks
+                          </span>
+                          <ul>
+                            {proposal.risks.map((risk: string, index: number) => (
+                              <li key={`${risk}-${index}`}>{risk}</li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
 
                       {!isApproved && (

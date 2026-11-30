@@ -1,0 +1,18 @@
+{
+  "id": "frozen-016",
+  "title": "feat(harness): optional LeanToken code-index evidence in the context packet",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "92df16dc7bdbdba4c43021f5eb7726de487a70c3",
+  "changed_files": [
+    "barkcli-core/src/commands/run_cmd.rs",
+    "barkcli-core/src/harness/leantoken.rs",
+    "barkcli-core/src/harness/mod.rs",
+    "barkcli-core/src/harness/packet.rs",
+    "barkcli-core/src/models/config.rs",
+    "barkcli-core/tests/harness_eval.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.75,
+  "provenance": "git history commit 92df16dc7bdbdba4c43021f5eb7726de487a70c3"
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { ThreadDetail, Card, ProjectSnapshot } from "../lib/types";
 import { navigate, updateRouteState, useRouteState } from "../lib/hashnav";
 import { readLocal, writeLocal, storageScope } from "../lib/drafts";
+import { takeHandoff } from "../lib/handoff";
 import { ThreadPane } from "../threads/ThreadPane";
 import { InspectorPane } from "./InspectorPane";
 import { UniversalComposer } from "./UniversalComposer";
@@ -52,7 +53,20 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
   });
   const [available, setAvailable] = useState(() => window.innerWidth - 340);
   const [terminalDrawerOpen, setTerminalDrawerOpen] = useState(false);
+  const [switchingProject, setSwitchingProject] = useState<string | null>(null);
   const toggleTerminalDrawer = () => setTerminalDrawerOpen((prev) => !prev);
+
+  useEffect(() => {
+    const onStart = (event: Event) =>
+      setSwitchingProject((event as CustomEvent<string>).detail || "another project");
+    const onDone = () => setSwitchingProject(null);
+    window.addEventListener("bark-project-switching", onStart);
+    window.addEventListener("bark-project-switch-done", onDone);
+    return () => {
+      window.removeEventListener("bark-project-switching", onStart);
+      window.removeEventListener("bark-project-switch-done", onDone);
+    };
+  }, []);
 
   useEffect(() => {
     const handleToggle = () => setTerminalDrawerOpen((prev) => !prev);
@@ -119,14 +133,30 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
     return () => window.removeEventListener("bark-open-thread", openThread);
   }, [boardName]);
 
+  // Fallback for the cross-project click: the landing hash normally carries
+  // the selection, but a cookie survives even if the hash is stripped by the
+  // webview navigation. It is one-shot, so a reload never replays it.
+  useEffect(() => {
+    if (selectedId || !projectReady) return;
+    const handedOff = takeHandoff("thread");
+    if (handedOff) navigate("chat", { thread: handedOff, board: boardName || undefined });
+  }, [selectedId, projectReady, boardName]);
+
   // A new thread started in another project is deferred across the sidecar
   // switch. Once the target project is open, create it there and jump in.
   useEffect(() => {
     if (!projectReady) return;
-    let raw: string | null = null;
+    // A project switch moves the webview to a new sidecar origin, where
+    // sessionStorage is empty. The hash is the reliable handoff channel.
+    let raw: string | null = location.pending ?? null;
     try {
-      raw = window.sessionStorage.getItem("bark:pending-thread");
-      if (raw) window.sessionStorage.removeItem("bark:pending-thread");
+      if (raw) {
+        updateRouteState({ pending: undefined }, true);
+      } else {
+        raw = window.sessionStorage.getItem("bark:pending-thread");
+        if (raw) window.sessionStorage.removeItem("bark:pending-thread");
+        if (!raw) raw = takeHandoff("pending");
+      }
     } catch { /* storage is optional */ }
     if (!raw) return;
     let cancelled = false;
@@ -179,7 +209,7 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
       }
     })();
     return () => { cancelled = true; };
-  }, [projectReady, boardName]);
+  }, [projectReady, boardName, location.pending]);
   const created = (id: string) => {
     onConsumeSeed?.(); navigate("chat", { thread: id, board: boardName || undefined });
   };
@@ -273,5 +303,10 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
         navigate("chat", { board: boardName || undefined, draft: "1" });
       }}
     />}
+    {switchingProject && (
+      <div className="thread-switch-overlay" role="status">
+        Opening {switchingProject}…
+      </div>
+    )}
   </div>;
 }

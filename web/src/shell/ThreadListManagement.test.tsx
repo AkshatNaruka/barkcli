@@ -52,7 +52,21 @@ vi.mock("../lib/api", () => ({
 
 vi.mock("../lib/hashnav", () => ({
   navigate: vi.fn(),
+  routeHash: vi.fn((state: { route: string; thread?: string; pending?: string }) =>
+    `#/${state.route}${state.thread ? `?thread=${state.thread}` : ""}${state.pending ? `?pending=${state.pending}` : ""}`
+  ),
   useRouteState: () => ({ route: "chat", thread: "thread-1" }),
+}));
+
+const switchProject = vi.fn(
+  async (path: string, _target?: string, _hash?: string) => ({ path, name: "ses" })
+);
+vi.mock("../lib/desktop", () => ({
+  isDesktop: () => true,
+  switchProject: (path: string, target?: string, hash?: string) => switchProject(path, target, hash),
+  projectDisplayName: (name?: string | null) => name || "project",
+  projectFavicon: async () => null,
+  recentProjects: () => [],
 }));
 
 describe("ThreadList Management & Project Grouping", () => {
@@ -121,6 +135,25 @@ describe("ThreadList Management & Project Grouping", () => {
     await waitFor(() => {
       expect(api.deleteThread).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("hands a thread from another project through the landing hash", async () => {
+    const user = userEvent.setup();
+    render(<ThreadList boardName="dev" projectRoot="/Users/dev/barkcli" />);
+    await screen.findByText("Database schema migration");
+
+    await user.click(screen.getByText("Database schema migration"));
+
+    // The switch lands on a different sidecar origin, so the thread id must
+    // travel in the URL hash rather than sessionStorage.
+    await waitFor(() => {
+      expect(switchProject).toHaveBeenCalledWith(
+        "/Users/dev/ses",
+        "chat",
+        "#/chat?thread=thread-2"
+      );
+    });
+    expect(window.sessionStorage.getItem("bark:thread")).toBeNull();
   });
 
   it("toggles pin status when clicking the pin button", async () => {

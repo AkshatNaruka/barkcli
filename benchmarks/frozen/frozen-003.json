@@ -1,0 +1,15 @@
+{
+  "id": "frozen-003",
+  "title": "fix(threads): resolve actions across boards and projects so threads are always deletable",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "887625a2632c5216787a34f2c8e6b9baba496c3f",
+  "changed_files": [
+    "barkcli-core/src/storage/board_file.rs",
+    "barkcli-core/src/threads/mod.rs",
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.91,
+  "provenance": "git history commit 887625a2632c5216787a34f2c8e6b9baba496c3f"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "frozen-025",
+  "title": "feat(web): split global and project navigation",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "22a3b1ebcac9078c39e7e857af79bd430444bc66",
+  "changed_files": [
+    "web/src/App.tsx",
+    "web/src/components/ProjectPickerModal.tsx",
+    "web/src/lib/surfaces.ts",
+    "web/src/shell/AppRail.test.tsx",
+    "web/src/shell/AppRail.tsx",
+    "web/src/shell/ProjectNavbar.test.tsx",
+    "web/src/shell/ProjectNavbar.tsx",
+    "web/src/shell/ProjectToolsSidebar.test.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.75,
+  "provenance": "git history commit 22a3b1ebcac9078c39e7e857af79bd430444bc66"
+}

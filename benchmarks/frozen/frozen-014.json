@@ -1,0 +1,13 @@
+{
+  "id": "frozen-014",
+  "title": "feat(threads): add file attachment, voice dictation, and speech readout support",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "40d60c1525999c2ca497bfc7df08da5b83523a25",
+  "changed_files": [
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.9,
+  "provenance": "git history commit 40d60c1525999c2ca497bfc7df08da5b83523a25"
+}

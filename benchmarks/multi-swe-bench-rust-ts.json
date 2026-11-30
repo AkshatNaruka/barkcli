@@ -1,0 +1,23 @@
+{
+  "name": "multi-swe-bench-rust-ts",
+  "version": "1.0",
+  "source": "https://github.com/multi-swe-bench/multi-swe-bench",
+  "offline": true,
+  "local_fixtures": "frozen/",
+  "filter": {
+    "extension_allowlist": [
+      ".rs",
+      ".ts",
+      ".tsx"
+    ],
+    "rule": "classify by patched file extension, not repo tag"
+  },
+  "languages": [
+    "rust",
+    "typescript"
+  ],
+  "licenses": [
+    "see upstream dataset"
+  ],
+  "provenance": "Manifest only; no dataset vendored or fetched at eval time."
+}

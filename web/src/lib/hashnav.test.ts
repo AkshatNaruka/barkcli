@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRoute } from "./hashnav";
+import { parseRoute, parseRouteState, routeHash } from "./hashnav";
 import { aliasSurface, operationsTabFromLegacy } from "./surfaces";
 
 describe("route aliases", () => {
@@ -42,5 +42,21 @@ describe("route aliases", () => {
     expect(operationsTabFromLegacy("agent-prompt")).toBe("agent");
     expect(operationsTabFromLegacy("settings")).toBe("settings");
     expect(operationsTabFromLegacy("chat")).toBeNull();
+  });
+});
+
+describe("cross-project handoff", () => {
+  it("round-trips a thread selection in the landing hash", () => {
+    const hash = routeHash({ route: "chat", thread: "fix-login-bug" });
+    expect(parseRouteState(hash)).toMatchObject({
+      route: "chat",
+      thread: "fix-login-bug",
+    });
+  });
+
+  it("round-trips a pending draft long enough to be a real prompt", () => {
+    const pending = JSON.stringify({ text: "fix it".repeat(300), mode: "build" });
+    const hash = routeHash({ route: "chat", pending });
+    expect(parseRouteState(hash).pending).toBe(pending);
   });
 });

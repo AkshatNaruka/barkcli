@@ -1,0 +1,14 @@
+{
+  "id": "frozen-021",
+  "title": "fix(web): anchor select menus to the composer, not mid-thread",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "94bd2b57b1061cb24916a9e1b047bd25aeb168fb",
+  "changed_files": [
+    "web/src/components/SelectMenu.test.tsx",
+    "web/src/components/SelectMenu.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.84,
+  "provenance": "git history commit 94bd2b57b1061cb24916a9e1b047bd25aeb168fb"
+}

@@ -73,6 +73,16 @@ pub struct PlanProposal {
     pub estimated_total_effort: u32,
     pub risk_level: String,
     pub rationale: String,
+    /// Research-backed plans carry the agent's findings; older/offline plans
+    /// leave these empty and keep rendering exactly as before.
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub research: Vec<String>,
+    #[serde(default)]
+    pub risks: Vec<String>,
+    #[serde(default)]
+    pub target_files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,7 +103,7 @@ pub struct ProposalChild {
 }
 
 impl PlanProposal {
-    fn from_plan(
+    pub fn from_plan(
         card_id: &str,
         card_title: &str,
         proposed_by: &str,
@@ -128,6 +138,10 @@ impl PlanProposal {
             estimated_total_effort: plan.estimated_total_effort,
             risk_level: plan.risk_level.clone(),
             rationale: plan.rationale.clone(),
+            summary: None,
+            research: Vec::new(),
+            risks: Vec::new(),
+            target_files: Vec::new(),
         }
     }
 }
@@ -508,6 +522,10 @@ mod tests {
             estimated_total_effort: 2,
             risk_level: "low".into(),
             rationale: "test".into(),
+            summary: Some("research summary".into()),
+            research: vec!["src/main.rs: found the entry point".into()],
+            risks: vec!["touches shared state".into()],
+            target_files: vec!["src/main.rs".into()],
         };
         let s = serde_json::to_string(&p).unwrap();
         let back: PlanProposal = serde_json::from_str(&s).unwrap();

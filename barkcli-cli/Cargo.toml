@@ -21,6 +21,12 @@ path = "src/bin/gen-docs.rs"
 
 [dependencies]
 barkcli-core = { path = "../barkcli-core", version = "0.4.67" }
+barkcli-eval = { path = "../barkcli-eval", version = "0.4.67", optional = true }
+barkcli-verify = { path = "../barkcli-verify", version = "0.4.67", optional = true }
+barkcli-sandbox = { path = "../barkcli-sandbox", version = "0.4.67", optional = true }
+barkcli-protocol = { path = "../barkcli-protocol", version = "0.4.67", optional = true }
+barkcli-claims = { path = "../barkcli-claims", version = "0.4.67", optional = true }
+barkcli-graph = { path = "../barkcli-graph", version = "0.4.67", optional = true }
 barkcli-tui = { path = "../barkcli-tui", version = "0.4.67", optional = true }
 barkcli-server = { path = "../barkcli-server", version = "0.4.67", optional = true }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "signal", "time"] }
@@ -40,6 +46,12 @@ libc = "0.2"
 serde_json = "1"
 
 [features]
-default = ["tui", "serve"]
+default = ["tui", "serve", "eval", "verify", "sandbox", "protocol", "claims", "graph"]
+eval = ["barkcli-eval"]
+verify = ["barkcli-verify"]
+sandbox = ["barkcli-sandbox"]
+protocol = ["barkcli-protocol"]
+claims = ["barkcli-claims"]
+graph = ["barkcli-graph"]
 tui = ["barkcli-tui"]
 serve = ["barkcli-server"]

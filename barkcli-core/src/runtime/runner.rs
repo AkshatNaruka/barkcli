@@ -235,8 +235,9 @@ impl RunService {
 
         let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
         let slug = run_slug(card_id, &run_id);
-        let worktree = acquire_worktree(&slug)
-            .with_context(|| format!("could not acquire an isolated worktree for {card_id}"))?;
+        let worktree = acquire_worktree(&slug).map_err(|error| {
+            anyhow!("could not acquire an isolated worktree for {card_id}: {error:#}")
+        })?;
         let base_sha = git_out(&worktree, &["rev-parse", "HEAD"]).unwrap_or_default();
         if let Some(head) = inherited_head {
             if let Err(error) = git_out(&worktree, &["merge", "--no-edit", &head]) {

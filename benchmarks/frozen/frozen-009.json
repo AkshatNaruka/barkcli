@@ -1,0 +1,14 @@
+{
+  "id": "frozen-009",
+  "title": "feat(branding): add tasteful author attribution for Akshat Naruka (@probiex007)",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "5e7eb4b9927f0f13b92e2e245b9716f398b93345",
+  "changed_files": [
+    "barkcli-cli/src/main.rs",
+    "barkcli-cli/src/version.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.95,
+  "provenance": "git history commit 5e7eb4b9927f0f13b92e2e245b9716f398b93345"
+}

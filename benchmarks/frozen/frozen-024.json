@@ -1,0 +1,13 @@
+{
+  "id": "frozen-024",
+  "title": "feat(web): manage saved projects from the project dashboard",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "d65042d7ef945d0b804dba7b3aaf66539355652a",
+  "changed_files": [
+    "desktop/build.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.9,
+  "provenance": "git history commit d65042d7ef945d0b804dba7b3aaf66539355652a"
+}

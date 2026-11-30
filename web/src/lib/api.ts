@@ -1510,10 +1510,16 @@ export interface PlanProposal {
     effort: number;
     labels: string[];
     acceptance_criteria: string[];
+    test_command?: string;
+    target_files?: string[];
   }[];
   estimated_total_effort: number;
   risk_level: string;
   rationale: string;
+  summary?: string;
+  research?: string[];
+  risks?: string[];
+  target_files?: string[];
 }
 
 async function postJson(url: string, body: any): Promise<any | null> {

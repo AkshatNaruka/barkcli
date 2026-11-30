@@ -960,6 +960,43 @@ barkcli spec scan-stale src/auth/*.rs
 
 ---
 
+## Evaluation
+
+### `barkcli eval run`
+
+Replay the frozen Phase 0 suite (30 Rust/TypeScript tasks derived from real git
+commits) and report pass rate, variance, 95% confidence intervals, token usage,
+USD cost, wall-clock time, and merge cleanliness. Runs are deterministic by
+default — no agents are spawned and no network access occurs.
+
+```bash
+barkcli eval run --seeds 3          # full frozen suite
+barkcli eval run --tasks 10 --json  # machine-readable report
+barkcli eval run --matrix           # A/B ablation matrix
+```
+
+Ablation flags:
+
+- `BARK_CONTEXT_MODE=auto|human|off` — generated `project_context.md`, minimal
+  human `.board/REPO_RULES.md`, or no repository context.
+- `BARK_MCP_PROFILE=flat|planner|coder|evaluator` — all tools (default) or a
+  stage-scoped 12-tool profile.
+- `BARK_EVAL_MATRIX=1` — run the matrix instead of a single configuration.
+- `BARK_EVAL_LIVE=1` — reserved for live agent execution (inert in this build).
+
+Additional Phase 1–6 surfaces:
+
+- `barkcli verify-gate oracle pin|check`, `contract init`, `lint <files>` — SHA-256 oracle protection, default-FAIL contracts and anti-cheat lints.
+- `barkcli sandbox policy show|init`, `hook check <command>`, `argv <command>` — declarative TOML policy, blocking lifecycle hooks and OS sandbox argv.
+- `barkcli acp --demo <json-rpc-line>` — ACP v1 client/server surface for T3 Code, Zed and JetBrains.
+- `barkcli claims acquire|release|plan|verify` — SQLite-WAL claim leases, scope-annotated DAGs and post-image ownership checks.
+- `barkcli graph index|search|traverse|slice|mask|memory retrieve` — observation masking and the local Rust/TS code graph.
+- `barkcli eval race`, `meta`, `optimize`, `refine snapshot`, `export --run-id ID` — test-time scaling, offline meta-harness, metric ratchet, snapshotted refinement and RL-ready trace export.
+
+See `benchmarks/README.md` for suite provenance.
+
+---
+
 ## Flags Reference
 
 Common flags available across commands.

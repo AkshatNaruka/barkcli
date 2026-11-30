@@ -1,0 +1,20 @@
+{
+  "id": "frozen-015",
+  "title": "feat(harness): artifact blacklist, intelligent failure diagnostics, expanded skills, automations, and cross-project review",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "c29ca957a07fc5092134436eafc59034b0463145",
+  "changed_files": [
+    "barkcli-core/src/commands/init.rs",
+    "barkcli-core/src/commands/run_cmd.rs",
+    "barkcli-core/src/harness/leantoken.rs",
+    "barkcli-core/src/harness/packet.rs",
+    "barkcli-core/src/models/config.rs",
+    "barkcli-core/src/skills/builtin.rs",
+    "barkcli-core/src/skills/skills_sh.rs",
+    "barkcli-core/tests/context_agent_files.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.89,
+  "provenance": "git history commit c29ca957a07fc5092134436eafc59034b0463145"
+}

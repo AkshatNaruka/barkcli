@@ -42,6 +42,7 @@ pub mod lifecycle;
 pub mod orchestrator;
 pub mod outbox;
 pub mod projection;
+pub mod receipt_chain;
 pub mod sink;
 pub mod store;
 
@@ -49,9 +50,12 @@ pub use command::{Command, CommandId, CommandReceipt, ReceiptStatus};
 pub use event::{EventId, NewEvent, StoredEvent, StreamId};
 pub use orchestrator::{AggregateState, Decision, Dispatcher, Orchestrator, Reject};
 pub use outbox::{OutboxDispatcher, OutboxMessage, OutboxStatus};
+pub use receipt_chain::{verify_receipt_chain, ChainEntry, GENESIS_HASH};
 pub use projection::{BoardStatsProjection, CardProjection, CardProjectionState, Projection, ProjectionRunner};
 pub use sink::{CommitBatch, EventSink};
-pub use store::{EventStore, InMemoryEventStore, OutboxStore, SqliteEventStore};
+pub use store::{
+    open_project_event_store, EventStore, InMemoryEventStore, OutboxStore, SqliteEventStore,
+};
 
 /// Typed error for the event-sourced core. Variants are matchable so
 /// transports (CLI/MCP/web) can map failures without parsing strings --

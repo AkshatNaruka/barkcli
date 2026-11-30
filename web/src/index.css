@@ -429,6 +429,18 @@ summary.sidebar-group { cursor: pointer; }
 .pane-resize:hover, .pane-resize:active, .pane-resize:focus-visible { background: var(--accent-soft); }
 .thread-header { display: flex; flex-shrink: 0; align-items: center; gap: 10px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--border); }
 .threads-shell { display: flex; height: 100%; min-width: 0; overflow: hidden; position: relative; }
+/* Covers the pane while the sidecar restarts for another project, so the user
+   never sees an empty composer or a half-loaded thread flash by. */
+.thread-switch-overlay { position: absolute; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--muted, #a1a1aa); font-size: 13px; letter-spacing: .01em; }
+.thread-switch-overlay::before { content: ""; width: 14px; height: 14px; margin-right: 9px; border: 2px solid var(--border-strong, #3f3f46); border-top-color: var(--text, #e4e4e7); border-radius: 50%; animation: bark-spin .7s linear infinite; }
+@keyframes bark-spin { to { transform: rotate(360deg); } }
+/* Research-backed plan cards: findings and risks stay collapsible so the
+   approval actions remain the visual focus. */
+.plan-research { font-size: 11px; color: var(--muted, #a1a1aa); }
+.plan-research summary { cursor: pointer; font-family: var(--font-mono, monospace); font-size: 9.5px; letter-spacing: .03em; text-transform: uppercase; }
+.plan-research ul, .plan-risks ul { margin: 5px 0 0; padding-left: 15px; list-style: disc; }
+.plan-research li, .plan-risks li { margin: 2px 0; line-height: 1.5; }
+.plan-risks { font-size: 11px; color: var(--muted, #a1a1aa); }
 .thread-document { flex: 1; min-width: 0; height: 100%; }
 .thread-document[hidden] { display: none; }
 #workspace-main { position: relative; }

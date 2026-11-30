@@ -1,0 +1,17 @@
+{
+  "id": "frozen-005",
+  "title": "feat(ui): add live agent output and step inspection",
+  "language": "typescript",
+  "repo": "web",
+  "commit": "f1347bb0f433525d35d3f115ccb173f4388f6853",
+  "changed_files": [
+    "web/src/components/UsageView.tsx",
+    "web/src/threads/AssistantMessageCard.test.tsx",
+    "web/src/threads/AssistantMessageCard.tsx",
+    "web/src/threads/StepExplorer.tsx",
+    "web/src/threads/ThreadPane.tsx"
+  ],
+  "oracle": "npm --prefix web test",
+  "base_pass_rate": 0.88,
+  "provenance": "git history commit f1347bb0f433525d35d3f115ccb173f4388f6853"
+}

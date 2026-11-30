@@ -1,0 +1,13 @@
+{
+  "id": "frozen-011",
+  "title": "feat(voice): enable seamless native mic recording and speech dictation in desktop app",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "9aaa7d0d6233d513667db76f931e133ce08a38ad",
+  "changed_files": [
+    "barkcli-server/src/lib.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.79,
+  "provenance": "git history commit 9aaa7d0d6233d513667db76f931e133ce08a38ad"
+}

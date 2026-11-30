@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ThreadSummary } from "../lib/types";
 import { connectWs, fetchThreads, deleteThread, updateThread } from "../lib/api";
-import { navigate, useRouteState } from "../lib/hashnav";
+import { navigate, routeHash, useRouteState } from "../lib/hashnav";
 import { filterThreads, relativeTime, threadStatus } from "../lib/threads";
 import { Icon } from "../components/Icon";
 import { ThreadActionsMenu, type ThreadActionTarget } from "./ThreadActionsMenu";
@@ -10,6 +10,7 @@ import { ProjectAvatar } from "../components/ProjectAvatar";
 import { ProjectSourcesModal } from "../components/ProjectSourcesModal";
 import { ProjectPickerModal } from "../components/ProjectPickerModal";
 import { isDesktop, projectDisplayName, switchProject } from "../lib/desktop";
+import { takeHandoff, writeHandoff } from "../lib/handoff";
 
 import { PaneResizeHandle } from "../components/PaneResizeHandle";
 import { readLocal, writeLocal } from "../lib/drafts";
@@ -176,13 +177,23 @@ export function ThreadList({
     );
     if (elsewhere && isDesktop()) {
       setSwitching(true);
-      try {
-        window.sessionStorage.setItem("bark:thread", thread.id);
-      } catch { /* storage is optional */ }
-      const opened = await switchProject(targetRoot!, "chat");
+      // The project switch lands on a new server origin. Carry the selection
+      // both in the landing hash and in a port-independent one-shot cookie.
+      writeHandoff("thread", thread.id);
+      window.dispatchEvent(
+        new CustomEvent("bark-project-switching", {
+          detail: threadProject(thread, projectName) || "another project",
+        })
+      );
+      const opened = await switchProject(
+        targetRoot!,
+        "chat",
+        routeHash({ route: "chat", thread: thread.id })
+      );
       if (!opened) {
+        takeHandoff("thread");
+        window.dispatchEvent(new Event("bark-project-switch-done"));
         setSwitching(false);
-        try { window.sessionStorage.removeItem("bark:thread"); } catch {}
       }
       return;
     }

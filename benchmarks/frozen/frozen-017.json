@@ -1,0 +1,20 @@
+{
+  "id": "frozen-017",
+  "title": "feat(harness): v2 \u2014 metered attempts, budgeted context, checkpoints, hooks, verification, shared run records",
+  "language": "rust",
+  "repo": "barkcli-core",
+  "commit": "0691af3069be36f5ce4b19608065b07bf87a35a9",
+  "changed_files": [
+    "barkcli-core/src/agent/mod.rs",
+    "barkcli-core/src/agent/recipe.rs",
+    "barkcli-core/src/agent/usage.rs",
+    "barkcli-core/src/commands/run_cmd.rs",
+    "barkcli-core/src/harness/checkpoint.rs",
+    "barkcli-core/src/harness/lifecycle.rs",
+    "barkcli-core/src/harness/mod.rs",
+    "barkcli-core/src/harness/packet.rs"
+  ],
+  "oracle": "cargo test -p barkcli-core",
+  "base_pass_rate": 0.75,
+  "provenance": "git history commit 0691af3069be36f5ce4b19608065b07bf87a35a9"
+}

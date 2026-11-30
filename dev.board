@@ -93,59 +93,21 @@ cards:
   version: 1
   created_at: 2026-07-30T07:18:05.395Z
   updated_at: 2026-07-30T07:18:05.395Z
-- id: add-ping-healthcheck-route-returning-timestamp
-  title: Add ping healthcheck route returning timestamp
-  description: Add ping healthcheck route returning timestamp
+- id: can-you-tell-me-about-this-project
+  title: can you tell me about this project
+  description: can you tell me about this project
   column: todo
   priority: medium
-  labels: []
-  checklist:
-  - text: AC via heuristic — refine after planning
-    done: false
+  labels:
+  - agent:opencode
+  - type:feature
+  - project:barkcli
+  - workspace:root
+  assignee: opencode
+  checklist: []
   comments: []
   attachments: []
-  spec_id: add-ping-healthcheck-route-returning-timestamp
   pinned: false
-  version: 2
-  created_at: 2026-10-26T12:27:24.910Z
-  updated_at: 2026-10-26T12:27:24.916Z
-- id: create-ping-uptime-endpoint
-  title: Create ping uptime endpoint
-  description: |-
-    Create ping uptime endpoint
-
-    Change request:
-    just improve the overall UI of thread , its top and right bars of this bark app
-  column: todo
-  priority: medium
-  labels: []
-  checklist:
-  - text: AC via heuristic — refine after planning
-    done: false
-  comments: []
-  attachments: []
-  spec_id: create-ping-uptime-endpoint
-  pinned: false
-  version: 3
-  created_at: 2026-10-26T12:27:33.557Z
-  updated_at: 2026-11-04T19:18:12.983Z
-- id: add-ping-endpoint-returning-timestamp
-  title: Add ping endpoint returning timestamp
-  description: |-
-    Add ping endpoint returning timestamp
-
-    Change request:
-    just check indepth if its project tools are working, pls check with respect to this thread if all tools such as memory , brain etc are working properly
-  column: todo
-  priority: medium
-  labels: []
-  checklist:
-  - text: AC via heuristic — refine after planning
-    done: false
-  comments: []
-  attachments: []
-  spec_id: add-ping-endpoint-returning-timestamp
-  pinned: false
-  version: 4
-  created_at: 2026-10-26T12:28:29.514Z
-  updated_at: 2026-11-27T13:14:23.638693Z
+  version: 1
+  created_at: 2026-11-30T09:22:53.795334Z
+  updated_at: 2026-11-30T09:22:53.795334Z
