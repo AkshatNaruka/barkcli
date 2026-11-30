@@ -1,6 +1,6 @@
 [package]
 name = "barkcli-desktop"
-version = "0.4.69"
+version = "0.4.70"
 edition = "2021"
 description = "Bark — the desktop shell for barkcli"
 authors = ["Akshat Naruka <narukaakshat@gmail.com> (@probiex007)"]
