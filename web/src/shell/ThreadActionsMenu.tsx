@@ -89,6 +89,18 @@ export function ThreadActionsMenu({
     };
   }, [onClose, dialog]);
 
+  const isMissingThread = (error?: string) =>
+    !!error && /thread not found|not found/i.test(error);
+
+  const handleMissingThread = () => {
+    // The thread is gone server-side (deleted elsewhere, stale reference, or
+    // a race). Drop it from the UI instead of leaving a dangling "not found"
+    // error in the menu.
+    setError(null);
+    setDialog(null);
+    onDeleted();
+  };
+
   const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done: () => void) => {
     if (busy) return;
     setBusy(true);
@@ -96,6 +108,10 @@ export function ThreadActionsMenu({
     const result = await action();
     setBusy(false);
     if (!result.ok) {
+      if (isMissingThread(result.error)) {
+        handleMissingThread();
+        return;
+      }
       setError(result.error || "That action did not complete.");
       return;
     }
@@ -127,6 +143,10 @@ export function ThreadActionsMenu({
     const result = await forkThread(target.id, { board: boardName || undefined });
     setBusy(false);
     if (!result.ok || !result.threadId) {
+      if (isMissingThread(result.error)) {
+        handleMissingThread();
+        return;
+      }
       setError(result.error || "Could not fork this thread.");
       return;
     }

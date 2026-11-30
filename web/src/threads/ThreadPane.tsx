@@ -1462,13 +1462,22 @@ export function ThreadPane({
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
                 The server may still be starting, or the thread was moved. Your board is untouched.
               </p>
-              <button
-                type="button"
-                onClick={() => setReloadKey((key) => key + 1)}
-                className="mt-4 h-7 rounded-md border border-border px-3 text-[11.5px] font-medium text-muted-strong transition-colors hover:border-border-strong hover:text-text hover:bg-surface"
-              >
-                Try again
-              </button>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((key) => key + 1)}
+                  className="h-7 rounded-md border border-border px-3 text-[11.5px] font-medium text-muted-strong transition-colors hover:border-border-strong hover:text-text hover:bg-surface"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("chat", { board: boardName || undefined, draft: "1" })}
+                  className="h-7 rounded-md border border-border px-3 text-[11.5px] font-medium text-muted-strong transition-colors hover:border-border-strong hover:text-text hover:bg-surface"
+                >
+                  Back to threads
+                </button>
+              </div>
             </div>
           )}
 
