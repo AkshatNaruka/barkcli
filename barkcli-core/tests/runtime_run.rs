@@ -70,6 +70,7 @@ impl ProviderAdapter for ScriptProvider {
             id: self.id().into(),
             name: self.name().into(),
             available: true,
+            runnable: true,
             version: None,
             command: self.command().into(),
             detail: None,

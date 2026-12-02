@@ -58,7 +58,10 @@ function roleLabel(roles: RoleDef[], id: string) {
 
 function emptyProfile(role: RoleDef | undefined, providers: ProviderStatus[]): AgentProfile {
   const ready = providers.find(
-    (provider) => provider.available && provider.authenticated !== false
+    (provider) =>
+      provider.available &&
+      provider.runnable !== false &&
+      provider.authenticated !== false
   );
   return {
     id: "",
@@ -507,9 +510,11 @@ export function TeamView({ boardName }: { boardName: string | null }) {
                           {provider.name}
                           {!provider.available
                             ? " · not installed"
-                            : provider.authenticated === false
-                              ? " · sign in"
-                              : ""}
+                            : provider.runnable === false
+                              ? " · detected, not runnable yet"
+                              : provider.authenticated === false
+                                ? " · sign in"
+                                : ""}
                         </option>
                       ))
                     )}

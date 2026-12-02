@@ -905,7 +905,7 @@ fn print_usage() {
     println!("  update              Self-update barkcli");
     println!("  --version           Print version");
     println!();
-    println!("Pro commands (license required — barkcli license activate <key>):");
+    println!("Workflow & reporting commands:");
     println!("  ai \"<prompt>\"        AI task breakdown (OpenAI)");
     println!("  report [since]      Weekly markdown report");
     println!("  changelog [since]   Auto-generate from git tags");

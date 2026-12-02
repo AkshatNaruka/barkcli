@@ -322,7 +322,11 @@ export function CardForm({
                   providers.map((provider) => (
                     <option key={provider.id} value={provider.id}>
                       {provider.name}
-                      {!provider.available ? " · not installed" : ""}
+                      {!provider.available
+                        ? " · not installed"
+                        : provider.runnable === false
+                          ? " · detected, not runnable yet"
+                          : ""}
                     </option>
                   ))
                 )}

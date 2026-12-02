@@ -20,10 +20,12 @@ fn milestone_progress_counts_done() {
 }
 
 #[test]
-fn gate_empty_profile_passes() {
+fn gate_empty_profile_is_unverified() {
     let profile = barkcli_core::agent::verify::VerifyProfile { steps: vec![] };
     let v = barkcli_core::agent::gate::run_gate_v2(&profile, std::path::Path::new("/tmp"), "h", "t", None, &barkcli_core::agent::gate::GateConfig::default());
-    assert!(v.passed);
+    assert!(!v.passed);
+    assert_eq!(v.level, barkcli_core::agent::gate::VerificationLevel::V0Unverified);
+    assert_eq!(v.reason, barkcli_core::agent::gate::GateReasonCode::EmptyProfile);
 }
 
 #[test]

@@ -1,3 +1,5 @@
+import { MCP_TOOL_COUNT } from "./mcp";
+
 export interface FeatureDetail {
   slug: string;
   title: string;
@@ -79,7 +81,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     overview:
       "Interact with AI coding agents directly through your existing CLI subscriptions. Ask questions in read-only streaming mode, or trigger build turns where agents work inside isolated git worktrees gated on real project test suites.",
     capabilities: [
-      "Bring Your Own Subscription (BYOS) — works with Claude Code, OpenCode, Codex, and Cursor",
+      "Bring Your Own Subscription (BYOS) — runs Claude Code, OpenCode, and Codex; Cursor and more via MCP",
       "Zero token markups, zero third-party intermediaries, direct local execution",
       "Dual mode: Read-only Ask turns for instant answers vs Build turns with isolated worktrees",
       "Live streaming of stdout, stderr, and MCP tool call transcripts",
@@ -250,7 +252,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "15 world-class built-in engineering skills (TDD, debugging, refactoring, API design, SWE-bench)",
       "Install verified skills from skills.sh with SHA-256 lockfile pinning",
-      "97 standard MCP tools exposed over stdio and JSON-RPC HTTP",
+      `${MCP_TOOL_COUNT} standard MCP tools exposed over stdio and JSON-RPC HTTP`,
       "Auto-discovery of external agent binaries (e.g. fx, deepsec, agent-browser)",
       "Strict provenance tracking and tamper-proof execution guarantees",
       "Cross-agent compatibility with Claude Code, Cursor, Codex, and OpenCode",
@@ -469,7 +471,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "Automated semver version bumping across Cargo workspace manifests and Tauri desktop configuration",
       "Multi-platform compilation: macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), Windows (x64)",
-      "Native macOS Bark.app bundle creation with ad-hoc and developer codesigning",
+      "Native macOS Bark.app bundle creation with ad-hoc signing (not yet Apple-notarized)",
       "Automated changelog generation from git commit history since the last release tag",
       "SHA256 checksum generation and automated asset upload to GitHub Releases",
       "Protected concurrency preventing overlapping release runs on rapid merges",

@@ -461,6 +461,8 @@ export interface ProviderStatus {
   id: string;
   name: string;
   available: boolean;
+  /** False for probe-only providers (detected, not runnable yet). */
+  runnable?: boolean;
   version?: string;
   command: string;
   detail?: string;

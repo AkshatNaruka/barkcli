@@ -58,7 +58,7 @@ Full-screen `ratatui` terminal interface with vim-style keybindings (`j`/`k`, `h
 
 ### AI Coding Agents & MCP
 ```bash
-barkcli mcp            # Model Context Protocol server (76 tools for Claude Code, Cursor, OpenCode)
+barkcli mcp            # Model Context Protocol server (101 tools for Claude Code, Cursor, OpenCode)
 ```
 
 Point Claude Code or Cursor at `barkcli mcp` to let agents read tasks, claim work, inspect memory gotchas, and report status.

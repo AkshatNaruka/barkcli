@@ -48,9 +48,21 @@ pub fn run_verify(args: &[String]) -> Result<()> {
     println!("{} running {} steps in {}", style::accent("Verify:"), profile.steps.len(), cwd.display());
     let mut failed = 0;
     for r in verify::run_profile(&profile, &cwd) {
-        let mark = if r.success { style::ok("PASS") } else { style::err("FAIL") };
+        let mark = if r.skipped {
+            style::warn("SKIP")
+        } else if r.timed_out {
+            style::err("TIME")
+        } else if r.tool_missing {
+            style::err("MISS")
+        } else if r.zero_tests_ran {
+            style::err("ZERO")
+        } else if r.success {
+            style::ok("PASS")
+        } else {
+            style::err("FAIL")
+        };
         println!("  {} {} ({}ms)", mark, r.name, r.duration_ms);
-        if !r.success {
+        if (!r.success && !r.skipped) || r.zero_tests_ran {
             failed += 1;
             for line in r.tail.iter().take(10) {
                 println!("      {}", style::muted(line));

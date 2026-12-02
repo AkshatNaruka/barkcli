@@ -57,9 +57,15 @@ import re, pathlib, sys, json
 
 ver = sys.argv[1]
 crates = [
+    "barkcli-claims/Cargo.toml",
     "barkcli-core/Cargo.toml",
+    "barkcli-eval/Cargo.toml",
+    "barkcli-graph/Cargo.toml",
+    "barkcli-protocol/Cargo.toml",
+    "barkcli-sandbox/Cargo.toml",
     "barkcli-tui/Cargo.toml",
     "barkcli-server/Cargo.toml",
+    "barkcli-verify/Cargo.toml",
     "barkcli-cli/Cargo.toml",
     "desktop/Cargo.toml",
 ]

@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "barkcli-claims",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-claims"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "regex",
@@ -226,13 +226,14 @@ dependencies = [
 
 [[package]]
 name = "barkcli-core"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "barkcli-graph",
  "chrono",
  "comfy-table",
  "fs2",
+ "libc",
  "md5",
  "once_cell",
  "owo-colors",
@@ -251,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-eval"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "barkcli-verify",
@@ -262,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-graph"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "regex",
@@ -273,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-protocol"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "serde",
@@ -282,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-sandbox"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "chrono",
@@ -293,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-server"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "axum",
@@ -314,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-tui"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "barkcli-core",
@@ -325,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "barkcli-verify"
-version = "0.4.69"
+version = "0.4.71"
 dependencies = [
  "anyhow",
  "regex",

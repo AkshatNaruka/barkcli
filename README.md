@@ -79,7 +79,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 | 🛡 **Deterministic Trust Layer** | `barkcli guard` pre-merge security scan (secrets, dangerous patterns, missing tests) + cryptographic SHA-256 receipts (`barkcli receipt show`) proving who built what and what passed. |
 | 🤖 **Autonomous Autopilot Loop** | `barkcli run "<intent>" --agents 3 --yes` — parallel agents in isolated git worktrees, your project's tests as the gate, and an atomic merge train for passing branches. |
 | ⚡ **Living Context Engine** | Self-healing `project_context.md` auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. Reduces cold-start agent token consumption by **57×**. |
-| 🛠 **MCP Server (76 Tools)** | First-class JSON-RPC 2.0 server for Claude Code, OpenCode, Codex, and Cursor covering boards, cards, tasks, memory, specs, and orchestration. |
+| 🛠 **MCP Server (101 Tools)** | First-class JSON-RPC 2.0 server for Claude Code, OpenCode, Codex, and Cursor covering boards, cards, tasks, memory, specs, and orchestration. |
 | 🧬 **Collective Memory** | Agora-inspired contribution DAG backed by Git. Evidence scores, independent reproduction, neglected-branch nudging, and UCB recommendations. |
 | 📦 **Skills Registry** | Composable playbooks injected into agent prompts on trigger matches. Install from git repos with sha256-pinned `skills.lock`. |
 | 💻 **Native macOS Desktop App** | Tauri v2 desktop application (`Bark.app`) packaging the web UI with native macOS menubar, window controls, and automated background update checks on release. |
@@ -408,7 +408,7 @@ Management layer
   barkcli skills install|lock|publish   Registry skills pinned in skills.lock
   barkcli memory add|search     Four-tier memory
 
-Pro commands (free, included in MIT)
+Workflow & reporting commands
   barkcli ai "<prompt>"         AI task breakdown
   barkcli report                Weekly report
   barkcli changelog             Release notes
@@ -440,7 +440,7 @@ barkcli mcp
 
 **OpenCode** — add to `.opencode/config.json`; **Cursor** — `.cursor/mcp.json`, same shape.
 
-The 76 tools cover boards, cards, tasks, agents, memory, specs, sessions, orchestration, code search, autopilot, and the trust layer. Agents can read task context, claim work, update progress, and run cycles — all inside your repo.
+The 101 tools cover boards, cards, tasks, agents, memory, specs, sessions, orchestration, code search, autopilot, and the trust layer. Agents can read task context, claim work, update progress, and run cycles — all inside your repo.
 
 - [Integration hub](https://akshatnaruka.github.io/barkcli/integrations)
 - [AI agent setup guide](https://akshatnaruka.github.io/barkcli/guides/ai-agent-setup)
@@ -489,7 +489,7 @@ and the smoke test exercises the Trust Layer and AI routes. See
 | **Interfaces Guide** | Setup & usage for CLI, TUI, Web App, Desktop, and VS Code | [INTERFACES.md](docs/content/INTERFACES.md) | [Interfaces Hub](https://akshatnaruka.github.io/barkcli/interfaces) |
 | **Web App & Surfaces** | Browser UI, interactive threads, inbuilt browser, and shortcuts | [WEB_APP_GUIDE.md](docs/content/WEB_APP_GUIDE.md) | [Web App Preview](https://akshatnaruka.github.io/barkcli/app/) |
 | **AI Agent Prompt** | Copy-paste system instructions to teach agents barkcli | [AI_AGENT_PROMPT.md](docs/content/AI_AGENT_PROMPT.md) | [AI Agent Setup](https://akshatnaruka.github.io/barkcli/guides/ai-agent-setup) |
-| **MCP Integration** | Model Context Protocol server configuration (76 tools) | [MCP_AGENTS.md](docs/content/MCP_AGENTS.md) | [MCP Reference](https://akshatnaruka.github.io/barkcli/integrations) |
+| **MCP Integration** | Model Context Protocol server configuration (101 tools) | [MCP_AGENTS.md](docs/content/MCP_AGENTS.md) | [MCP Reference](https://akshatnaruka.github.io/barkcli/integrations) |
 | **Codebase Brain** | Repository structural graph & architectural invariants | [BRAIN.md](docs/content/BRAIN.md) | [Brain Docs](https://akshatnaruka.github.io/barkcli/docs) |
 | **Code Context** | Linking cards to AST symbols and tracking code changes | [CONTEXT.md](docs/content/CONTEXT.md) | [Code Context](https://akshatnaruka.github.io/barkcli/docs/concepts/code-context) |
 | **API Reference** | Full Axum REST API and WebSocket broadcast specification | [API_REFERENCE.md](docs/content/API_REFERENCE.md) | [API Docs](https://akshatnaruka.github.io/barkcli/docs) |

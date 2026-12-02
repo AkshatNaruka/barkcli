@@ -387,7 +387,7 @@ const FAQ = [
   {
     question: "How do automated releases work on master?",
     answer:
-      "barkcli includes an automated release pipeline powered by GitHub Actions. Every merge into the master branch automatically calculates semantic version bumps across all Cargo workspace crates and Tauri desktop configurations, compiles native binaries for macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), and Windows, creates codesigned macOS Bark.app bundles, and publishes GitHub Releases with auto-compiled changelogs.",
+      "barkcli includes an automated release pipeline powered by GitHub Actions. Every merge into the master branch automatically calculates semantic version bumps across all Cargo workspace crates and Tauri desktop configurations, compiles native binaries for macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), and Windows, builds ad-hoc signed macOS Bark.app bundles (not yet Apple-notarized — the macOS installer clears quarantine), and publishes GitHub Releases with auto-compiled changelogs.",
   },
 ];
 
@@ -1440,7 +1440,7 @@ export default function Home() {
             <div className="inline-flex items-center gap-2 bg-[#B8845C]/10 border border-[#B8845C]/20 rounded-full px-4 py-1.5 mb-6">
               <Sparkles className="w-3.5 h-3.5 text-[#B8845C]" />
               <span className="text-xs text-[#E5AA7A] font-mono">
-                Works with Claude, OpenCode, Cursor, Codex
+                Runs Claude Code, Codex, OpenCode; Cursor &amp; more via MCP / adapters
               </span>
             </div>
             <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight mb-4">

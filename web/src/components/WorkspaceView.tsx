@@ -59,6 +59,7 @@ function Metric({ label, value }: { label: string; value: number | string }) {
 
 function providerState(provider: ProviderStatus): { label: string; tone: string } {
   if (!provider.available) return { label: "Not installed", tone: "text-muted" };
+  if (provider.runnable === false) return { label: "Detected, not runnable yet", tone: "text-muted" };
   if (provider.authenticated === false) return { label: "Sign-in needed", tone: "text-amber-400" };
   if (provider.authenticated === true) return { label: "Ready", tone: "text-emerald-400" };
   return { label: "Installed", tone: "text-muted" };

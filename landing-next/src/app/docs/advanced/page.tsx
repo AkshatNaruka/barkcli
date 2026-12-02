@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { MCP_TOOL_COUNT } from "@/lib/mcp";
 import { generatePageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = generatePageMetadata({
@@ -115,7 +116,7 @@ barkcli sprint list`}</code>
           <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
             <code>{`barkcli mcp  # Start MCP server
 
-# Exposes 25+ tools:
+# Exposes ${MCP_TOOL_COUNT} tools:
 # - board_list, card_list, card_create, card_update
 # - code_search, callgraph_get, metrics_get
 # - task_create, task_assign, task_complete
@@ -123,11 +124,12 @@ barkcli sprint list`}</code>
           </pre>
         </section>
 
-        {/* Pro Features */}
+        {/* Workflow & Reporting */}
         <section>
-          <h2 className="mb-4 text-2xl font-bold">Pro Features</h2>
+          <h2 className="mb-4 text-2xl font-bold">Workflow &amp; Reporting</h2>
           <p className="mb-4 text-white/60">
-            Advanced features requiring a license.
+            Built-in commands for AI task breakdown, reporting, templates, and
+            GitHub sync — all included in the MIT-licensed CLI.
           </p>
           <div className="space-y-4">
             <div className="rounded-lg border border-white/10 bg-white/5 p-4">

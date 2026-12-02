@@ -247,7 +247,7 @@ Start an MCP server for coding agents:
 barkcli mcp
 ```
 
-This exposes 25+ tools via JSON-RPC 2.0 over stdout, including:
+This exposes 101 tools via JSON-RPC 2.0 over stdout, including:
 
 - `board_list`, `card_list`, `card_create`, `card_update`
 - `code_search`, `callgraph_get`, `metrics_get`

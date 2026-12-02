@@ -35,11 +35,19 @@ pub struct ProviderCapabilities {
     pub headless: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderStatus {
     pub id: String,
     pub name: String,
     pub available: bool,
+    /// False for probe-only providers (detected when installed, but automated
+    /// runs are not yet implemented).
+    #[serde(default = "default_true")]
+    pub runnable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     pub command: String,
@@ -367,6 +375,7 @@ impl ProviderAdapter for FakeProvider {
             id: self.id().to_string(),
             name: self.name().to_string(),
             available: true,
+            runnable: true,
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             command: self.command().to_string(),
             detail: Some("Deterministic test provider".to_string()),

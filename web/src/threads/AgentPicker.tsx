@@ -47,6 +47,7 @@ function modelBadge(id: string): { label?: string; tone?: string } {
 
 function providerState(provider: AgentSelection["providers"][number]) {
   if (!provider.available) return "Not installed";
+  if (provider.runnable === false) return "Detected, not runnable yet";
   if (provider.authenticated === false) return "Sign-in needed";
   if (provider.authenticated === true) return "Ready";
   return "Installed; sign-in not confirmed";

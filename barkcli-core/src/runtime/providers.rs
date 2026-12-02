@@ -149,6 +149,7 @@ fn status_for(
         id: id.to_string(),
         name: name.to_string(),
         available,
+        runnable: true,
         version: if available { version_of(command) } else { None },
         command: command.to_string(),
         detail,
@@ -592,6 +593,7 @@ impl ProviderAdapter for HumanProvider {
             id: self.id().to_string(),
             name: self.name().to_string(),
             available: true,
+            runnable: true,
             version: None,
             command: self.command().to_string(),
             detail: Some("Manual handoff: Bark writes the prompt and waits for a human.".into()),
@@ -1179,13 +1181,21 @@ impl ProviderAdapter for ProbeOnlyProvider {
         self.command
     }
     fn probe(&self) -> ProviderStatus {
-        status_for(
+        let mut status = status_for(
             self.id,
             self.name,
             self.command,
             self.capabilities(),
-            Some("Probe-only provider: detected when installed, but runs are not yet automated.".into()),
-        )
+            Some("Detected, not runnable yet — runs are not automated for this CLI.".into()),
+        );
+        status.runnable = false;
+        if status.auth_command.is_none() {
+            status.auth_command = self.auth_command.map(str::to_string);
+        }
+        if status.auth_hint.is_none() {
+            status.auth_hint = self.auth_hint.map(str::to_string);
+        }
+        status
     }
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {

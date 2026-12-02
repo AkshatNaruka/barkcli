@@ -1,5 +1,4 @@
 mod version;
-mod license;
 mod ai;
 mod report;
 mod changelog;
@@ -744,8 +743,7 @@ fn check_daemon_status() {
 }
 
 fn print_version() {
-    let pro = if license::is_licensed() { " pro" } else { "" };
-    println!("barkcli{} {} (git: {}) · by Akshat Naruka (@probiex007)", pro, VERSION, GIT_HASH);
+    println!("barkcli {} (git: {}) · by Akshat Naruka (@probiex007)", VERSION, GIT_HASH);
 }
 
 fn main() {
@@ -757,7 +755,6 @@ fn main() {
             "--version" | "-V" | "version" => { print_version(); return; }
             "update" | "upgrade" => { version::do_update(); return; }
             "ai" => {
-                if !license::check_pro("ai") { std::process::exit(1); }
                 let (board, rest) = parse_ai_args(&rest[1..]);
                 let prompt = rest.join(" ").trim().to_string();
                 if prompt.is_empty() { eprintln!("usage: barkcli ai \"your task description\""); std::process::exit(1); }
@@ -767,7 +764,6 @@ fn main() {
                 return;
             }
             "report" => {
-                if !license::check_pro("report") { std::process::exit(1); }
                 let since = rest.get(1).filter(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or("7 days ago");
                 let json = rest.iter().any(|s| s == "--json");
                 let sprint = rest.iter().position(|s| s == "--sprint")
@@ -780,18 +776,15 @@ fn main() {
                 return;
             }
             "changelog" => {
-                if !license::check_pro("changelog") { std::process::exit(1); }
                 let since = rest.get(1).filter(|s| !s.starts_with('-')).map(|s| s.as_str());
                 if let Err(e) = changelog::run(since) { eprintln!("error: {}", e); std::process::exit(1); }
                 return;
             }
             "stats" => {
-                if !license::check_pro("stats") { std::process::exit(1); }
                 if let Err(e) = stats::run() { eprintln!("error: {}", e); std::process::exit(1); }
                 return;
             }
             "template" => {
-                if !license::check_pro("template") { std::process::exit(1); }
                 match rest.get(1).map(|s| s.as_str()) {
                     Some("list") => { templates::list_templates(); }
                     Some("install") => {
@@ -804,7 +797,6 @@ fn main() {
                 return;
             }
             "sprint" => {
-                if !license::check_pro("sprint") { std::process::exit(1); }
                 match rest.get(1).map(|s| s.as_str()) {
                     Some("start") => {
                         let def = "current".to_string();
@@ -835,7 +827,6 @@ fn main() {
                 return;
             }
             "sync" => {
-                if !license::check_pro("sync") { std::process::exit(1); }
                 if rest.iter().any(|s| s == "--push") {
                     if let Err(e) = sync::push() { eprintln!("error: {}", e); std::process::exit(1); }
                 } else if rest.iter().any(|s| s == "--pull") {
@@ -846,35 +837,13 @@ fn main() {
                 }
                 return;
             }
-            "license" => {
-                match rest.get(1).map(|s| s.as_str()) {
-                    Some("activate") => {
-                        if let Some(key) = rest.get(2) {
-                            if let Err(e) = license::activate(key) {
-                                eprintln!("error: {}", e);
-                                std::process::exit(1);
-                            }
-                        } else {
-                            eprintln!("usage: barkcli license activate <key>");
-                            std::process::exit(1);
-                        }
-                    }
-                    Some("status") => { license::status(); }
-                    _ => {
-                        license::status();
-                    }
-                }
-                return;
-            }
 
             "agent" => {
                 match rest.get(1).map(|s| s.as_str()) {
                     Some("propose") | Some("watch") => {
-                        if !license::check_pro("agent") { std::process::exit(1); }
                         if let Err(e) = run_agent_cmd(&rest[1..]) { eprintln!("error: {}", e); std::process::exit(1); }
                     }
                     Some("sync") => {
-                        // free tier: git-only context sync
                         if let Err(e) = run_agent_cmd(&rest[1..]) { eprintln!("error: {}", e); std::process::exit(1); }
                     }
                     Some("config") => {
@@ -935,12 +904,9 @@ fn main() {
             "context" => {
                 match rest.get(1).map(|s| s.as_str()) {
                     Some("refresh") => {
-                        // --dry-run prints the prompt without calling the LLM — free.
-                        if !rest.iter().any(|s| s == "--dry-run") && !license::check_pro("agent") { std::process::exit(1); }
                         if let Err(e) = barkcli_core::cli::run_dispatch("context", &rest[1..]) { eprintln!("error: {}", e); std::process::exit(1); }
                     }
                     _ => {
-                        // all other context subcommands are free
                         if let Err(e) = barkcli_core::cli::run() { eprintln!("error: {}", e); std::process::exit(1); }
                     }
                 }

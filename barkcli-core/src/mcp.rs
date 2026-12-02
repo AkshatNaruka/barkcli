@@ -3584,7 +3584,10 @@ impl McpServer {
         };
         let profile = crate::agent::verify::load_profile()?;
         let results = crate::agent::verify::run_profile(&profile, &cwd);
-        let failed = results.iter().filter(|r| !r.success).count();
+        let failed = results
+            .iter()
+            .filter(|r| (!r.success && !r.skipped) || r.zero_tests_ran)
+            .count();
         Ok(serde_json::json!({
             "cwd": cwd.to_string_lossy(),
             "steps": results,

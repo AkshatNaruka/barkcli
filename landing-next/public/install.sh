@@ -91,12 +91,14 @@ if ! download "$GITHUB_URL" "$TMPDIR/barkcli.tar.gz"; then
 fi
 
 # SHA256 verification against the release SHA256SUMS file.
-# Portable across macOS (BSD shasum) and Linux (coreutils): extracts the
-# expected hash for our exact archive name and compares it directly.
-# Fatal on mismatch when SHA256SUMS is available; warning only when the
-# checksum file itself cannot be downloaded.
+# Portable across macOS (BSD shasum), Linux (coreutils sha256sum), and OpenSSL.
+# Fails closed unless the user explicitly sets BARKCLI_SKIP_CHECKSUM=1.
 verify_checksum() {
   _tmp="$1"
+  if [ "${BARKCLI_SKIP_CHECKSUM:-0}" = "1" ]; then
+    echo "Checksum warning: verification skipped via BARKCLI_SKIP_CHECKSUM=1" >&2
+    return 0
+  fi
   _sha_url=""
   if [ -n "$VERSION" ]; then
     _sha_url="https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS"
@@ -104,21 +106,26 @@ verify_checksum() {
     _sha_url="https://github.com/${REPO}/releases/latest/download/SHA256SUMS"
   fi
   if ! curl -fsSL "$_sha_url" -o "$_tmp/SHA256SUMS" 2>/dev/null; then
-    echo "Checksum warning: could not download SHA256SUMS (non-fatal, continuing)"
-    return 0
+    echo "Error: could not download SHA256SUMS from ${_sha_url}." >&2
+    echo "Aborting install for safety. Re-run with BARKCLI_SKIP_CHECKSUM=1 only if you accept unverified binaries." >&2
+    exit 1
   fi
   _expected="$(grep -E "[[:space:]]${ARCHIVE}\$" "$_tmp/SHA256SUMS" 2>/dev/null | awk '{print $1}' | head -1)"
   if [ -z "$_expected" ]; then
-    echo "Checksum warning: no entry for ${ARCHIVE} in SHA256SUMS (non-fatal, continuing)"
-    return 0
+    echo "Error: no checksum entry for ${ARCHIVE} in SHA256SUMS." >&2
+    echo "Aborting install for safety. Re-run with BARKCLI_SKIP_CHECKSUM=1 only if you accept unverified binaries." >&2
+    exit 1
   fi
   if command -v shasum >/dev/null 2>&1; then
     _actual="$(shasum -a 256 "$_tmp/barkcli.tar.gz" 2>/dev/null | awk '{print $1}')"
   elif command -v sha256sum >/dev/null 2>&1; then
     _actual="$(sha256sum "$_tmp/barkcli.tar.gz" 2>/dev/null | awk '{print $1}')"
+  elif command -v openssl >/dev/null 2>&1; then
+    _actual="$(openssl dgst -sha256 "$_tmp/barkcli.tar.gz" 2>/dev/null | awk '{print $NF}')"
   else
-    echo "Checksum warning: no sha256 tool found (non-fatal, continuing)"
-    return 0
+    echo "Error: no SHA-256 tool found (need shasum, sha256sum, or openssl)." >&2
+    echo "Install one or re-run with BARKCLI_SKIP_CHECKSUM=1 if you accept unverified binaries." >&2
+    exit 1
   fi
   if [ "$_actual" = "$_expected" ]; then
     echo "Checksum verified (${ARCHIVE})."

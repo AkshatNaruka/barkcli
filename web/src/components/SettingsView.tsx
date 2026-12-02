@@ -155,6 +155,7 @@ function Section({
 
 function providerState(provider: ProviderStatus): { label: string; tone: string } {
   if (!provider.available) return { label: "Not installed", tone: "off" };
+  if (provider.runnable === false) return { label: "Detected, not runnable yet", tone: "idle" };
   if (provider.authenticated === false) return { label: "Sign-in needed", tone: "warn" };
   if (provider.authenticated === true) return { label: "Ready", tone: "ready" };
   return { label: "Installed", tone: "idle" };

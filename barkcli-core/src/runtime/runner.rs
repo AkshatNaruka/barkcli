@@ -685,15 +685,30 @@ impl RunService {
                 // Fallback to legacy single-command gate on error.
                 let legacy = run_gate(self.store(), &run, &worktree, selected_command.as_deref());
                 match legacy {
-                    Ok(g) => crate::agent::gate::GateVerdict {
-                        passed: g.outcome == CheckOutcome::Passed,
-                        steps: vec![],
-                        head_sha: run.head_sha.clone().unwrap_or_default(),
-                        target_head: run.base_sha.clone().unwrap_or_default(),
-                        cached: false,
-                        duration_ms: 0,
-                        summary: g.summary,
-                    },
+                    Ok(g) => {
+                        let passed = g.outcome == CheckOutcome::Passed;
+                        crate::agent::gate::GateVerdict {
+                            passed,
+                            steps: vec![],
+                            head_sha: run.head_sha.clone().unwrap_or_default(),
+                            target_head: run.base_sha.clone().unwrap_or_default(),
+                            cached: false,
+                            duration_ms: 0,
+                            summary: g.summary,
+                            level: if passed {
+                                crate::agent::gate::VerificationLevel::V2Tested
+                            } else {
+                                crate::agent::gate::VerificationLevel::V0Unverified
+                            },
+                            reason: if passed {
+                                crate::agent::gate::GateReasonCode::Passed
+                            } else if g.outcome == CheckOutcome::NotRun {
+                                crate::agent::gate::GateReasonCode::EmptyProfile
+                            } else {
+                                crate::agent::gate::GateReasonCode::StepFailed
+                            },
+                        }
+                    }
                     Err(e) => crate::agent::gate::GateVerdict {
                         passed: false,
                         steps: vec![],
@@ -702,6 +717,8 @@ impl RunService {
                         cached: false,
                         duration_ms: 0,
                         summary: e.to_string(),
+                        level: crate::agent::gate::VerificationLevel::V0Unverified,
+                        reason: crate::agent::gate::GateReasonCode::StepFailed,
                     },
                 }
             });
@@ -1166,17 +1183,27 @@ fn run_gate(
 }
 
 fn run_gate_command(command: &str, worktree: &Path) -> Result<(Option<i32>, String)> {
-    let output = Command::new("sh")
-        .args(["-c", command])
-        .current_dir(worktree)
-        .output()
-        .with_context(|| format!("gate command failed to start: {command}"))?;
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+    let timeout_secs = crate::agent::gate::load_gate_config().timeout_secs.max(1);
+    let res = crate::util::exec::exec_shell_with_deadline(
+        command,
+        worktree,
+        std::time::Duration::from_secs(timeout_secs),
     );
-    Ok((output.status.code(), combined))
+    match res.outcome {
+        crate::util::exec::ExecOutcome::Exited { code, .. } => Ok((code, res.combined_output())),
+        crate::util::exec::ExecOutcome::TimedOut => {
+            let mut combined = res.combined_output();
+            if !combined.is_empty() && !combined.ends_with('\n') {
+                combined.push('\n');
+            }
+            combined.push_str(&format!("gate command timed out after {}s", timeout_secs));
+            Ok((Some(124), combined))
+        }
+        crate::util::exec::ExecOutcome::ToolMissing(msg)
+        | crate::util::exec::ExecOutcome::SpawnError(msg) => {
+            anyhow::bail!("gate command failed to start: {command}: {msg}")
+        }
+    }
 }
 
 pub fn detect_test_cmd(dir: &Path) -> Option<String> {

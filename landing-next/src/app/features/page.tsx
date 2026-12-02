@@ -408,7 +408,7 @@ export default function FeaturesPage() {
               </div>
               <h2 className="text-2xl md:text-3xl font-bold mb-4">Auto-Release on Master Merge</h2>
               <p className="text-white/65 leading-relaxed mb-6">
-                Ship every verified improvement immediately. Merges to the master branch trigger an automated release pipeline in GitHub Actions that bumps semantic versions across Cargo crates and Tauri desktop configurations, compiles native binaries, codesigns macOS app bundles, and publishes GitHub Releases.
+                Ship every verified improvement immediately. Merges to the master branch trigger an automated release pipeline in GitHub Actions that bumps semantic versions across Cargo crates and Tauri desktop configurations, compiles native binaries, packages ad-hoc signed macOS app bundles, and publishes GitHub Releases.
               </p>
               <ul className="space-y-2 text-sm text-white/70 mb-6">
                 <li className="flex items-center gap-2">

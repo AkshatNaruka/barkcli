@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { MCP_TOOL_COUNT } from "@/lib/mcp";
 import { generatePageMetadata } from "@/lib/seo";
 
 const guides = [
@@ -160,7 +161,7 @@ barkcli list  # See updated board`,
       },
       {
         title: "Step 3: Use MCP Tools",
-        content: "Your agent can now use ${MCP_TOOL_COUNT} barkcli tools for boards, cards, memory, specs, sessions, orchestration, and code search.",
+        content: `Your agent can now use ${MCP_TOOL_COUNT} barkcli tools for boards, cards, memory, specs, sessions, orchestration, and code search.`,
         code: `# Agent can now:
 # - List tasks: board_list, card_list
 # - Create tasks: card_create

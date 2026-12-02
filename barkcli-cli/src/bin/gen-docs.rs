@@ -513,33 +513,33 @@ fn build_cli() -> Command {
                         .arg(Arg::new("board").help("Board name"))
                 )
         )
-        // Pro commands
+        // Workflow & reporting commands
         .subcommand(
             Command::new("ai")
-                .about("AI task breakdown (Pro)")
+                .about("AI task breakdown")
                 .arg(Arg::new("prompt").required(true).help("Feature description"))
                 .arg(Arg::new("dry-run").long("dry-run").action(ArgAction::SetTrue).help("Preview"))
                 .arg(Arg::new("model").long("model").help("Model to use").default_value("gpt-4o-mini"))
         )
         .subcommand(
             Command::new("report")
-                .about("Weekly markdown report (Pro)")
+                .about("Weekly markdown report")
                 .arg(Arg::new("since").help("Start date (default: 7 days ago)"))
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("JSON output"))
                 .arg(Arg::new("sprint").long("sprint").help("Sprint name"))
         )
         .subcommand(
             Command::new("changelog")
-                .about("Auto-generate changelog from git tags (Pro)")
+                .about("Auto-generate changelog from git tags")
                 .arg(Arg::new("since").help("Start tag (default: last tag)"))
         )
         .subcommand(
             Command::new("stats")
-                .about("Progress bar + analytics (Pro)")
+                .about("Progress bar + analytics")
         )
         .subcommand(
             Command::new("template")
-                .about("Template management (Pro)")
+                .about("Template management")
                 .subcommand(Command::new("list").about("Show available templates"))
                 .subcommand(
                     Command::new("install")
@@ -549,7 +549,7 @@ fn build_cli() -> Command {
         )
         .subcommand(
             Command::new("sprint")
-                .about("Sprint management (Pro)")
+                .about("Sprint management")
                 .subcommand(
                     Command::new("start")
                         .about("Start a sprint")
@@ -570,22 +570,9 @@ fn build_cli() -> Command {
         )
         .subcommand(
             Command::new("sync")
-                .about("Push/pull GitHub Issues (Pro)")
+                .about("Push/pull GitHub Issues")
                 .arg(Arg::new("push").long("push").action(ArgAction::SetTrue).help("Push to GitHub"))
                 .arg(Arg::new("pull").long("pull").action(ArgAction::SetTrue).help("Pull from GitHub"))
-        )
-        .subcommand(
-            Command::new("license")
-                .about("License management")
-                .subcommand(
-                    Command::new("activate")
-                        .about("Activate a license key")
-                        .arg(Arg::new("key").required(true).help("License key"))
-                )
-                .subcommand(
-                    Command::new("status")
-                        .about("Show license status")
-                )
         )
         // Global flags
         .arg(
