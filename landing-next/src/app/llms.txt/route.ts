@@ -1,4 +1,5 @@
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
+import { BARKCLI_VERSION } from "@/lib/version";
 
 // Required for `output: "export"` (GitHub Pages) — the handler serves static text either way.
 export const dynamic = "force-static";
@@ -21,6 +22,8 @@ barkcli is a local-first management layer. Humans write intent, agents propose p
 - **No cloud required**: Zero accounts, zero subscriptions, works fully offline.
 - **Five interfaces over one data source**: CLI, terminal UI (TUI), web app (axum), native macOS app (Tauri), and VS Code extension.
 - **${MCP_TOOL_COUNT} MCP tools**: Let AI coding agents (Claude Code, OpenCode, Cursor) read tasks, claim work, inspect memory, and update progress.
+
+Last verified: 2026-12-02 against barkcli-core/src/mcp.rs, Cargo.toml, and the repository README.
 
 ## Key Features
 
@@ -94,10 +97,13 @@ The CLI is free and open source (MIT) — free forever. A hosted team layer (mul
 - GitHub: https://github.com/AkshatNaruka/barkcli
 - Issues: https://github.com/AkshatNaruka/barkcli/issues
 - License: MIT
-- Version: 0.4.0
+- Version: ${BARKCLI_VERSION}
 
 ## Full Documentation
 
+- [barkcli vs Clara](/compare/clara) — Sourced comparison with an agent-management and verification focus
+- [All comparisons](/compare) — Linear, Jira, Clara and other alternatives
+- [Pricing](/pricing.md) — Machine-readable pricing for AI agents
 - [Complete documentation](/llms-full.txt) — All pages in markdown
 `;
 

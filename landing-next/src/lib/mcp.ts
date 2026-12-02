@@ -4,11 +4,13 @@
 //
 // Do NOT hardcode counts anywhere — import MCP_TOOL_COUNT instead.
 
-export const MCP_TOOL_COUNT = 97;
+export const MCP_TOOL_COUNT = 101;
 
 export const MCP_TOOLS = [
   "agent_heartbeat",
   "agent_list",
+  "agent_loop_status",
+  "agent_loop_tools",
   "agent_register",
   "agent_status",
   "autopilot_approve",
@@ -46,15 +48,28 @@ export const MCP_TOOLS = [
   "contribution_link",
   "contribution_verify",
   "fleet_status",
+  "gate_check",
+  "graph_search_entity",
+  "graph_slice_context",
+  "graph_traverse_deps",
   "guard_scan",
   "handoff",
+  "health",
   "history_scan",
   "intake",
   "memory_add",
   "memory_brief",
   "memory_list",
   "memory_search",
+  "merge_train_plan",
+  "merge_train_run",
+  "merge_train_status",
   "metrics_get",
+  "milestone_assign",
+  "milestone_create",
+  "milestone_list",
+  "milestone_roadmap",
+  "milestone_ship",
   "mind_snapshot",
   "orchestrate_cycle",
   "orchestrate_next",
@@ -80,6 +95,7 @@ export const MCP_TOOLS = [
   "sprint_end",
   "sprint_list",
   "sprint_start",
+  "submit_spec_escalation",
   "task_block",
   "task_claim",
   "task_complete",
@@ -90,6 +106,8 @@ export const MCP_TOOLS = [
   "task_list",
   "task_unblock",
   "verify",
+  "worktree_checkpoint",
+  "worktree_list",
 ] as const;
 
 export const MCP_TOOL_COUNT_LABEL = `${MCP_TOOL_COUNT} MCP tools`;

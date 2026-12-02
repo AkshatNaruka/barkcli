@@ -1,3 +1,5 @@
+import { BARKCLI_VERSION } from "@/lib/version";
+
 // Required for `output: "export"` (GitHub Pages) — the handler serves static text either way.
 export const dynamic = "force-static";
 
@@ -395,11 +397,17 @@ Configure MCP server for Claude Code, OpenCode, or Cursor:
 
 The CLI is free and open source (MIT license) — free forever. A hosted team layer (multiplayer sessions, cloud sync, reliability analytics) is planned at $99/month per team, flat, not per seat.
 
+## Comparisons (verified 2026-12-02)
+
+- [barkcli vs Clara](/compare/clara): Clara is an Apache-2.0 TypeScript board in .clara/ Markdown with a linked wiki and 19 MCP tools. barkcli is a MIT Rust management layer with *.board YAML, SHA-256 receipt chains, test-gated merges, pre-execution sandboxing, and bidirectional ACP. Full sourced table: https://akshatnaruka.github.io/barkcli/compare/clara
+- Other comparisons: https://akshatnaruka.github.io/barkcli/compare
+
 ## Source Code
 
 - GitHub: https://github.com/AkshatNaruka/barkcli
 - License: MIT
-- Version: 0.4.0
+- Version: ${BARKCLI_VERSION}
+- Last verified: 2026-12-02
 `;
 
 export async function GET() {

@@ -6,7 +6,8 @@
 
 - Title: barkcli — The management layer for AI agents
 - Description: The management layer for AI agents — intent in, plans out, isolated git worktrees, tests as the acceptance gate, and a merge train for whatever passes. One Rust binary, 5 interfaces (CLI, TUI, Web, macOS App, VS Code). No cloud, no accounts, 100% open source (MIT).
-- Updated: 2026-11-02
+- Updated: 2026-12-02
+- Last verified: 2026-12-02 from `barkcli-core/src/mcp.rs` and repository README
 - Topics: ai agents, agent orchestration, agent management layer, worktrees, acceptance test gate, merge train, mcp, claude code, opencode, cursor, living context, collective memory, developer tools, rust
 - Canonical: https://akshatnaruka.github.io/barkcli
 - Repository: https://github.com/AkshatNaruka/barkcli
@@ -27,7 +28,7 @@ barkcli solves the critical flaws of serial terminal coding agents:
 - **Web App**: Reactive browser UI with live WebSocket synchronization (`barkcli serve --open`).
 - **Terminal UI**: Full-screen Ratatui terminal interface with vim navigation (`barkcli tui`).
 - **CLI**: Fast, scriptable binary for developers and CI/CD (`barkcli`).
-- **MCP Server**: 76 Model Context Protocol tools for Claude Code, Cursor, OpenCode, and Windsurf (`barkcli mcp`).
+- **MCP Server**: 101 Model Context Protocol tools for Claude Code, Cursor, OpenCode, and Windsurf (`barkcli mcp`).
 
 ## Install Commands
 

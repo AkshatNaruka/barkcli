@@ -9,6 +9,9 @@ export interface Comparison {
   verdict: string;
   bestForBarkcli: string;
   bestForCompetitor: string;
+  /** Primary sources used for factual claims, dated in `verifiedAt`. */
+  sources?: { label: string; url: string }[];
+  verifiedAt?: string;
 }
 
 export const comparisons: Comparison[] = [
@@ -261,6 +264,52 @@ export const comparisons: Comparison[] = [
     verdict: "barkcli is for developers who want tasks as code. Traditional PM tools are for teams who want polished UIs and don't mind the cloud.",
     bestForBarkcli: "Developers, terminal users, privacy-conscious teams",
     bestForCompetitor: "Non-technical teams, enterprise, visual learners",
+  },
+  {
+    slug: "clara",
+    name: "Clara",
+    tagline: "barkcli vs Clara — two repo-native boards, different centers of gravity",
+    description:
+      "Clara is an Apache-2.0, TypeScript project board stored as Markdown in `.clara/`, with a CLI, a local web board, 19 MCP tools and a linked second brain. barkcli is a MIT-licensed Rust management layer: the board lives in `*.board` YAML, and the emphasis is deterministic verification, pre-execution security, and protocol-native agent interoperability. Both keep work beside the code; barkcli is the stronger choice when SHA-256 receipts, test-gated merges, and ACP/BYOS interoperability matter.",
+    barkcliAdvantages: [
+      "Deterministic SHA-256 receipt chain and typed event store for every state transition",
+      "Tests-as-gate: merges require passing project tests, never an agent's self-report",
+      "Pre-execution sandbox, claim leases, and stage-scoped MCP/ACP support",
+      "Parallel agent pool with conflict-aware merge train and integrated-HEAD re-gating",
+      "One Rust binary with CLI, TUI, web, macOS app, VS Code, and MCP surfaces",
+      "Phase 0 eval harness for measuring any harness change across 3 seeds",
+    ],
+    competitorAdvantages: [
+      "Boards are one Markdown file per ticket, easy to hand-edit and git-merge",
+      "A second brain: linked wiki notes, backlinks, sprint retros, and an Obsidian-style graph",
+      "Trust-on-first-use approval before any repository-defined command runs",
+      "Seven agent adapters and seven importers (Jira, Linear, GitHub issues, Trello, Beads, Backlog.md, Vibe Kanban)",
+      "Static board export for GitHub Pages and a small 127.0.0.1-only web board",
+    ],
+    features: [
+      { feature: "Board storage", barkcli: "`*.board` YAML in repo", competitor: "`.clara/` Markdown folder" },
+      { feature: "Core language", barkcli: "Rust (single binary)", competitor: "TypeScript (Node 22+)" },
+      { feature: "License", barkcli: "MIT", competitor: "Apache-2.0" },
+      { feature: "MCP tools", barkcli: "101 (generated from source)", competitor: "19 (per Clara README)" },
+      { feature: "Agent isolation", barkcli: "Git worktrees + claim leases", competitor: "Git worktrees" },
+      { feature: "Acceptance gate", barkcli: "Project tests + SHA-256 receipts", competitor: "Board checks on handed-in commit" },
+      { feature: "Verification evidence", barkcli: "Tamper-proof chained receipts", competitor: "Checks reported in review" },
+      { feature: "Interoperability", barkcli: "MCP + bidirectional ACP (BYOS)", competitor: "MCP + 7 agent adapters" },
+      { feature: "Project knowledge", barkcli: "`project_context.md`, memory tiers, code graph", competitor: "Linked wiki / second brain" },
+      { feature: "Web interface", barkcli: "Feature-rich local server", competitor: "127.0.0.1 board, static export" },
+      { feature: "Security model", barkcli: "Pre-exec policy + sandbox", competitor: "Explicit trust prompt before commands run" },
+      { feature: "Local eval harness", barkcli: "Frozen suite + 3-seed ablations", competitor: "Insights and forecasts" },
+    ],
+    verdict:
+      "Choose Clara if you want a gentle, Markdown-native team board with a wiki that agents maintain. Choose barkcli if you need verifiable proof that agent-written code passed the gate, deterministic coordination across parallel agents, or ACP interoperability with any coding agent.",
+    bestForBarkcli: "Teams that need auditable verification, multi-agent orchestration, and local-first protocols",
+    bestForCompetitor: "Teams that want a lightweight Markdown board and an automatically kept project wiki",
+    verifiedAt: "2026-12-02",
+    sources: [
+      { label: "Clara repository README (retrieved 2026-12-02)", url: "https://github.com/sherwinvishesh/clara" },
+      { label: "Clara v1.0.0 release notes", url: "https://github.com/sherwinvishesh/clara/releases/tag/v1.0.0" },
+      { label: "barkcli repository README", url: "https://github.com/AkshatNaruka/barkcli" },
+    ],
   },
 ];
 

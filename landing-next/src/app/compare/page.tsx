@@ -11,6 +11,7 @@ const comparisons = [
   { slug: "trello", name: "Trello", tagline: "barkcli vs Trello — Code vs Cloud" },
   { slug: "notion", name: "Notion", tagline: "barkcli vs Notion — Tasks vs Everything" },
   { slug: "github-projects", name: "GitHub Projects", tagline: "barkcli vs GitHub Projects — Local vs Platform" },
+  { slug: "clara", name: "Clara", tagline: "barkcli vs Clara — two repo-native boards, different centers of gravity" },
   { slug: "height-alternatives", name: "All PM Tools", tagline: "barkcli vs Traditional PM — The Developer's Choice" },
 ];
 

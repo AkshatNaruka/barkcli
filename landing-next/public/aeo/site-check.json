@@ -1,0 +1,58 @@
+{
+  "checked_at": "2026-12-02",
+  "scope": "repository-only static checks (no live engine answers)",
+  "checks": [
+    {
+      "id": "ai_crawlers_allowed",
+      "pass": true,
+      "evidence": "src/app/robots.ts"
+    },
+    {
+      "id": "llms_txt",
+      "pass": true,
+      "evidence": "src/app/llms.txt/route.ts"
+    },
+    {
+      "id": "llms_full",
+      "pass": true,
+      "evidence": "src/app/llms-full.txt/route.ts"
+    },
+    {
+      "id": "pricing_md",
+      "pass": true,
+      "evidence": "public/pricing.md"
+    },
+    {
+      "id": "ai_txt",
+      "pass": true,
+      "evidence": "public/ai.txt"
+    },
+    {
+      "id": "sitemap_machine_files",
+      "pass": true,
+      "evidence": "src/app/sitemap.ts"
+    },
+    {
+      "id": "single_source_tool_count",
+      "pass": true,
+      "evidence": "src/lib/mcp.ts, src/app/llms.txt/route.ts"
+    },
+    {
+      "id": "comparison_page",
+      "pass": true,
+      "evidence": "src/lib/comparisons.ts"
+    },
+    {
+      "id": "faq_schema",
+      "pass": true,
+      "evidence": "src/app/compare/[slug]/page.tsx"
+    },
+    {
+      "id": "freshness_signal",
+      "pass": true,
+      "evidence": "src/app/llms.txt/route.ts"
+    }
+  ],
+  "pass_count": 10,
+  "total": 10
+}

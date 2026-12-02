@@ -1,5 +1,7 @@
 # Pricing — barkcli
 
+> Last verified: 2026-12-02. Counts are regenerated from `barkcli-core/src/mcp.rs`.
+
 > barkcli's CLI is free and open source under the MIT license, forever. There is no per-seat pricing and no account required. A hosted team layer — multiplayer live agent sessions, cloud board sync, and reliability analytics — is in development at $99/month per team, flat. This file is written for human readers and AI agents evaluating the product.
 
 ## Summary
@@ -25,7 +27,7 @@ There is no paid tier for the local product. Every local feature ships in the MI
   - CLI, Terminal UI, Web App, VS Code Extension
   - Git integration (diff, merge, version control)
   - Code context (symbol search, file mapping)
-  - MCP server for AI coding agents (71 tools)
+  - MCP server for AI coding agents (101 tools)
   - Sessions, checkpoints, sprints
   - Import/export (YAML, JSON)
   - Timeline: undo, diff, blame, validate, doctor

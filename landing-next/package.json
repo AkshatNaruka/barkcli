@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "gen:mcp": "node scripts/gen-mcp-count.mjs"
+    "gen:mcp": "node scripts/gen-mcp-count.mjs",
+    "gen:version": "node scripts/gen-version.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.34.0",

@@ -1,0 +1,65 @@
+{
+  "brand": "barkcli",
+  "aliases": [
+    "Bark",
+    "bark cli"
+  ],
+  "domain": "akshatnaruka.github.io/barkcli",
+  "product_domain": "barkcli.dev",
+  "sells": "a local-first management layer for AI coding agents",
+  "description": "barkcli is an MIT-licensed Rust management layer for AI agents: intent in, plans out, isolated git worktrees, tests as the acceptance gate, SHA-256 receipts, and a merge train. CLI, TUI, web, macOS app, VS Code extension and MCP/ACP.",
+  "buyers": "teams and solo developers running multiple coding agents who need verifiable results",
+  "market": "US",
+  "devtool": true,
+  "docs": "https://akshatnaruka.github.io/barkcli/docs",
+  "package": "barkcli",
+  "audiences": [
+    {
+      "title": "Agent-heavy engineering teams",
+      "blurb": "teams running Claude Code, Codex, OpenCode or Cursor in parallel"
+    },
+    {
+      "title": "Solo developers",
+      "blurb": "developers who want tasks and proof beside their code"
+    }
+  ],
+  "not_confused_with": [
+    {
+      "name": "Bark",
+      "domain": "bark.com",
+      "terms": [
+        "dog",
+        "pet",
+        "collar"
+      ]
+    }
+  ],
+  "competitors": {
+    "Clara": {
+      "domain": "github.com/sherwinvishesh/clara",
+      "aliases": [
+        "clara-ipm",
+        "Clara IPM"
+      ]
+    },
+    "Linear": {
+      "domain": "linear.app"
+    },
+    "Jira": {
+      "domain": "atlassian.com",
+      "aliases": [
+        "Atlassian Jira"
+      ]
+    },
+    "Backlog.md": {
+      "domain": "github.com/MartinPacher/backlog-md",
+      "aliases": [
+        "Backlog MD"
+      ]
+    },
+    "Vibe Kanban": {
+      "domain": "github.com/BloopAI/vibe-kanban"
+    }
+  },
+  "verified_at": "2026-12-02"
+}

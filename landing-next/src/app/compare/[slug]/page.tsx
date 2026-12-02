@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { generatePageMetadata, faqJsonLd } from "@/lib/seo";
+import { generatePageMetadata, faqJsonLd, breadcrumbJsonLd } from "@/lib/seo";
 import { comparisons, getComparisonBySlug } from "@/lib/comparisons";
 
 interface PageProps {
@@ -40,6 +40,22 @@ export default async function ComparisonPage({ params }: PageProps) {
       />
 
       <h1 className="mb-4 text-4xl font-bold tracking-tight">{comp.tagline}</h1>
+
+      {/* Answer-first block: self-contained, 40-60 words, extractable by AI engines. */}
+      <section aria-labelledby="compare-summary" className="mb-10 rounded-xl border border-white/10 bg-white/5 p-6">
+        <h2 id="compare-summary" className="mb-2 text-lg font-semibold">
+          Short answer
+        </h2>
+        <p className="max-w-3xl text-base leading-relaxed text-white/70">
+          {comp.slug === "clara"
+            ? "barkcli and Clara both keep project work inside a git repository. Clara is a Markdown board with a linked project wiki; barkcli is a Rust management layer that adds SHA-256 verification receipts, test-gated merges, pre-execution sandboxing, and bidirectional ACP. Pick Clara for a lightweight wiki-style board; pick barkcli when verifiable agent output matters."
+            : comp.verdict}
+        </p>
+        {comp.verifiedAt && (
+          <p className="mt-3 text-xs text-white/40">Facts last verified: {comp.verifiedAt}</p>
+        )}
+      </section>
+
       <p className="mb-12 text-lg text-white/60">{comp.description}</p>
 
       {/* Feature Comparison Table */}
@@ -116,6 +132,68 @@ export default async function ComparisonPage({ params }: PageProps) {
           </div>
         </div>
       </div>
+
+      {/* Extractable Q&A for AI search engines */}
+      {(() => {
+        const faqs = [
+          { question: `Is barkcli better than ${comp.name}?`, answer: comp.verdict },
+          {
+            question: `Where does ${comp.name} keep the project board?`,
+            answer:
+              comp.features.find((feature) => /storage|data/i.test(feature.feature))?.competitor ||
+              "In the repository, beside the code.",
+          },
+          {
+            question: "Which tool gives stronger proof that an agent's work passed the gate?",
+            answer: comp.barkcliAdvantages[0],
+          },
+        ];
+        return (
+          <>
+            <section className="mb-12" aria-labelledby="compare-faq">
+              <h2 id="compare-faq" className="mb-4 text-2xl font-bold">
+                Frequently asked questions
+              </h2>
+              <dl className="space-y-5">
+                {faqs.map((faq) => (
+                  <div key={faq.question}>
+                    <dt className="font-semibold text-white/80">{faq.question}</dt>
+                    <dd className="mt-1 text-sm leading-relaxed text-white/60">{faq.answer}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={faqJsonLd(faqs)}
+            />
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={breadcrumbJsonLd([
+                { name: "Compare", url: "/compare" },
+                { name: comp.name, url: `/compare/${comp.slug}` },
+              ])}
+            />
+          </>
+        );
+      })()}
+
+      {comp.sources && comp.sources.length > 0 && (
+        <section className="mb-12" aria-labelledby="compare-sources">
+          <h2 id="compare-sources" className="mb-4 text-xl font-semibold">
+            Sources
+          </h2>
+          <ul className="list-inside list-disc space-y-2 text-sm text-white/60">
+            {comp.sources.map((source) => (
+              <li key={source.url}>
+                <a className="underline decoration-white/30 hover:text-white" href={source.url}>
+                  {source.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="flex gap-4">
         <Link
