@@ -4,6 +4,7 @@
 //! streams and crash recovery are all derived from it.
 
 pub mod bus;
+pub mod cancel;
 pub mod error;
 pub mod event;
 pub mod log;
