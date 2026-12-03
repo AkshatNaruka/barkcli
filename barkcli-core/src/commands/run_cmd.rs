@@ -165,6 +165,9 @@ pub struct RunReport {
     pub completed: u32,
     pub failed: u32,
     pub queued: u32,
+    /// Tasks whose agent produced no commits and no diff: reported, never merged.
+    #[serde(default)]
+    pub no_changes: u32,
     pub duration_seconds: u64,
     pub note: Option<String>,
     /// Worker cap from `--agents` (None for the serial default).
@@ -401,6 +404,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                 completed: 0,
                 failed: 0,
                 queued: 0,
+                no_changes: 0,
                 duration_seconds: started.elapsed().as_secs(),
                 note: Some("dry run: nothing created".into()),
                 parallel: parallel_opt(&opts),
@@ -450,6 +454,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
             completed: 0,
             failed: 0,
             queued: 0,
+            no_changes: 0,
             duration_seconds: started.elapsed().as_secs(),
             note: Some("dry run: nothing created".into()),
             parallel: parallel_opt(&opts),
@@ -551,6 +556,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
             completed: 0,
             failed: 0,
             queued: n,
+            no_changes: 0,
             tasks,
             duration_seconds: started.elapsed().as_secs(),
             note: Some(
@@ -746,6 +752,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                             let status = match outcome.status.as_str() {
                                 "completed" => RunStatus::Merged,
                                 "ready-unmerged" => RunStatus::NeedsReview,
+                                "no-changes" => RunStatus::NotVerified,
                                 _ => RunStatus::Failed,
                             };
                             (status, format!("{} ({})", outcome.status, outcome.title), outcome.note.clone())
@@ -788,6 +795,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         backend_used,
         completed,
         failed: outcomes.iter().filter(|o| o.status == "failed").count() as u32,
+        no_changes: outcomes.iter().filter(|o| o.status == "no-changes").count() as u32,
         queued: outcomes.iter().filter(|o| o.status == "queued").count() as u32,
         tasks: outcomes,
         duration_seconds: started.elapsed().as_secs(),
@@ -1589,6 +1597,31 @@ fn handle_done(
         })),
     );
     let _ = crate::threads::append_event(&task.card_id, &gate_ev);
+
+    // Nothing to land: say so instead of "merging" an empty branch, and do
+    // not let it complete the card.
+    if done.gate.ok && agent_ok && !changes {
+        println!("{} {} — no changes", style::muted("·"), done.title);
+        q.add_note(&task_id, "runner", "agent finished without changes; nothing to merge")?;
+        q.update_status(&task_id, TaskStatus::Cancelled)?;
+        save_queue(board_name, &q)?;
+        let mut session = session;
+        session.add_note("runner", "no changes; worktree released");
+        save_session(&session)?;
+        release_worktree(&slug, true).ok();
+        outcomes.push(TaskOutcome {
+            task_id: task_id.clone(),
+            title: done.title,
+            attempts: attempt_no,
+            status: "no-changes".into(),
+            merged: false,
+            gate: Some(done.gate),
+            transcript: transcript_path,
+            note: Some("agent made no changes".into()),
+            usage: done.usage.clone(),
+        });
+        return Ok(HandleSignal::SoloClear(task_id));
+    }
 
     if candidates_ok {
         if !opts.yes {
@@ -2622,7 +2655,7 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
         let mark = match t.status.as_str() {
             "completed" => style::ok("✔"),
             "ready-unmerged" => style::accent("→"),
-            "queued" => style::muted("·"),
+            "queued" | "no-changes" => style::muted("·"),
             _ => style::warn("✘"),
         };
         println!(
@@ -2656,10 +2689,17 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
         }
     }
     println!();
-    println!(
-        "  {} completed · {} failed · {}s",
-        report.completed, report.failed, report.duration_seconds
-    );
+    if report.no_changes > 0 {
+        println!(
+            "  {} completed · {} failed · {} no changes · {}s",
+            report.completed, report.failed, report.no_changes, report.duration_seconds
+        );
+    } else {
+        println!(
+            "  {} completed · {} failed · {}s",
+            report.completed, report.failed, report.duration_seconds
+        );
+    }
     Ok(())
 }
 
