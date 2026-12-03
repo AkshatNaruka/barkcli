@@ -16,9 +16,9 @@
 - **Exit:** dev-set baseline reproduced; claims CI live
 
 ## M1 — Kernel ★ (weeks 2–4)
-- [ ] `barkcli-kernel` crate: SQLite WAL event log (row per event, versioned kinds, group-commit writer, cross-process lock)
-- [ ] Session actor + per-subscriber bounded bus; resume-from-seq
-- [ ] Cancellation tree with typed causes; process-group kill via `util/exec.rs`
+- [x] `barkcli-kernel` crate: SQLite WAL event log (row per event, versioned kinds, group-commit writer, cross-process lock)
+- [x] Per-subscriber bounded bus; resume-from-seq session streams (session actor that drives turns moves to M2)
+- [x] Cancellation tree with typed causes (process-group kill lands with the plugin host / M2 exec)
 - [ ] Tool pipeline (validate → policy → approval → deny-only guards → sandboxed exec → post → bound/spill → log)
 - [ ] Registry with disposers; out-of-process JSON-RPC plugin host (hello + capabilities)
 - [ ] Retry owner; budget ledger; layered config with `config dump --origin`

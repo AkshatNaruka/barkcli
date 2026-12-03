@@ -28,6 +28,7 @@ project/
 ├── .board/              # Internal metadata (gitignored, auto-added)
 ├── *.board              # User-facing YAML board files (committed)
 ├── barkcli-core/        # Library: models, storage, commands (src/)
+├── barkcli-kernel/      # Kernel: event log, projections, bus, cancellation (M1, in progress)
 ├── barkcli-cli/         # Binary: pro commands, TUI/serve dispatch
 ├── barkcli-tui/         # ratatui terminal board
 ├── barkcli-server/      # axum browser server

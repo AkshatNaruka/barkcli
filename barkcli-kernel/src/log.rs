@@ -154,9 +154,9 @@ impl EventLog {
         let tx = self.conn.transaction()?;
         let mut out = Vec::with_capacity(batch.len());
         for (session, events) in batch {
-            let mut next = last_seq_on(&tx, session)? + 1;
+            let first = last_seq_on(&tx, session)? + 1;
             let mut written = Vec::with_capacity(events.len());
-            for ne in events {
+            for (next, ne) in (first..).zip(events.iter()) {
                 // This build cannot write a non-ignorable kind it does not understand (K6).
                 if !ne.ignorable && !CORE_KINDS.contains(&ne.kind.as_str()) {
                     return Err(KernelError::UnknownKind { kind: ne.kind.clone(), ver: ne.ver });
@@ -175,7 +175,6 @@ impl EventLog {
                     p.apply(&tx, &ev)?;
                 }
                 written.push(ev);
-                next += 1;
             }
             out.push(written);
         }

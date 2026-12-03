@@ -527,6 +527,7 @@ The short version: if you want tasks in your repo, offline-ready, with AI agents
 ```text
 barkcli/
 ├── barkcli-core/       # Library: models, storage, commands, memory, agent, autopilot
+├── barkcli-kernel/     # Kernel: event log, projections, bus, cancellation (M1, in progress)
 ├── barkcli-cli/        # Binary: pro commands, TUI/serve dispatch, listener
 ├── barkcli-tui/        # Ratatui terminal board (feature-flagged)
 ├── barkcli-server/     # Axum web server + WebSocket live reload
