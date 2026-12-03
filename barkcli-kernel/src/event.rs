@@ -133,6 +133,23 @@ pub enum CoreEvent {
     ContextMask { upto_seq: u64, keep_recent_steps: u32, reason: String },
     /// Context epoch: everything at or before `upto_seq` (a step boundary) is
     /// replaced by `summary` in the model-visible history (K13).
+    /// Core-memory change (add | patch | retire); memory is folded from these
+    /// deltas, never rewritten wholesale (ACE, spec §5.2).
+    #[serde(rename = "memory/delta")]
+    MemoryDelta {
+        op: String,
+        id: String,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        anchors: Vec<String>,
+        #[serde(default)]
+        session: Option<String>,
+        #[serde(default)]
+        commit: Option<String>,
+    },
     #[serde(rename = "compaction/summary")]
     CompactionSummary {
         upto_seq: u64,
@@ -153,7 +170,7 @@ pub enum CoreEvent {
 pub const CORE_KINDS: &[&str] = &[
     "session/start", "turn/start", "turn/end", "step/start", "step/end",
     "user/message", "assistant/attempt", "tool/call", "tool/result", "llm/retry", "request/header",
-    "context/mask", "compaction/summary",
+    "context/mask", "compaction/summary", "memory/delta",
 ];
 
 impl CoreEvent {

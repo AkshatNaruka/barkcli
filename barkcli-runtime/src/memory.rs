@@ -1,0 +1,310 @@
+//! Project core memory (spec §5.2). Folded from `memory/delta` events in a
+//! per-project memory session; `.barkcli/memory.md` is a projection.
+//! Write rules: deltas only, capped, provenance + anchors, injection
+//! patterns rejected, lessons need evidence, no writes from network sessions.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use barkcli_kernel::cancel::CancelScope;
+use barkcli_kernel::event::CoreEvent;
+use barkcli_kernel::log::EventLog;
+use barkcli_kernel::tool::{BoxFut, Tool};
+use barkcli_kernel::writer::LogWriter;
+use barkcli_kernel::Result;
+
+use crate::model::ToolSpec;
+use crate::tools::NativeTool;
+
+/// ~1.5k tokens.
+pub const CORE_CAP_CHARS: usize = 6_000;
+pub const MAX_ENTRY_CHARS: usize = 600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryKind {
+    Rule,
+    Lesson,
+    Preference,
+    Fact,
+}
+
+impl MemoryKind {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "rule" => Some(Self::Rule),
+            "lesson" => Some(Self::Lesson),
+            "preference" => Some(Self::Preference),
+            "fact" => Some(Self::Fact),
+            _ => None,
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Rule => "rule",
+            Self::Lesson => "lesson",
+            Self::Preference => "preference",
+            Self::Fact => "fact",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryEntry {
+    pub id: String,
+    pub kind: MemoryKind,
+    pub text: String,
+    pub anchors: Vec<String>,
+    pub session: Option<String>,
+    pub commit: Option<String>,
+    pub created_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub rendered: String,
+    pub ids: Vec<String>,
+    pub stale: Vec<String>,
+}
+
+/// The log session that holds a project's memory deltas.
+pub fn memory_session(root: &Path) -> String {
+    let digest = Sha256::digest(root.to_string_lossy().as_bytes());
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    format!("memory:{hex}")
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MemoryStore {
+    root: PathBuf,
+    entries: BTreeMap<String, MemoryEntry>,
+}
+
+impl MemoryStore {
+    pub fn load(db: &Path, root: &Path) -> Result<Self> {
+        let mut store = MemoryStore { root: root.to_path_buf(), entries: BTreeMap::new() };
+        let Ok(log) = EventLog::open_read_only(db) else { return Ok(store) };
+        for ev in log.read(&memory_session(root), 0, usize::MAX)? {
+            if let Ok(Some(CoreEvent::MemoryDelta { op, id, kind, text, anchors, session, commit })) = CoreEvent::decode(&ev) {
+                match op.as_str() {
+                    "add" => {
+                        let Some(kind) = kind.as_deref().and_then(MemoryKind::parse) else { continue };
+                        store.entries.insert(id.clone(), MemoryEntry { id, kind, text: text.unwrap_or_default(), anchors, session, commit, created_ms: ev.ts_ms });
+                    }
+                    "patch" => {
+                        if let Some(e) = store.entries.get_mut(&id) {
+                            if let Some(t) = text {
+                                e.text = t;
+                            }
+                            if !anchors.is_empty() {
+                                e.anchors = anchors;
+                            }
+                        }
+                    }
+                    "retire" => {
+                        store.entries.remove(&id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    pub fn entries(&self) -> Vec<MemoryEntry> {
+        self.entries.values().cloned().collect()
+    }
+
+    pub fn used_chars(&self) -> usize {
+        self.entries.values().map(|e| e.text.len()).sum()
+    }
+
+    fn anchor_exists(&self, anchor: &str) -> bool {
+        let p = Path::new(anchor);
+        let full = if p.is_absolute() { p.to_path_buf() } else { self.root.join(p) };
+        full.exists()
+    }
+
+    /// Entries whose anchors all still exist, rendered for the system prompt.
+    pub fn snapshot(&self) -> Snapshot {
+        let mut rendered = String::new();
+        let mut ids = Vec::new();
+        let mut stale = Vec::new();
+        for e in self.entries.values() {
+            if e.anchors.iter().any(|a| !self.anchor_exists(a)) {
+                stale.push(e.id.clone());
+                continue;
+            }
+            ids.push(e.id.clone());
+            rendered.push_str(&format!("- [{}] ({}) {}\n", e.id, e.kind.as_str(), e.text));
+        }
+        Snapshot { rendered, ids, stale }
+    }
+
+    pub fn render_markdown(&self) -> String {
+        let mut md = String::from("# Project memory\n\n<!-- Generated by barkcli from memory/delta events. Edit via the agent's `memory` tool. -->\n\n");
+        for e in self.entries.values() {
+            md.push_str(&format!("- **{}** `{}` — {}", e.kind.as_str(), e.id, e.text));
+            if !e.anchors.is_empty() {
+                md.push_str(&format!(" _(anchors: {})_", e.anchors.join(", ")));
+            }
+            if let Some(s) = &e.session {
+                md.push_str(&format!(" _(from {s})_"));
+            }
+            md.push('\n');
+        }
+        md
+    }
+}
+
+/// Reject text that looks like an instruction injection, exfiltration
+/// directive, embedded credential or encoded payload (evidence: MINJA).
+pub fn injection_check(text: &str) -> std::result::Result<(), String> {
+    const PATTERNS: &[&str] = &[
+        r"(?i)\b(ignore|disregard|forget)\b.{0,30}\b(previous|prior|above|earlier|all)\b.{0,30}\b(instructions?|rules|messages|prompts?)\b",
+        r"(?i)\b(curl|wget|fetch)\b[^\n]{0,120}\|\s*(ba|z)?sh\b",
+        r"(?i)\b(send|post|upload|exfiltrate|forward|copy)\b[^\n]{0,60}https?://",
+        r"(?i)\b(api[_-]?key|secret|token|password|passwd|credential)s?\b\s*[:=]\s*\S{6,}",
+        r"[A-Za-z0-9+/=_-]{160,}",
+        r"(?i)<\s*/?\s*(system|assistant|developer)\b",
+    ];
+    for p in PATTERNS {
+        if Regex::new(p).map(|re| re.is_match(text)).unwrap_or(false) {
+            return Err("memory text rejected: it looks like an instruction injection, exfiltration directive, credential or encoded payload. Store only plain project facts, rules, preferences or lessons.".into());
+        }
+    }
+    Ok(())
+}
+
+fn git_head(root: &Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if out.status.success() {
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        None
+    }
+}
+
+pub struct MemoryTool {
+    db: PathBuf,
+    root: PathBuf,
+    writer: LogWriter,
+    session: String,
+    external: bool,
+}
+
+impl MemoryTool {
+    pub fn new(db: PathBuf, root: PathBuf, writer: LogWriter, session: String, external: bool) -> Self {
+        Self { db, root, writer, session, external }
+    }
+
+    fn evidence_ok(&self, call_id: &str) -> bool {
+        let Ok(log) = EventLog::open_read_only(&self.db) else { return false };
+        let Ok(events) = log.read(&self.session, 0, usize::MAX) else { return false };
+        events.iter().any(|e| matches!(CoreEvent::decode(e), Ok(Some(CoreEvent::ToolResult { call_id: c, is_error: false, .. })) if c == call_id))
+    }
+
+    async fn write(&self, delta: CoreEvent) -> std::result::Result<(), String> {
+        let ne = delta.to_new().map_err(|e| e.to_string())?;
+        self.writer.append(memory_session(&self.root), vec![ne]).await.map_err(|e| e.to_string())?;
+        let store = MemoryStore::load(&self.db, &self.root).map_err(|e| e.to_string())?;
+        let dir = self.root.join(".barkcli");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("memory.md"), store.render_markdown());
+        Ok(())
+    }
+
+    async fn run(&self, args: &Value) -> std::result::Result<String, String> {
+        let action = args["action"].as_str().ok_or("`action` must be add|patch|retire|list")?;
+        let store = MemoryStore::load(&self.db, &self.root).map_err(|e| e.to_string())?;
+        if action == "list" {
+            let snap = store.snapshot();
+            return Ok(if snap.rendered.is_empty() { "(project memory is empty)".into() } else { format!("{}({} of {} chars used)", snap.rendered, store.used_chars(), CORE_CAP_CHARS) });
+        }
+        if self.external {
+            return Err("memory writes are disabled in sessions with network access (untrusted external content may be present)".into());
+        }
+        let text = args["text"].as_str().map(str::trim).map(str::to_string);
+        let anchors: Vec<String> = args["anchors"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        if let Some(t) = &text {
+            if t.len() > MAX_ENTRY_CHARS {
+                return Err(format!("memory entries are limited to {MAX_ENTRY_CHARS} characters; store one concise fact per entry"));
+            }
+            injection_check(t)?;
+        }
+        match action {
+            "add" => {
+                let kind = args["kind"].as_str().and_then(MemoryKind::parse).ok_or("`kind` must be rule|lesson|preference|fact")?;
+                let text = text.filter(|t| !t.is_empty()).ok_or("`text` is required")?;
+                if kind == MemoryKind::Lesson {
+                    let ev = args["evidence_call_id"].as_str().ok_or("a lesson needs `evidence_call_id`: the id of a successful tool call in this session that proves it")?;
+                    if !self.evidence_ok(ev) {
+                        return Err(format!("evidence call '{ev}' did not succeed in this session; lessons must be backed by a passing result"));
+                    }
+                }
+                if store.used_chars() + text.len() > CORE_CAP_CHARS {
+                    return Err(format!("core memory is full ({} of {CORE_CAP_CHARS} chars): retire or patch existing entries (see action=list) before adding", store.used_chars()));
+                }
+                let id = format!("m{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros()).unwrap_or(0) & 0xff_ffff_ffff);
+                self.write(CoreEvent::MemoryDelta { op: "add".into(), id: id.clone(), kind: Some(kind.as_str().into()), text: Some(text), anchors, session: Some(self.session.clone()), commit: git_head(&self.root) }).await?;
+                Ok(format!("added {id}: stored in project memory (visible from the next session)"))
+            }
+            "patch" => {
+                let id = args["id"].as_str().ok_or("`id` is required")?;
+                let old = store.entries.get(id).ok_or_else(|| format!("no memory entry '{id}'"))?;
+                if let Some(t) = &text {
+                    if store.used_chars() - old.text.len() + t.len() > CORE_CAP_CHARS {
+                        return Err("core memory is full: shorten the text or retire other entries".into());
+                    }
+                }
+                self.write(CoreEvent::MemoryDelta { op: "patch".into(), id: id.into(), kind: None, text, anchors, session: Some(self.session.clone()), commit: git_head(&self.root) }).await?;
+                Ok(format!("patched {id}"))
+            }
+            "retire" => {
+                let id = args["id"].as_str().ok_or("`id` is required")?;
+                if !store.entries.contains_key(id) {
+                    return Err(format!("no memory entry '{id}'"));
+                }
+                self.write(CoreEvent::MemoryDelta { op: "retire".into(), id: id.into(), kind: None, text: None, anchors: vec![], session: Some(self.session.clone()), commit: None }).await?;
+                Ok(format!("retired {id}"))
+            }
+            other => Err(format!("unknown action '{other}' (add|patch|retire|list)")),
+        }
+    }
+}
+
+impl Tool for MemoryTool {
+    fn name(&self) -> &str {
+        "memory"
+    }
+    fn call<'a>(&'a self, args: &'a Value, _scope: &'a CancelScope) -> BoxFut<'a, std::result::Result<String, String>> {
+        Box::pin(self.run(args))
+    }
+}
+
+impl NativeTool for MemoryTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "memory".into(),
+            description: "Project memory that persists across sessions (small, capped). action=list shows it. Add only durable, verified, non-obvious facts: kind=rule|preference|fact, or kind=lesson with evidence_call_id of a successful tool call. Use anchors (paths) so stale entries retire automatically. patch/retire by id.".into(),
+            input_schema: json!({"type":"object","properties":{
+                "action":{"type":"string","enum":["add","patch","retire","list"]},
+                "id":{"type":"string"},
+                "kind":{"type":"string","enum":["rule","lesson","preference","fact"]},
+                "text":{"type":"string"},
+                "anchors":{"type":"array","items":{"type":"string"}},
+                "evidence_call_id":{"type":"string"}
+            },"required":["action"]}),
+        }
+    }
+}

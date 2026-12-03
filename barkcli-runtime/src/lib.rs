@@ -9,3 +9,4 @@ pub mod session;
 pub mod cli;
 pub mod prompt;
 pub mod context;
+pub mod memory;
