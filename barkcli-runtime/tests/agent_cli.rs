@@ -63,3 +63,45 @@ async fn missing_api_key_fails_clearly() {
     let err = run_agent(a).await.unwrap_err();
     assert!(err.contains("BARKCLI_TEST_SURELY_UNSET_KEY"), "{err}");
 }
+
+#[tokio::test]
+async fn continue_appends_turn_to_existing_session() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "first answer"), text_response("a2", "first verified"),
+        text_response("b1", "second answer"), text_response("b2", "second verified"),
+    ]).await;
+    let first = run_agent(args(&url, dir.path())).await.unwrap();
+    let mut a = args(&url, dir.path());
+    a.task = "follow-up question".into();
+    a.continue_session = Some(first.session.clone());
+    let second = run_agent(a).await.unwrap();
+    assert_eq!(second.session, first.session);
+    let bodies = cap.bodies.lock().unwrap().clone();
+    let third = bodies[2]["messages"].to_string();
+    assert!(third.contains("write the file") && third.contains("first verified") && third.contains("follow-up question"), "{third}");
+}
+
+#[tokio::test]
+async fn handoff_seeds_new_session_with_summary_and_task() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "worked on it"), text_response("a2", "verified part 1"),
+        text_response("s", "SUMMARY-OF-OLD-SESSION"),
+        text_response("c1", "continuing"), text_response("c2", "all verified"),
+    ]).await;
+    let first = run_agent(args(&url, dir.path())).await.unwrap();
+    let mut a = args(&url, dir.path());
+    a.task = "finish the remaining work".into();
+    a.handoff_from = Some(first.session.clone());
+    let second = run_agent(a).await.unwrap();
+    assert_ne!(second.session, first.session);
+    assert_eq!(second.reason, "completed");
+    let bodies = cap.bodies.lock().unwrap().clone();
+    assert!(bodies[2]["tools"].is_null() || bodies[2]["tools"].as_array().map(|t| t.is_empty()).unwrap_or(true), "summary request has no tools");
+    let seeded = bodies[3]["messages"][0].to_string();
+    assert!(seeded.contains("write the file") && seeded.contains("SUMMARY-OF-OLD-SESSION") && seeded.contains("finish the remaining work"), "{seeded}");
+    assert!(!bodies[3]["messages"].to_string().contains("verified part 1"), "fresh thread: old messages not replayed");
+}

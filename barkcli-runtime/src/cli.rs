@@ -21,7 +21,8 @@ use crate::session::{NativeSession, SessionConfig, Toolset};
 
 const USAGE: &str = "usage: barkcli agent run [--cwd DIR] [--model M] [--effort off|low|high|max] [--provider deepseek|anthropic]
                          [--base-url URL] [--api-key-env VAR] [--max-usd N] [--max-tokens N] [--db PATH]
-                         [--writable DIR]... [--network] [--no-sandbox] [--headless] \"<task>\"
+                         [--writable DIR]... [--network] [--no-sandbox] [--headless]
+                         [--continue SESSION | --handoff SESSION] \"<task>\"
        barkcli agent export --session ID [--db PATH]";
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,6 +40,10 @@ pub struct AgentArgs {
     pub writable: Vec<PathBuf>,
     pub network: bool,
     pub no_sandbox: bool,
+    /// Append a new turn to this existing session.
+    pub continue_session: Option<String>,
+    /// Start a fresh session seeded from this one (summary + task + plan).
+    pub handoff_from: Option<String>,
     pub task: String,
 }
 
@@ -83,6 +88,8 @@ pub fn parse_args(argv: &[String]) -> Result<AgentArgs, String> {
             "--writable" => a.writable.push(PathBuf::from(value(&mut i, arg)?)),
             "--network" => a.network = true,
             "--no-sandbox" => a.no_sandbox = true,
+            "--continue" => a.continue_session = Some(value(&mut i, arg)?),
+            "--handoff" => a.handoff_from = Some(value(&mut i, arg)?),
             "--headless" => {}
             "-h" | "--help" => return Err(USAGE.to_string()),
             other if other.starts_with("--") => return Err(format!("unknown flag {other}\n{USAGE}")),
@@ -119,7 +126,8 @@ fn reason_str(r: &TurnEndReason) -> String {
 
 fn context_config(cfg: &barkcli_kernel::config::ResolvedConfig) -> crate::context::ContextConfig {
     let mut c = crate::context::ContextConfig::default();
-    let get = |k: &str| cfg.get(k).and_then(|v| v.as_integer()).and_then(|v| usize::try_from(v).ok());
+    // Clamp to sane ranges: config may come from an untrusted project.
+    let get = |k: &str| cfg.get(k).and_then(|v| v.as_integer()).and_then(|v| usize::try_from(v).ok()).map(|v| v.min(10_000_000));
     if let Some(v) = get("context.mask_trigger_tokens") { c.mask_trigger_tokens = v; }
     if let Some(v) = get("context.keep_recent_steps") { c.keep_recent_steps = v; }
     if let Some(v) = get("context.compact_trigger_tokens") { c.compact_trigger_tokens = v; }
@@ -162,7 +170,7 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     let log = EventLog::open(&db).map_err(|e| format!("event log {}: {e}", db.display()))?;
-    let (writer, _handle) = LogWriter::spawn(log, vec![], Bus::new(256)).map_err(|e| e.to_string())?;
+    let (writer, writer_thread) = LogWriter::spawn(log, vec![], Bus::new(256)).map_err(|e| e.to_string())?;
 
     let mut roots = vec![cwd.clone(), std::env::temp_dir()];
     roots.extend(a.writable.iter().cloned());
@@ -171,7 +179,12 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
     let tools = Toolset::standard(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox);
 
-    let session_id = format!("agent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    if a.continue_session.is_some() && a.handoff_from.is_some() {
+        return Err("--continue and --handoff are mutually exclusive".into());
+    }
+    let session_id = a.continue_session.clone().unwrap_or_else(|| {
+        format!("agent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
+    });
     let config = SessionConfig {
         session_id: session_id.clone(),
         model: model.clone(),
@@ -189,13 +202,25 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         session = session.with_price(p);
     }
     let scope = CancelScope::root();
+    if a.continue_session.is_some() {
+        session.recover().await.map_err(|e| e.to_string())?;
+    }
+    let prompt = match &a.handoff_from {
+        Some(old) => session.handoff_prompt(old, &a.task, &scope).await.map_err(|e| e.to_string())?,
+        None => a.task.clone(),
+    };
     let ctrl = scope.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
             ctrl.cancel(CancelCause::User);
         }
     });
-    let out = session.run_turn(&a.task, &scope).await.map_err(|e| e.to_string())?;
+    let out = session.run_turn(&prompt, &scope).await.map_err(|e| e.to_string());
+    // Release the event-log writer lock before returning so the same log can be
+    // reopened immediately (e.g. `--continue`).
+    drop(session);
+    let _ = tokio::task::spawn_blocking(move || writer_thread.join()).await;
+    let out = out?;
     let input = out.usage.input_cached + out.usage.input_uncached;
     let cache_hit_rate = if input == 0 { 0.0 } else { out.usage.input_cached as f64 / input as f64 };
     Ok(AgentSummary {

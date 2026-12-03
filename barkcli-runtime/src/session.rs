@@ -244,7 +244,7 @@ impl NativeSession {
         }
         let Some(cut) = context::boundary(&events, cc.keep_recent_steps) else { return Ok(events) };
         let last = context::last_epoch(&events);
-        if cut <= last || (last > 0 && context::steps_after(&events, last) < cc.keep_recent_steps + cc.min_steps_between_epochs) {
+        if cut <= last || (last > 0 && context::steps_after(&events, last) < cc.keep_recent_steps.saturating_add(cc.min_steps_between_epochs)) {
             return Ok(events);
         }
         if estimate > cc.mask_trigger_tokens {
@@ -277,6 +277,42 @@ impl NativeSession {
         };
         let text = text_of(&resp.content);
         if text.trim().is_empty() { None } else { Some(text) }
+    }
+
+    /// Build the opening prompt for a fresh session that takes over from
+    /// `old_session`: original task, an LLM summary of the old session and its
+    /// last plan, then the new instruction (fresh-thread handoff, spec §5.1).
+    pub async fn handoff_prompt(&self, old_session: &str, new_task: &str, scope: &CancelScope) -> Result<String> {
+        let old = match EventLog::open_read_only(&self.db) {
+            Ok(log) => log.read(old_session, 0, usize::MAX)?,
+            Err(e) => return Err(e),
+        };
+        let task = old.iter().find_map(|e| match CoreEvent::decode(e) {
+            Ok(Some(CoreEvent::UserMessage { text })) => Some(text),
+            _ => None,
+        });
+        let plan_names: std::collections::HashSet<String> = old
+            .iter()
+            .filter_map(|e| match CoreEvent::decode(e) {
+                Ok(Some(CoreEvent::ToolCall { call_id, name, .. })) if name == "plan" => Some(call_id),
+                _ => None,
+            })
+            .collect();
+        let plan = old.iter().rev().find_map(|e| match CoreEvent::decode(e) {
+            Ok(Some(CoreEvent::ToolResult { call_id, content, is_error: false, .. })) if plan_names.contains(&call_id) => Some(content),
+            _ => None,
+        });
+        let summary = self.summarize(&old, scope).await.unwrap_or_else(|| "(summary unavailable)".into());
+        let mut prompt = String::new();
+        if let Some(task) = task {
+            prompt.push_str(&format!("Original task:\n{task}\n\n"));
+        }
+        prompt.push_str(&format!("You are continuing work from a previous session ({old_session}).\n{}\n\n", crate::history::untrusted_summary(&summary)));
+        if let Some(plan) = plan {
+            prompt.push_str(&format!("Last plan from that session:\n{plan}\n\n"));
+        }
+        prompt.push_str(&format!("New instruction:\n{new_task}"));
+        Ok(prompt)
     }
 
     /// Requests are append-only between context epochs: nothing volatile is
