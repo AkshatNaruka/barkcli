@@ -45,11 +45,40 @@ fn in_security_namespace(key: &str) -> bool {
     let root = key.split('.').next().unwrap_or(key).to_ascii_lowercase();
     SECURITY_NAMESPACES.contains(&root.as_str())
 }
-const SECRET_MARKERS: &[&str] = &["key", "token", "secret", "password", "passwd", "credential"];
+const SECRET_MARKERS: &[&str] = &["key", "token", "secret", "password", "passwd", "credential", "auth", "bearer"];
 
 fn is_secret_key(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
     SECRET_MARKERS.iter().any(|m| k.contains(m))
+}
+
+/// Strip `user:pass@` from URL-shaped strings.
+fn strip_url_userinfo(s: &str) -> String {
+    if let Some(scheme_end) = s.find("://") {
+        let rest = &s[scheme_end + 3..];
+        let authority_end = rest.find('/').unwrap_or(rest.len());
+        if let Some(at) = rest[..authority_end].rfind('@') {
+            return format!("{}://<redacted>@{}", &s[..scheme_end], &rest[at + 1..]);
+        }
+    }
+    s.to_string()
+}
+
+/// Copy of `v` with secret-named entries (at any depth) and URL credentials redacted.
+fn redact_value(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(strip_url_userinfo(s)),
+        Value::Array(items) => Value::Array(items.iter().map(redact_value).collect()),
+        Value::Table(t) => {
+            let mut out = Table::new();
+            for (k, inner) in t {
+                let value = if is_secret_key(k) { Value::String("<redacted>".into()) } else { redact_value(inner) };
+                out.insert(k.clone(), value);
+            }
+            Value::Table(out)
+        }
+        other => other.clone(),
+    }
 }
 
 fn parse_table(src: &str) -> std::result::Result<Table, toml::de::Error> {
@@ -152,7 +181,8 @@ fn loosens(key: &str, prev: Option<&Value>, new: &Value) -> bool {
     if let Some((_, order)) = ORDERED_SECURITY_KEYS.iter().find(|(k, _)| *k == key) {
         // Non-strings and unknown values rank loosest.
         let rank = |v: &Value| v.as_str().and_then(|s| order.iter().position(|o| *o == s)).unwrap_or(order.len());
-        let prev_rank = prev.map(rank).unwrap_or(0);
+        // An unrecognized previous value is treated as the strictest level.
+        let prev_rank = prev.map(rank).filter(|r| *r < order.len()).unwrap_or(0);
         return rank(new) > prev_rank;
     }
     if key == NETWORK_ALLOW {
@@ -210,7 +240,7 @@ impl ResolvedConfig {
             if is_secret_key(k) {
                 s.push_str(&format!("{k} = \"<redacted>\"  # {origin}\n"));
             } else {
-                s.push_str(&format!("{k} = {v}  # {origin}\n"));
+                s.push_str(&format!("{k} = {}  # {origin}\n", redact_value(v)));
             }
         }
         for w in &self.warnings {
@@ -362,6 +392,29 @@ mod tests {
         assert!(r.get("hooks").is_none(), "root-level array under a security namespace must be refused");
         assert!(r.get("MCP.servers").is_none());
         assert!(r.get("Plugins.x").is_none());
+    }
+
+    #[test]
+    fn dump_redacts_nested_secrets_and_url_credentials() {
+        let l = ConfigLayer {
+            origin: Origin::User("/u".into()),
+            table: "[provider]\nbase_url = \"https://alice:hunter2@proxy.example/v1\"\n[mcp]\nservers = [{ name = \"gh\", auth = { bearer = \"ghp_secret\" } }]\n".parse::<toml::Table>().unwrap(),
+        };
+        let dump = resolve(&[l], true).dump_with_origin();
+        assert!(!dump.contains("hunter2") && !dump.contains("ghp_secret"), "{dump}");
+        assert!(dump.contains("proxy.example"), "{dump}");
+        assert!(dump.contains("gh"), "non-secret nested values stay visible: {dump}");
+    }
+
+    #[test]
+    fn unknown_previous_security_value_is_treated_as_strictest() {
+        let layers = vec![
+            layer(Origin::User("/u".into()), "[sandbox]\nmode = \"enforce-typo\"\n"),
+            layer(Origin::Project("/repo".into()), "[sandbox]\nmode = \"allow-partial\"\n"),
+        ];
+        let r = resolve(&layers, false);
+        assert_eq!(r.get("sandbox.mode").and_then(|v| v.as_str()), Some("enforce-typo"));
+        assert_eq!(r.warnings.len(), 1);
     }
 
     #[test]
