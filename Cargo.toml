@@ -12,6 +12,7 @@ members = [
     "barkcli-claims",
     "barkcli-graph",
     "barkcli-kernel",
+    "barkcli-runtime",
 ]
 # The desktop shell builds separately (Tauri pulls its own dependency tree).
 exclude = ["desktop"]
