@@ -691,17 +691,20 @@ pub(crate) fn live_input_unsupported(provider: &str) -> Result<()> {
 }
 
 fn spawn_cli(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-    spawn_cli_with(cmd, req, sink, false)
+    spawn_cli_with(cmd, req, sink, None)
 }
 
 /// As [`spawn_cli`], with a live stdin channel: the prompt is written as the
 /// first stream-json user message and the run accepts steering until its last
 /// pending message is answered (runtime::live).
 fn spawn_cli_live(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-    spawn_cli_with(cmd, req, sink, true)
+    spawn_cli_with(cmd, req, sink, Some(crate::runtime::live::IDLE_GRACE))
 }
 
-fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_input: bool) -> Result<Box<dyn RunHandle>> {
+/// `live_grace: Some(g)` starts the run with a live stdin channel whose input
+/// closes after `g` of silence following a result with messages unanswered.
+fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: Option<std::time::Duration>) -> Result<Box<dyn RunHandle>> {
+    let live_input = live_grace.is_some();
     // Settings-driven environment: API keys and custom variables configured in
     // the app must reach the agent process, otherwise those Settings panes
     // would be decoration.
@@ -720,13 +723,22 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_input: 
     let pid = child.id();
     let live = match (live_input, child.stdin.take()) {
         (true, Some(stdin)) => {
-            let live = crate::runtime::live::LiveInput::new(stdin);
+            let live = crate::runtime::live::LiveInput::with_idle_grace(stdin, live_grace.unwrap_or(crate::runtime::live::IDLE_GRACE));
             if let Err(e) = live.send_user(&req.prompt) {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(e.context(format!("{} did not accept the prompt on stdin", req.provider)));
             }
             crate::runtime::live::register(&req.run_id, live.clone());
+            let watched = live.clone();
+            let _ = thread::Builder::new().name(format!("{}-live-watch", req.run_id)).spawn(move || {
+                while watched.is_open() {
+                    thread::sleep(watched.watch_interval());
+                    if watched.idle_after_result() {
+                        watched.close();
+                    }
+                }
+            });
             Some(live)
         }
         _ => None,
@@ -1375,6 +1387,43 @@ print(json.dumps({"type": "echo", "eof": True}), flush=True)
         assert!(log.contains("\"eof\": true"), "stdin was closed after the last result");
         let after = crate::runtime::live::steer(&run_id, "too late").unwrap_err().to_string();
         assert!(after.contains("not accepting live input"), "{after}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Review (M4b): a steered message that gets no result (e.g. blocked by a
+    /// UserPromptSubmit hook) must not keep stdin open forever.
+    #[cfg(unix)]
+    #[test]
+    fn unanswered_steer_does_not_hang_the_run() {
+        let dir = std::env::temp_dir().join(format!("bark-live-hang-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake.py");
+        std::fs::write(&script, r#"import sys, json, time
+first = True
+for line in sys.stdin:
+    msg = json.loads(line)
+    if first:
+        time.sleep(0.5)
+        print(json.dumps({"type": "result", "subtype": "success", "user_message_uuids": [msg.get("uuid")]}), flush=True)
+        first = False
+    # later messages: swallowed, never answered
+"#).unwrap();
+        let mut command = Command::new("python3");
+        command.arg(&script);
+        let request = StartRun {
+            run_id: format!("run_hang_{}", uuid::Uuid::new_v4()), thread_id: "t".into(), card_id: "c".into(),
+            prompt: "first".into(), cwd: dir.to_string_lossy().into_owned(), provider: "claude-code".into(),
+            model: None, role: None, agent_id: None, permission_mode: "auto".into(),
+            provider_session_id: None, raw_log_path: None,
+        };
+        let handle = spawn_cli_with(command, request, Arc::new(|_| {}), Some(std::time::Duration::from_millis(400))).unwrap();
+        handle.steer("this one is never answered").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(handle.wait().map(|o| o.exit_code));
+        });
+        let exit = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("run hung with an unanswered steer");
+        assert_eq!(exit.unwrap(), 0);
         std::fs::remove_dir_all(dir).ok();
     }
 

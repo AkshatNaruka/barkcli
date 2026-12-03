@@ -14,19 +14,58 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::process::ChildStdin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
+/// How long a run may sit silent after a `result` while messages are still
+/// unanswered before its input is closed. Claude Code documents that a message
+/// blocked by a `UserPromptSubmit` hook gets no result at all, so waiting for
+/// every uuid alone could keep stdin (and the run) open forever.
+pub const IDLE_GRACE: Duration = Duration::from_secs(120);
+
 pub struct LiveInput {
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashSet<String>>,
+    last_activity: Mutex<Instant>,
+    saw_result: AtomicBool,
+    idle_grace: Duration,
 }
 
 impl LiveInput {
     pub fn new(stdin: ChildStdin) -> Arc<Self> {
-        Arc::new(Self { stdin: Mutex::new(Some(stdin)), pending: Mutex::new(HashSet::new()) })
+        Self::with_idle_grace(stdin, IDLE_GRACE)
+    }
+
+    pub fn with_idle_grace(stdin: ChildStdin, idle_grace: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            stdin: Mutex::new(Some(stdin)),
+            pending: Mutex::new(HashSet::new()),
+            last_activity: Mutex::new(Instant::now()),
+            saw_result: AtomicBool::new(false),
+            idle_grace,
+        })
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.stdin.lock().map(|s| s.is_some()).unwrap_or(false)
+    }
+
+    /// True when a result has arrived, messages are still pending, and the
+    /// process has printed nothing for `idle_grace`: the remaining messages
+    /// will not be answered, so input should close.
+    pub(crate) fn idle_after_result(&self) -> bool {
+        self.saw_result.load(Ordering::SeqCst)
+            && self.pending.lock().map(|p| !p.is_empty()).unwrap_or(false)
+            && self.last_activity.lock().map(|t| t.elapsed() >= self.idle_grace).unwrap_or(false)
+    }
+
+    /// Poll interval for the watchdog thread.
+    pub(crate) fn watch_interval(&self) -> Duration {
+        (self.idle_grace / 4).clamp(Duration::from_millis(20), Duration::from_secs(1))
     }
 
     /// Write one stream-json user message. Errors when the run no longer
@@ -57,9 +96,13 @@ impl LiveInput {
     /// Feed one parsed stdout message; a `result` retires the messages it
     /// answered and closes stdin when none remain.
     pub(crate) fn on_stdout(&self, value: &Value) {
+        if let Ok(mut t) = self.last_activity.lock() {
+            *t = Instant::now();
+        }
         if value.get("type").and_then(Value::as_str) != Some("result") {
             return;
         }
+        self.saw_result.store(true, Ordering::SeqCst);
         let Ok(mut pending) = self.pending.lock() else { return };
         match value.get("user_message_uuids").and_then(Value::as_array) {
             Some(ids) => {
