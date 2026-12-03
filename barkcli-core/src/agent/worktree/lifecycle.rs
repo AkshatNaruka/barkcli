@@ -105,15 +105,25 @@ pub fn status_path() -> Result<PathBuf> {
 }
 
 pub fn load_status() -> HashMap<String, WorktreeInfo> {
-    status_path()
+    find_board_dir().map(|d| load_status_at(&d)).unwrap_or_default()
+}
+
+pub fn save_status(map: &HashMap<String, WorktreeInfo>) -> Result<()> {
+    save_status_at(&find_board_dir()?, map)
+}
+
+/// The one reader of `<board_dir>/worktrees/status.json`; missing or
+/// unreadable ⇒ empty map.
+pub fn load_status_at(board_dir: &Path) -> HashMap<String, WorktreeInfo> {
+    std::fs::read_to_string(board_dir.join("worktrees").join("status.json"))
         .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
 
-pub fn save_status(map: &HashMap<String, WorktreeInfo>) -> Result<()> {
-    let path = status_path()?;
+/// The one writer: locked, atomic (temp file + rename).
+pub fn save_status_at(board_dir: &Path, map: &HashMap<String, WorktreeInfo>) -> Result<()> {
+    let path = board_dir.join("worktrees").join("status.json");
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
@@ -269,6 +279,21 @@ mod tests {
         let cmd = detect_setup(&dir);
         assert_eq!(cmd.as_deref(), Some("cargo build --quiet"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn status_json_read_once() {
+        // One reader/writer for status.json, addressable by explicit board dir
+        // (cleanup works on an explicit repo root, not the CWD board).
+        let board = std::env::temp_dir().join(format!("bark-status-{}", uuid::Uuid::new_v4())).join(".board");
+        let mut map = HashMap::new();
+        map.insert("s".to_string(), WorktreeInfo::new("s", "/p"));
+        save_status_at(&board, &map).unwrap();
+        assert!(!board.join("worktrees").join("status.json.tmp").exists(), "atomic rename leaves no temp file");
+        let back = load_status_at(&board);
+        assert_eq!(back["s"].slug, "s");
+        assert!(load_status_at(&board.join("missing")).is_empty());
+        std::fs::remove_dir_all(board.parent().unwrap()).ok();
     }
 
     #[test]

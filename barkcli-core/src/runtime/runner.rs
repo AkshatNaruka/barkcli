@@ -251,8 +251,8 @@ impl RunService {
             let branch_clone = branch.clone();
             let run_id_clone = run_id.clone();
             let card_clone = card_id.to_string();
-            let _ = crate::agent::worktree_lifecycle::record_acquire(&slug, &worktree, Some(branch_clone), Some(run_id_clone), Some(card_clone));
-            let _ = crate::agent::worktree_lifecycle::record_setup(&slug, &worktree);
+            let _ = crate::agent::worktree::lifecycle::record_acquire(&slug, &worktree, Some(branch_clone), Some(run_id_clone), Some(card_clone));
+            let _ = crate::agent::worktree::lifecycle::record_setup(&slug, &worktree);
         }
         let provider = request
             .provider
@@ -725,7 +725,7 @@ impl RunService {
         let outcome = if verdict.passed {
             crate::util::metrics::inc("gate_passed");
             if let Some(slug) = worktree.file_name().and_then(|n| n.to_str()) {
-                let _ = crate::agent::worktree_lifecycle::record_status(slug, crate::agent::worktree_lifecycle::WorktreeStatus::GatePassed);
+                let _ = crate::agent::worktree::lifecycle::record_status(slug, crate::agent::worktree::lifecycle::WorktreeStatus::GatePassed);
             }
             CheckOutcome::Passed
         } else {
@@ -743,11 +743,11 @@ impl RunService {
         self.store().record(&mut run, event)?;
         // Update worktree head tracking.
         if let Some(slug) = worktree.file_name().and_then(|n| n.to_str()) {
-            let mut map = crate::agent::worktree_lifecycle::load_status();
+            let mut map = crate::agent::worktree::lifecycle::load_status();
             if let Some(info) = map.get_mut(slug) {
                 info.head_sha = run.head_sha.clone();
                 info.touch();
-                let _ = crate::agent::worktree_lifecycle::save_status(&map);
+                let _ = crate::agent::worktree::lifecycle::save_status(&map);
             }
         }
         Ok(run)

@@ -1582,7 +1582,7 @@ async fn gate_check_handler(
 }
 
 async fn worktrees_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let rows = barkcli_core::agent::worktree_lifecycle::list_with_health().map_err(|e| ServerError::internal(e.to_string()))?;
+    let rows = barkcli_core::agent::worktree::lifecycle::list_with_health().map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "worktrees": rows })))
 }
 
@@ -1590,7 +1590,7 @@ async fn worktrees_handler() -> Result<Json<serde_json::Value>, ServerError> {
 /// whether a run still owns it. Walking checkouts is slow, so it runs off the
 /// async runtime.
 async fn worktree_inventory_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let inventory = tokio::task::spawn_blocking(barkcli_core::agent::worktree_cleanup::inventory)
+    let inventory = tokio::task::spawn_blocking(barkcli_core::agent::worktree::cleanup::inventory)
         .await
         .map_err(|error| ServerError::internal(error.to_string()))?
         .map_err(|error| ServerError::internal(error.to_string()))?;
@@ -1619,7 +1619,7 @@ async fn worktree_cleanup_handler(
         return Err(ServerError::bad("select at least one worktree to clean up"));
     }
     let result = tokio::task::spawn_blocking(move || {
-        barkcli_core::agent::worktree_cleanup::cleanup(&req.slugs, req.dry_run)
+        barkcli_core::agent::worktree::cleanup::cleanup(&req.slugs, req.dry_run)
     })
     .await
     .map_err(|error| ServerError::internal(error.to_string()))?
@@ -1639,7 +1639,7 @@ async fn worktree_checkpoint_handler(
     Json(req): Json<CheckpointRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let label = req.label.as_deref().unwrap_or("auto");
-    let r#ref = barkcli_core::agent::worktree_lifecycle::checkpoint(&slug, label).map_err(|e| ServerError::internal(e.to_string()))?;
+    let r#ref = barkcli_core::agent::worktree::lifecycle::checkpoint(&slug, label).map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true, "ref": r#ref })))
 }
 

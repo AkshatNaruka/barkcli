@@ -3677,13 +3677,13 @@ impl McpServer {
         Ok(serde_json::to_value(&verdict).unwrap_or(serde_json::json!({})))
     }
     fn tool_worktree_list(&self, _args: Value) -> Result<Value> {
-        let rows = crate::agent::worktree_lifecycle::list_with_health()?;
+        let rows = crate::agent::worktree::lifecycle::list_with_health()?;
         Ok(serde_json::json!({ "worktrees": rows }))
     }
     fn tool_worktree_checkpoint(&self, args: Value) -> Result<Value> {
         let slug = args.get("slug").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("slug required"))?;
         let label = args.get("label").and_then(|v| v.as_str()).unwrap_or("auto");
-        let r#ref = crate::agent::worktree_lifecycle::checkpoint(slug, label)?;
+        let r#ref = crate::agent::worktree::lifecycle::checkpoint(slug, label)?;
         Ok(serde_json::json!({ "slug": slug, "ref": r#ref }))
     }
     fn tool_agent_loop_tools(&self, _args: Value) -> Result<Value> {

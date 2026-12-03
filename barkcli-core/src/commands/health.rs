@@ -32,7 +32,7 @@ pub fn health() -> Result<HealthReport> {
         milestones = crate::storage::milestones::read_milestones(board).map(|m| m.len()).unwrap_or(0);
     }
     let boards = crate::storage::board_file::list_board_files().map(|b| b.len()).unwrap_or(0);
-    let worktrees = crate::agent::worktree_lifecycle::list_with_health().map(|w| w.len()).unwrap_or(0);
+    let worktrees = crate::agent::worktree::lifecycle::list_with_health().map(|w| w.len()).unwrap_or(0);
     let merge_trains = crate::runtime::merge_train::list_trains().map(|t| t.len()).unwrap_or(0);
     let runs_active = crate::runtime::RuntimeStore::from_project()
         .ok()

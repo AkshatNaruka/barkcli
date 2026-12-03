@@ -70,7 +70,7 @@ fn worktree_detect_setup_cargo() {
     let dir = std::env::temp_dir().join(format!("bark-test-setup-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
-    let cmd = barkcli_core::agent::worktree_lifecycle::detect_setup(&dir);
+    let cmd = barkcli_core::agent::worktree::lifecycle::detect_setup(&dir);
     assert_eq!(cmd.as_deref(), Some("cargo build --quiet"));
     std::fs::remove_dir_all(&dir).ok();
 }

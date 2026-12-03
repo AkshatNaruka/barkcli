@@ -15,7 +15,7 @@ pub fn run_worktree_cmd(args: &[String]) -> Result<()> {
 }
 
 fn list() -> Result<()> {
-    let rows = crate::agent::worktree_lifecycle::list_with_health()?;
+    let rows = crate::agent::worktree::lifecycle::list_with_health()?;
     if rows.is_empty() {
         println!("No managed worktrees.");
         return Ok(());
@@ -39,7 +39,7 @@ fn list() -> Result<()> {
 }
 
 fn status() -> Result<()> {
-    let rows = crate::agent::worktree_lifecycle::list_with_health()?;
+    let rows = crate::agent::worktree::lifecycle::list_with_health()?;
     println!("{} worktree(s) tracked", rows.len());
     for info in &rows {
         println!("  {} [{}] updated {}", info.slug, info.status, info.updated_at.to_rfc3339());
@@ -64,7 +64,7 @@ fn checkpoint(args: &[String]) -> Result<()> {
     }
     let slug = &args[0];
     let label = args.get(1).map(|s| s.as_str()).unwrap_or("auto");
-    let r#ref = crate::agent::worktree_lifecycle::checkpoint(slug, label)?;
+    let r#ref = crate::agent::worktree::lifecycle::checkpoint(slug, label)?;
     println!("Checkpointed {} → {}", slug, r#ref);
     crate::util::metrics::inc("worktree_checkpoint");
     Ok(())
@@ -75,13 +75,13 @@ fn setup(args: &[String]) -> Result<()> {
         bail!("usage: barkcli worktree setup <slug>");
     }
     let slug = &args[0];
-    let map = crate::agent::worktree_lifecycle::load_status();
+    let map = crate::agent::worktree::lifecycle::load_status();
     let info = map.get(slug).ok_or_else(|| anyhow::anyhow!("worktree '{}' not tracked", slug))?;
     let path = std::path::PathBuf::from(&info.path);
     if !path.exists() {
         anyhow::bail!("worktree path missing: {}", info.path);
     }
-    let recorded = crate::agent::worktree_lifecycle::record_setup(slug, &path)?;
+    let recorded = crate::agent::worktree::lifecycle::record_setup(slug, &path)?;
     match recorded.and_then(|i| i.setup_cmd) {
         Some(cmd) => println!("Setup for {}: {}", slug, cmd),
         None => println!("No setup detected for {}", slug),

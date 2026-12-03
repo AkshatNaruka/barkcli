@@ -1,3 +1,10 @@
+//! Worktree management: creation and validation (this module), lifecycle
+//! status (`lifecycle`, the one reader/writer of `.board/worktrees/status.json`)
+//! and inventory/cleanup (`cleanup`).
+
+pub mod cleanup;
+pub mod lifecycle;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

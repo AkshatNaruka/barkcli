@@ -27,7 +27,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::worktree::{list_worktrees_in, sanitize_slug};
-use crate::agent::worktree_lifecycle::WorktreeStatus;
+use crate::agent::worktree::lifecycle::WorktreeStatus;
 use crate::runtime::event::{RunRecord, RunStatus};
 use crate::runtime::RuntimeStore;
 use crate::storage::board_dir::find_project_root;
@@ -44,11 +44,8 @@ fn worktrees_dir(root: &Path) -> PathBuf {
 }
 
 /// Lifecycle status map for an explicit repository root.
-fn load_status_from(root: &Path) -> std::collections::HashMap<String, crate::agent::worktree_lifecycle::WorktreeInfo> {
-    std::fs::read_to_string(root.join(".board").join("worktrees").join("status.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+fn load_status_from(root: &Path) -> std::collections::HashMap<String, crate::agent::worktree::lifecycle::WorktreeInfo> {
+    crate::agent::worktree::lifecycle::load_status_at(&root.join(".board"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,7 +319,7 @@ fn classify(
     )
 }
 
-fn entry_age_secs(path: &Path, status: Option<&crate::agent::worktree_lifecycle::WorktreeInfo>) -> u64 {
+fn entry_age_secs(path: &Path, status: Option<&crate::agent::worktree::lifecycle::WorktreeInfo>) -> u64 {
     let mut newest = std::fs::metadata(path)
         .and_then(|meta| meta.modified())
         .map(secs_since)
@@ -481,21 +478,12 @@ pub fn inventory_at(root: &Path) -> Result<WorktreeInventory> {
 }
 
 fn mark_removed(root: &Path, slug: &str) {
-    let path = worktrees_dir(root).join("status.json");
-    let mut map: std::collections::HashMap<String, crate::agent::worktree_lifecycle::WorktreeInfo> =
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+    let board = root.join(".board");
+    let mut map = crate::agent::worktree::lifecycle::load_status_at(&board);
     if let Some(info) = map.get_mut(slug) {
         info.status = WorktreeStatus::Removed;
         info.touch();
-        if let Ok(json) = serde_json::to_string_pretty(&map) {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).ok();
-            }
-            std::fs::write(&path, json).ok();
-        }
+        let _ = crate::agent::worktree::lifecycle::save_status_at(&board, &map);
     }
 }
 
