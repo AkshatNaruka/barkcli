@@ -539,6 +539,120 @@ pub(crate) async fn exec_handler(
     }
 }
 
+/// One event of a streamed project command (`POST /api/exec/stream`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ExecEvent {
+    Line { stream: &'static str, text: String },
+    Exit { exit_code: Option<i32>, ok: bool, timed_out: bool, duration_ms: u64 },
+}
+
+/// Start `command` in `root` with the user's shell and stream its output
+/// line by line, then one `Exit`. Dropping the receiver kills the command.
+pub(crate) fn spawn_exec_stream(
+    command: &str,
+    root: &std::path::Path,
+    timeout_secs: u64,
+) -> Result<tokio::sync::mpsc::Receiver<ExecEvent>, String> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let settings = barkcli_core::settings::load();
+    let mut cmd = tokio::process::Command::new(settings.terminal.resolved_shell());
+    cmd.arg("-lc").arg(command);
+    for (key, value) in settings.env_for_runs() {
+        cmd.env(key, value);
+    }
+    // Own process group, so stopping the command stops what it started too.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("command failed to start: {e}"))?;
+    let (tx, rx) = tokio::sync::mpsc::channel::<ExecEvent>(256);
+    let mut out = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
+    let mut err = BufReader::new(child.stderr.take().ok_or("no stderr")?).lines();
+    let started = Instant::now();
+    let group = child.id();
+    // Kill the command's whole process group (unix), then the child itself.
+    let kill_group = move || {
+        #[cfg(unix)]
+        if let Some(pid) = group {
+            let _ = std::process::Command::new("kill").args(["-9", &format!("-{pid}")]).status();
+        }
+    };
+    tokio::spawn(async move {
+        let deadline = tokio::time::sleep(Duration::from_secs(timeout_secs));
+        tokio::pin!(deadline);
+        let (mut out_open, mut err_open) = (true, true);
+        let mut timed_out = false;
+        while out_open || err_open {
+            let event = tokio::select! {
+                line = out.next_line(), if out_open => match line {
+                    Ok(Some(text)) => Some(ExecEvent::Line { stream: "stdout", text }),
+                    _ => { out_open = false; None }
+                },
+                line = err.next_line(), if err_open => match line {
+                    Ok(Some(text)) => Some(ExecEvent::Line { stream: "stderr", text }),
+                    _ => { err_open = false; None }
+                },
+                _ = &mut deadline => { timed_out = true; break; }
+                _ = tx.closed() => { kill_group(); return; } // client went away
+            };
+            if let Some(event) = event {
+                if tx.send(event).await.is_err() {
+                    kill_group(); // client went away
+                    return;
+                }
+            }
+        }
+        let exit_code = if timed_out {
+            kill_group();
+            let _ = child.kill().await;
+            let _ = tx
+                .send(ExecEvent::Line { stream: "stderr", text: format!("Command timed out after {timeout_secs}s.") })
+                .await;
+            None
+        } else {
+            child.wait().await.ok().and_then(|s| s.code())
+        };
+        let _ = tx
+            .send(ExecEvent::Exit {
+                ok: exit_code == Some(0),
+                exit_code,
+                timed_out,
+                duration_ms: started.elapsed().as_millis() as u64,
+            })
+            .await;
+    });
+    Ok(rx)
+}
+
+/// `POST /api/exec/stream` — like `/api/exec`, but output arrives as
+/// server-sent events while the command runs.
+pub(crate) async fn exec_stream_handler(Json(req): Json<ExecRequest>) -> Result<Response, ServerError> {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    let command = req.command.trim().to_string();
+    if command.is_empty() {
+        return Err(ServerError::bad("command is required"));
+    }
+    if command.len() > 4096 {
+        return Err(ServerError::bad("command is too long"));
+    }
+    let timeout_secs = req.timeout_secs.unwrap_or(120).clamp(1, 600);
+    let rx = spawn_exec_stream(&command, &project_root_or_cwd(), timeout_secs).map_err(ServerError::bad)?;
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        let event = rx.recv().await?;
+        let sse: Result<Event, std::convert::Infallible> =
+            Ok(Event::default().json_data(&event).unwrap_or_else(|_| Event::default().data("{}")));
+        Some((sse, rx))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()).into_response())
+}
+
 #[derive(Deserialize)]
 pub(crate) struct TranscriptParams {
     lines: Option<usize>,

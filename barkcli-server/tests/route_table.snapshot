@@ -54,6 +54,7 @@
 "/api/doctor", post(doctor_handler)
 "/api/editor/detect", get(editor_detect_handler)
 "/api/exec", post(exec_handler)
+"/api/exec/stream", post(exec_stream_handler)
 "/api/export", get(export_handler)
 "/api/gate/check", post(gate_check_handler)
 "/api/git/assign", post(git_assign_handler)

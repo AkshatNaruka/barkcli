@@ -33,8 +33,27 @@ describe("QuickOpen", () => {
 
     await waitFor(() => expect(screen.getByText("src/auth.ts")).toBeTruthy());
     await user.click(screen.getByText("src/auth.ts"));
-    expect(await screen.findByText(/export function requireAuth/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("quick-open-code").textContent).toContain("export function requireAuth"));
     await user.click(screen.getByRole("button", { name: "Ask Bark" }));
     expect(onAskBark).toHaveBeenCalledWith("src/auth.ts");
+  });
+
+  it("preview is syntax highlighted", async () => {
+    api.fetchRepoTree.mockResolvedValue({ root: "/tmp/p", entries: [{ path: "src/auth.ts", name: "auth.ts", kind: "file" }] });
+    api.fetchRepoFile.mockResolvedValue({
+      path: "src/auth.ts",
+      content: "// guard\nexport const limit = 3;\nconst s = \"```\";\n",
+      bytes: 50,
+      truncated: false,
+      binary: false,
+    });
+    render(<QuickOpen open onClose={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector(".hljs-keyword")).not.toBeNull());
+    const code = screen.getByTestId("quick-open-code");
+    expect(code.querySelector(".hljs-comment")?.textContent).toBe("// guard");
+    // Backticks inside the file do not break the preview.
+    expect(code.textContent).toContain('const s = "```";');
+    // Line numbers stay alongside.
+    expect(screen.getByTestId("quick-open-gutter").textContent).toContain("3");
   });
 });

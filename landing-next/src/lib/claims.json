@@ -93,28 +93,53 @@
     ]
   },
   "quick-open": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "web/src/components/QuickOpen.tsx",
       "web/src/components/CommandRunner.tsx",
-      "barkcli-core/src/code/index.rs",
-      "barkcli-core/src/code/symbols.rs"
+      "web/src/lib/fileRefs.ts",
+      "web/src/lib/api.ts",
+      "web/src/lib/commands.ts",
+      "barkcli-server/src/routes/agents.rs"
     ],
     "tests": [
+      {
+        "file": "web/src/components/QuickOpen.test.tsx",
+        "name": "preview is syntax highlighted"
+      },
       {
         "file": "web/src/components/QuickOpen.test.tsx",
         "name": "searches the real tree, previews a file, and asks Bark"
       },
       {
         "file": "web/src/components/CommandRunner.test.tsx",
+        "name": "streams output"
+      },
+      {
+        "file": "web/src/components/CommandRunner.test.tsx",
+        "name": "failure paths are links"
+      },
+      {
+        "file": "web/src/components/CommandRunner.test.tsx",
         "name": "runs a discovered project command and shows its output"
       },
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_3_quick_open_and_code_search"
+        "file": "web/src/lib/commands.test.ts",
+        "name": "quick open is mod+P and the command runner is mod+shift+R"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "exec_stream_emits_lines_then_exit"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "exec_stream_stops_the_command_when_the_client_leaves"
+      },
+      {
+        "file": "web/src/components/CommandRunner.test.tsx",
+        "name": "closing the runner stops the command"
       }
-    ],
-    "gap": "Preview is plain text (no syntax highlighting). Symbols come from regex, not an AST. /api/exec runs `sh -lc` with buffered output: no sandbox, no streaming, no clickable failure links. No vim navigation. `barkcli exec` does not exist. `barkcli code` prints file-to-card matches, not symbol lines. The 100k-file / sub-ms latency claim is unmeasured."
+    ]
   },
   "automations": {
     "status": "shipped",

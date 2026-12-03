@@ -448,6 +448,7 @@ fn route_scope_classifies_sensitive_surfaces() {
     assert_eq!(route_scope("GET", "/api/board"), AuthScope::Read);
     assert_eq!(route_scope("GET", "/api/repo/file"), AuthScope::Read);
     assert_eq!(route_scope("POST", "/api/exec"), AuthScope::Exec);
+    assert_eq!(route_scope("POST", "/api/exec/stream"), AuthScope::Exec);
     assert_eq!(route_scope("POST", "/api/git/push"), AuthScope::Exec);
     assert_eq!(route_scope("POST", "/api/runs/abc/merge"), AuthScope::Maintain);
     assert_eq!(route_scope("POST", "/api/runs/abc/stop"), AuthScope::Operate);
@@ -1325,4 +1326,47 @@ async fn dev_servers_lists_listening_ports() {
     let Json(body) = dev_servers_handler().await;
     assert!(body["servers"].is_array(), "{body}");
     assert!(include_str!("lib.rs").contains(".route(\"/api/dev-servers\", get(dev_servers_handler))"));
+}
+
+// ── Quick open: streaming command output (launch Waves 1-3, Task 16) ──
+#[tokio::test]
+async fn exec_stream_emits_lines_then_exit() {
+    let root = std::env::temp_dir();
+    let mut rx = spawn_exec_stream("echo one; echo two 1>&2; echo three; exit 3", &root, 30).unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = rx.recv().await {
+        events.push(event);
+    }
+    let lines: Vec<(String, String)> = events
+        .iter()
+        .filter_map(|e| match e {
+            ExecEvent::Line { stream, text } => Some((stream.to_string(), text.clone())),
+            _ => None,
+        })
+        .collect();
+    assert!(lines.contains(&("stdout".into(), "one".into())), "{lines:?}");
+    assert!(lines.contains(&("stderr".into(), "two".into())), "{lines:?}");
+    let stdout: Vec<&str> = lines.iter().filter(|(s, _)| s == "stdout").map(|(_, t)| t.as_str()).collect();
+    assert_eq!(stdout, vec!["one", "three"], "stdout lines arrive in order");
+    match events.last() {
+        Some(ExecEvent::Exit { exit_code, ok, timed_out, .. }) => {
+            assert_eq!(*exit_code, Some(3));
+            assert!(!ok && !timed_out);
+        }
+        other => panic!("last event must be the exit: {other:?}"),
+    }
+    assert!(include_str!("lib.rs").contains(".route(\"/api/exec/stream\", post(exec_stream_handler))"));
+}
+
+#[tokio::test]
+async fn exec_stream_stops_the_command_when_the_client_leaves() {
+    let dir = std::env::temp_dir().join(format!("bark-exec-stop-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A nested shell, like `npm test` starting node: the whole group must stop.
+    let mut rx = spawn_exec_stream("echo started; sh -c 'sleep 1; touch marker'; true", &dir, 30).unwrap();
+    assert!(matches!(rx.recv().await, Some(ExecEvent::Line { .. })), "command started");
+    drop(rx); // client disconnects while the command is silent
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert!(!dir.join("marker").exists(), "the command must be killed when the stream closes");
+    let _ = std::fs::remove_dir_all(dir);
 }

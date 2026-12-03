@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleDialog } from "./AccessibleDialog";
-import type { ExecResult, ProjectSnapshot, RunCommand } from "../lib/types";
-import { fetchProject, runProjectCommand } from "../lib/api";
+import type { ProjectSnapshot, RunCommand } from "../lib/types";
+import { fetchProject, openInEditor, runProjectCommand, streamProjectCommand, type ExecStreamEvent } from "../lib/api";
+import { splitFileRefs } from "../lib/fileRefs";
+
+type OutputLine = { stream: "stdout" | "stderr"; text: string };
+type ExitInfo = Extract<ExecStreamEvent, { type: "exit" }>;
 import { isDesktop, openTerminal } from "../lib/desktop";
 import { Icon } from "./Icon";
 
@@ -22,15 +26,18 @@ function defaultCommands(project: ProjectSnapshot | null): RunCommand[] {
 export function CommandRunner({ open, onClose }: CommandRunnerProps) {
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [command, setCommand] = useState("");
-  const [result, setResult] = useState<ExecResult | null>(null);
+  const [lines, setLines] = useState<OutputLine[]>([]);
+  const [exit, setExit] = useState<ExitInfo | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setResult(null);
+    setLines([]);
+    setExit(null);
     fetchProject().then((next) => {
       setProject(next);
       if (!next) {
@@ -41,6 +48,8 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
       setCommand((current) => current || first?.command || "pwd");
     });
     window.setTimeout(() => inputRef.current?.focus(), 30);
+    // Closing the runner stops a command that is still streaming.
+    return () => abortRef.current?.abort();
   }, [open]);
 
   const commands = useMemo(() => defaultCommands(project), [project]);
@@ -52,22 +61,48 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
     if (!next || running) return;
     setRunning(true);
     setError(null);
-    setResult(null);
+    setLines([]);
+    setExit(null);
     try {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const streamed = await streamProjectCommand(
+        next,
+        (event) => {
+          if (event.type === "line") setLines((prev) => [...prev, { stream: event.stream, text: event.text }]);
+          else setExit(event);
+        },
+        120,
+        controller.signal
+      );
+      if (streamed) return;
+      // Older server or VS Code: run it and show the output when it finishes.
       const output = await runProjectCommand(next);
       if (!output) {
         setError("The command could not be started. Check the local server.");
         return;
       }
-      setResult(output);
+      const toLines = (text: string, stream: OutputLine["stream"]) =>
+        text ? text.replace(/\n$/, "").split("\n").map((t) => ({ stream, text: t })) : [];
+      setLines([...toLines(output.stdout, "stdout"), ...toLines(output.stderr, "stderr")]);
+      setExit({ type: "exit", exit_code: output.exit_code, ok: output.ok, timed_out: output.timed_out, duration_ms: output.duration_ms });
     } finally {
       setRunning(false);
     }
   };
 
+  const openRef = (path: string, line: number) => {
+    const root = project?.root?.replace(/\/$/, "");
+    const absolute = path.startsWith("/") || /^[A-Za-z]:/.test(path) || !root ? path : `${root}/${path.replace(/^\.\//, "")}`;
+    void openInEditor(absolute, line);
+  };
+
+  const hasOutput = lines.length > 0 || exit !== null;
+
   const copyOutput = async () => {
-    if (!result) return;
-    const text = [result.stdout, result.stderr].filter(Boolean).join("\n");
+    if (!hasOutput) return;
+    const text = lines.map((l) => l.text).join("\n");
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -171,17 +206,17 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
 
           <div className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 font-mono text-[9px] text-muted/65">
             <span>
-              {running
-                ? "waiting for command…"
-                : result
-                  ? result.timed_out
+              {running && !exit
+                ? "running…"
+                : exit
+                  ? exit.timed_out
                     ? "timed out"
-                    : result.ok
+                    : exit.ok
                       ? "exit 0"
-                      : `exit ${result.exit_code ?? "?"}`
+                      : `exit ${exit.exit_code ?? "?"}`
                   : "ready"}
             </span>
-            {result && <span>{result.duration_ms} ms</span>}
+            {exit && <span>{exit.duration_ms} ms</span>}
             <span className="ml-auto">commands run in the project root</span>
           </div>
 
@@ -190,21 +225,33 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
               <div className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-[11px] text-danger">
                 {error}
               </div>
-            ) : result ? (
-              <div className="space-y-3 font-mono text-[10.5px] leading-[1.7]">
-                {result.stdout && (
-                  <pre className="whitespace-pre-wrap break-words text-muted-strong">
-                    {result.stdout}
-                  </pre>
-                )}
-                {result.stderr && (
-                  <pre className="whitespace-pre-wrap break-words border-l-2 border-danger/50 pl-2 text-danger/85">
-                    {result.stderr}
-                  </pre>
-                )}
-                {!result.stdout && !result.stderr && (
-                  <p className="text-muted">The command produced no output.</p>
-                )}
+            ) : hasOutput ? (
+              <div className="font-mono text-[10.5px] leading-[1.7]" data-testid="command-output">
+                {lines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={`whitespace-pre-wrap break-words ${
+                      line.stream === "stderr" ? "border-l-2 border-danger/50 pl-2 text-danger/85" : "text-muted-strong"
+                    }`}
+                  >
+                    {splitFileRefs(line.text).map((part, j) =>
+                      "path" in part ? (
+                        <button
+                          key={j}
+                          type="button"
+                          onClick={() => openRef(part.path, part.line)}
+                          className="underline decoration-dotted underline-offset-2 hover:text-accent-text"
+                          title={`Open ${part.path} at line ${part.line}`}
+                        >
+                          {part.text}
+                        </button>
+                      ) : (
+                        <span key={j}>{part.text}</span>
+                      )
+                    )}
+                  </div>
+                ))}
+                {exit && lines.length === 0 && <p className="text-muted">The command produced no output.</p>}
               </div>
             ) : (
               <div className="flex h-full items-center justify-center text-center">
@@ -221,7 +268,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
             )}
           </div>
 
-          {result && (
+          {exit && (
             <div className="flex h-9 shrink-0 items-center justify-end gap-2 border-t border-border/70 px-3">
               <button
                 type="button"

@@ -139,32 +139,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Quick open & command runner",
     category: "Developer Ergonomics",
     description:
-      "⌘P jumps to any file with a preview; ⌘⇧R runs real project tests, builds, and git commands without leaving Bark.",
-    code: '$ barkcli code "auth" # or ⌘P / ⌘⇧R in the app',
+      "⌘P opens any file in the project with a syntax-highlighted preview; ⌘⇧R runs your tests, builds and git commands in the project root and streams the output as it runs.",
+    code: "$ barkcli serve --open # then ⌘P or ⌘⇧R",
     gradient: "from-blue-500/20 to-cyan-500/20",
     iconName: "Search",
     overview:
-      "Instant fuzzy file navigation, code intelligence search, and an integrated project command runner right within Bark desktop and web interfaces. Jump to symbols, and trigger test suites in milliseconds.",
+      "Quick open searches the project's file tree by name and previews the selected file with syntax highlighting and line numbers; from there you can open it in your editor or ask Bark about it. The command runner lists the commands Bark detected for the project (test, build, lint) or takes any shell command, runs it in the project root with your shell, and shows stdout and stderr line by line while it runs. File references like `src/auth.rs:12:5` in the output are links that open your editor at that line.",
     capabilities: [
-      "⌘P fuzzy file search with plain-text previews",
-      "⌘⇧R runner for project tests, cargo/npm builds, and arbitrary git commands",
-      "Regex-based symbol indexing across Rust, TypeScript, JavaScript, Python, Go and more",
-            "Command-palette keybindings",
+      "⌘P: file search over the project tree with a highlighted preview (language from the file extension)",
+      "⌘⇧R: detected project commands or any shell command, run in the project root",
+      "Output streams as the command runs, with exit code and duration at the end",
+      "`path:line[:col]` in output opens your editor at that line (URLs are left alone)",
+      "Copy output and run again; commands time out after 120 s by default",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli code "auth"',
-        desc: "Map files matching a query to board cards.",
+        cmd: "barkcli serve --open",
+        desc: "Open the app, then press ⌘P for quick open or ⌘⇧R for the command runner.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
     ],
     architecture: [
       {
-        title: "In-Memory Fuzzy Indexer",
-        description: "Indexes project files and regex-extracted symbols on demand.",
+        title: "Streaming command runner",
+        description: "`POST /api/exec/stream` starts the command with your shell and sends each stdout/stderr line as a server-sent event, then an exit event. Closing the runner stops the command.",
       },
       {
-        title: "Project Command Execution",
-        description: "Commands run in the project root via your shell, returning exit code, stdout and stderr when finished.",
+        title: "Highlighted preview",
+        description: "The preview renders the file through rehype-highlight with theme colors; long files show the first 800 lines.",
       },
     ],
     docsHref: "/docs/code-context",

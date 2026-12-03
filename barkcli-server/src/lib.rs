@@ -276,6 +276,7 @@ where
         .route("/api/repo/tree", get(repo_tree_handler))
         .route("/api/repo/file", get(repo_file_handler))
         .route("/api/exec", post(exec_handler))
+        .route("/api/exec/stream", post(exec_stream_handler))
         .route("/api/rules", get(list_rules_handler).post(add_rule_handler))
         .route("/api/rules/{title}", delete(delete_rule_handler))
         .route(
