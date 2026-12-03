@@ -1,0 +1,142 @@
+use std::sync::Arc;
+
+use barkcli_kernel::cancel::CancelScope;
+use barkcli_kernel::spill::Spill;
+use barkcli_kernel::tool::Tool;
+use barkcli_runtime::tools::fs::{EditTool, ReadTool, WriteTool};
+use barkcli_runtime::tools::plan::{PlanState, PlanTool};
+use barkcli_runtime::tools::search::SearchTool;
+use barkcli_runtime::tools::spill::FetchSpillTool;
+use barkcli_runtime::tools::NativeTool;
+use serde_json::json;
+
+async fn call(t: &dyn Tool, args: serde_json::Value) -> Result<String, String> {
+    t.call(&args, &CancelScope::root()).await
+}
+
+fn root() -> (tempfile::TempDir, std::path::PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().canonicalize().unwrap();
+    (d, p)
+}
+
+#[tokio::test]
+async fn read_defaults_to_100_line_window() {
+    let (_d, r) = root();
+    let body: String = (1..=250).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(r.join("f.txt"), body).unwrap();
+    let t = ReadTool::new(r.clone());
+    let out = call(&t, json!({"path": r.join("f.txt")})).await.unwrap();
+    assert!(out.contains("line 1\n") || out.contains("line 1"), "{out}");
+    assert!(out.contains("line 100") && !out.contains("line 101"), "{out}");
+    assert!(out.contains("lines 1-100 of 250"), "{out}");
+    let out = call(&t, json!({"path": r.join("f.txt"), "offset": 240, "limit": 5})).await.unwrap();
+    assert!(out.contains("line 240") && out.contains("line 244") && !out.contains("line 245"), "{out}");
+}
+
+#[tokio::test]
+async fn read_rejects_relative_paths_and_binary_files() {
+    let (_d, r) = root();
+    let t = ReadTool::new(r.clone());
+    assert!(call(&t, json!({"path": "f.txt"})).await.unwrap_err().contains("absolute"));
+    std::fs::write(r.join("b.bin"), [0u8, 1, 2, 0]).unwrap();
+    assert!(call(&t, json!({"path": r.join("b.bin")})).await.unwrap_err().contains("binary"));
+}
+
+#[tokio::test]
+async fn write_creates_parents_and_stays_inside_root() {
+    let (_d, r) = root();
+    let t = WriteTool::new(r.clone());
+    call(&t, json!({"path": r.join("a/b/c.txt"), "content": "hi"})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(r.join("a/b/c.txt")).unwrap(), "hi");
+    let outside = std::env::temp_dir().join("barkcli-outside-write.txt");
+    assert!(call(&t, json!({"path": outside, "content": "x"})).await.unwrap_err().contains("outside the workspace"));
+    assert!(call(&t, json!({"path": r.join("../escape.txt"), "content": "x"})).await.is_err());
+}
+
+#[tokio::test]
+async fn edit_requires_unique_match() {
+    let (_d, r) = root();
+    std::fs::write(r.join("m.rs"), "a\nfoo\nb\nfoo\n").unwrap();
+    let t = EditTool::new(r.clone());
+    let p = r.join("m.rs");
+    assert!(call(&t, json!({"path": p, "old_string": "zzz", "new_string": "y"})).await.unwrap_err().contains("not found"));
+    assert!(call(&t, json!({"path": p, "old_string": "foo", "new_string": "bar"})).await.unwrap_err().contains("2 times"));
+    call(&t, json!({"path": p, "old_string": "a\nfoo", "new_string": "a\nbar"})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "a\nbar\nb\nfoo\n");
+    call(&t, json!({"path": p, "old_string": "o", "new_string": "0", "replace_all": true})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "a\nbar\nb\nf00\n");
+}
+
+#[tokio::test]
+async fn edit_runs_syntax_check_for_json_toml_yaml() {
+    let (_d, r) = root();
+    let t = EditTool::new(r.clone());
+    std::fs::write(r.join("c.json"), "{\"a\": 1}").unwrap();
+    let err = call(&t, json!({"path": r.join("c.json"), "old_string": "1}", "new_string": "1,}"})).await.unwrap_err();
+    assert!(err.contains("syntax check failed"), "{err}");
+    std::fs::write(r.join("c.toml"), "a = 1\n").unwrap();
+    assert!(call(&t, json!({"path": r.join("c.toml"), "old_string": "a = 1", "new_string": "a = = 1"})).await.unwrap_err().contains("syntax check failed"));
+    std::fs::write(r.join("c.yaml"), "a: 1\n").unwrap();
+    call(&t, json!({"path": r.join("c.yaml"), "old_string": "a: 1", "new_string": "a: 2"})).await.unwrap();
+}
+
+#[tokio::test]
+async fn search_summarizes_all_matches_respecting_gitignore() {
+    let (_d, r) = root();
+    std::fs::create_dir_all(r.join("src")).unwrap();
+    std::fs::create_dir_all(r.join("target")).unwrap();
+    std::fs::write(r.join(".gitignore"), "target/\n").unwrap();
+    std::fs::write(r.join("src/a.rs"), "fn needle() {}\nlet needle = 1;\n").unwrap();
+    std::fs::write(r.join("src/b.rs"), "needle\n").unwrap();
+    std::fs::write(r.join("target/x.rs"), "needle needle\n").unwrap();
+    std::fs::create_dir_all(r.join(".git")).unwrap();
+    let t = SearchTool::new(r.clone());
+    let out = call(&t, json!({"pattern": "needle"})).await.unwrap();
+    assert!(out.starts_with("3 matches in 2 files"), "{out}");
+    assert!(out.contains("src/a.rs: 2") && !out.contains("target/x.rs"), "{out}");
+    assert!(out.contains("src/a.rs:1: fn needle() {}"), "{out}");
+    let only_b = call(&t, json!({"pattern": "needle", "glob": "b.rs"})).await.unwrap();
+    assert!(only_b.starts_with("1 matches in 1 files"), "{only_b}");
+    assert!(call(&t, json!({"pattern": "("})).await.unwrap_err().contains("regex"));
+}
+
+#[tokio::test]
+async fn plan_render_lists_items_with_status() {
+    let state = PlanState::default();
+    let t = PlanTool::new(state.clone());
+    call(&t, json!({"items": [{"text": "write test", "status": "done"}, {"text": "fix bug", "status": "in_progress"}, {"text": "run suite", "status": "pending"}]})).await.unwrap();
+    let r = state.render();
+    assert!(r.contains("[x] write test") && r.contains("[>] fix bug") && r.contains("[ ] run suite"), "{r}");
+    assert!(call(&t, json!({"items": [{"text": "x", "status": "weird"}]})).await.is_err());
+}
+
+#[tokio::test]
+async fn fetch_spill_pages_content() {
+    let (_d, r) = root();
+    let spill = Arc::new(Spill::new(r.join("spill")));
+    let body: String = (1..=500).map(|i| format!("row {i}\n")).collect();
+    let loc = spill.save("c1", &body).unwrap();
+    let t = FetchSpillTool::new(spill);
+    let out = call(&t, json!({"locator": loc, "offset": 300, "limit": 3})).await.unwrap();
+    assert!(out.contains("row 300") && out.contains("row 302") && !out.contains("row 303"), "{out}");
+    assert!(call(&t, json!({"locator": "../etc/passwd"})).await.is_err());
+}
+
+#[test]
+fn every_tool_has_a_schema() {
+    let (_d, r) = root();
+    let specs = vec![
+        ReadTool::new(r.clone()).spec(),
+        WriteTool::new(r.clone()).spec(),
+        EditTool::new(r.clone()).spec(),
+        SearchTool::new(r.clone()).spec(),
+        PlanTool::new(PlanState::default()).spec(),
+        FetchSpillTool::new(Arc::new(Spill::new(r.join("s")))).spec(),
+    ];
+    let names: Vec<_> = specs.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["read", "write", "edit", "search", "plan", "fetch_spill"]);
+    for s in specs {
+        assert_eq!(s.input_schema["type"], "object", "{}", s.name);
+    }
+}

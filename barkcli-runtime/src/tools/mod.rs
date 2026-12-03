@@ -2,6 +2,10 @@
 //! prompt-cache prefix stable.
 
 pub mod bash;
+pub mod fs;
+pub mod plan;
+pub mod search;
+pub mod spill;
 
 use barkcli_kernel::tool::Tool;
 

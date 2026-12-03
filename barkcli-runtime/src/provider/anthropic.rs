@@ -108,8 +108,7 @@ impl AnthropicProvider {
             f.request_id = header_request_id;
             return Err(f);
         }
-        let mut acc = Accumulator::default();
-        acc.request_id = header_request_id;
+        let mut acc = Accumulator { request_id: header_request_id, ..Accumulator::default() };
         let mut parser = SseParser::default();
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
