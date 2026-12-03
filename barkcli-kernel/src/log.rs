@@ -255,11 +255,26 @@ impl EventLog {
         Ok(out.pop().unwrap_or_default())
     }
 
-    /// Durability barrier: checkpoint the WAL with a full sync. Call before
-    /// gate/merge decisions (spec §3.1).
-    pub fn barrier(&self) -> Result<()> {
-        self.conn.query_row("PRAGMA wal_checkpoint(FULL)", [], |_| Ok(()))?;
-        Ok(())
+    /// Durability barrier. Call before gate/merge decisions (spec §3.1).
+    ///
+    /// Commits one tiny write with `synchronous=FULL`: in WAL mode that commit
+    /// fsyncs the WAL, which makes every earlier frame durable too. Unlike a
+    /// FULL checkpoint it cannot be blocked (or silently skipped) by readers
+    /// holding an old snapshot.
+    pub fn barrier(&mut self) -> Result<()> {
+        self.conn.pragma_update(None, "synchronous", "FULL")?;
+        let result = (|| -> Result<()> {
+            let tx = self.conn.transaction()?;
+            tx.execute(
+                "INSERT INTO meta(key, value) VALUES('barrier', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+                [],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })();
+        self.conn.pragma_update(None, "synchronous", "NORMAL")?;
+        result
     }
 }
 

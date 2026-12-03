@@ -89,3 +89,22 @@ fn malformed_core_events_are_refused_on_write() {
     // Recovery over the session still works.
     assert!(log.recover_session("a", &mut []).unwrap().is_empty());
 }
+
+#[test]
+fn barrier_is_durable_and_prompt_even_with_a_reader_on_an_old_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    let mut log = EventLog::open(&db).unwrap();
+    log.append_batch(&[("a".into(), vec![msg("1")])], &mut []).unwrap();
+    // A reader pins an old snapshot.
+    let reader = rusqlite::Connection::open(&db).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).unwrap();
+    log.append_batch(&[("a".into(), vec![msg("2")])], &mut []).unwrap();
+    let start = std::time::Instant::now();
+    log.barrier().unwrap();
+    log.barrier().unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(1), "barrier blocked on a reader: {:?}", start.elapsed());
+    let n: String = log.connection().query_row("SELECT value FROM meta WHERE key = 'barrier'", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, "2", "each barrier must commit a synced write");
+}

@@ -44,7 +44,7 @@ dispatch with timeout + cancellation + panic capture → bound/spill → log `to
 - `tool/call` is durable before side effects; recovery marks orphaned calls `interrupted` and never re-runs them.
 - Storage never repairs; the resuming owner appends closers (`EventLog::recover_session`).
 - One writer per database file (exclusive lock on `<db>.writer.lock`); readers never take the lock.
-- WAL with `synchronous=NORMAL`; call `barrier()` before gate/merge decisions.
+- WAL with `synchronous=NORMAL`; `barrier()` commits a `synchronous=FULL` write (fsyncs the WAL, cannot be blocked by readers) — call it before gate/merge decisions.
 - Bundled SQLite ≥ 3.54.0.
 
 ## Test
