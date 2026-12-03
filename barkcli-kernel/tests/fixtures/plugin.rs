@@ -15,6 +15,7 @@ fn main() {
         "silent" => std::thread::sleep(Duration::from_secs(30)),
         "spawn" => {
             // Leave a grandchild in our process group, then exit on goodbye.
+            #[allow(clippy::zombie_processes)] // deliberately left running: the test checks group kill
             let child = std::process::Command::new("sleep").arg("30").spawn().expect("spawn sleep");
             let _ = writeln!(
                 out,
