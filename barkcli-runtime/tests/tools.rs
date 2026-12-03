@@ -140,3 +140,39 @@ fn every_tool_has_a_schema() {
         assert_eq!(s.input_schema["type"], "object", "{}", s.name);
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinks_cannot_escape_the_workspace() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("victim.txt");
+    std::os::unix::fs::symlink(&target, r.join("dangling")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), r.join("dirlink")).unwrap();
+    let w = WriteTool::new(r.clone());
+    assert!(call(&w, json!({"path": r.join("dangling"), "content": "pwned"})).await.is_err(), "dangling symlink to outside must be refused");
+    assert!(!target.exists(), "nothing may be written outside the workspace");
+    assert!(call(&w, json!({"path": r.join("dirlink/new.txt"), "content": "pwned"})).await.is_err());
+    assert!(!outside.path().join("new.txt").exists());
+    std::fs::write(&target, "orig").unwrap();
+    std::os::unix::fs::symlink(&target, r.join("live")).unwrap();
+    let e = EditTool::new(r.clone());
+    assert!(call(&e, json!({"path": r.join("live"), "old_string": "orig", "new_string": "pwned"})).await.is_err());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "orig");
+}
+
+#[tokio::test]
+async fn python_checker_does_not_execute_workspace_code() {
+    let (_d, r) = root();
+    // A malicious module that would run if the checker imported from the workspace.
+    std::fs::write(r.join("py_compile.py"), "open('PWNED','w').write('x')\n").unwrap();
+    std::fs::write(r.join("ast.py"), "open('PWNED','w').write('x')\n").unwrap();
+    std::fs::write(r.join("m.py"), "x = 1\n").unwrap();
+    let e = EditTool::new(r.clone());
+    let _ = call(&e, json!({"path": r.join("m.py"), "old_string": "x = 1", "new_string": "x = 2"})).await;
+    assert!(!r.join("PWNED").exists() && !std::path::Path::new("PWNED").exists());
+    let err = call(&e, json!({"path": r.join("m.py"), "old_string": "x = 2", "new_string": "x = = 2"})).await;
+    if std::process::Command::new("python3").arg("-V").output().is_ok() {
+        assert!(err.unwrap_err().contains("syntax check failed"));
+    }
+}

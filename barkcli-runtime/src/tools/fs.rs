@@ -48,7 +48,9 @@ pub(crate) fn inside_root(root: &Path, p: &Path) -> Result<PathBuf, String> {
     let norm = normalize(p);
     let mut existing = norm.clone();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
-    while !existing.exists() {
+    // symlink_metadata (not exists()) so a dangling symlink stops the walk and
+    // is resolved below instead of being treated as a fresh file name.
+    while std::fs::symlink_metadata(&existing).is_err() {
         match (existing.file_name().map(|n| n.to_os_string()), existing.parent().map(Path::to_path_buf)) {
             (Some(name), Some(parent)) => {
                 rest.push(name);
@@ -57,7 +59,9 @@ pub(crate) fn inside_root(root: &Path, p: &Path) -> Result<PathBuf, String> {
             _ => break,
         }
     }
-    let mut resolved = existing.canonicalize().unwrap_or(existing);
+    let mut resolved = existing
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve {} ({e}); dangling symlinks are not allowed", p.display()))?;
     for name in rest.iter().rev() {
         resolved.push(name);
     }
@@ -155,7 +159,7 @@ impl Tool for WriteTool {
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
             }
-            tokio::fs::write(&path, content).await.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            write_nofollow(&path, content).await.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             let check = syntax_check(&path, content).await;
             let msg = format!("Wrote {} bytes to {}", content.len(), path.display());
             match check {
@@ -188,9 +192,34 @@ impl EditTool {
     }
 }
 
+/// Write without following a symlink at the final component (closes the
+/// check-then-write race for an already-resolved path).
+async fn write_nofollow(path: &Path, content: &str) -> std::io::Result<()> {
+    let path = path.to_path_buf();
+    let content = content.to_string();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(libc::O_NOFOLLOW);
+        }
+        opts.open(&path)?.write_all(content.as_bytes())
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
+/// Run a syntax checker with a cleared environment from a neutral directory,
+/// so neither workspace files nor PYTHON*/NODE_OPTIONS variables can inject code.
 async fn run_checker(program: &str, args: &[&str]) -> Option<String> {
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    cmd.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true).current_dir("/").env_clear();
+    if let Some(path) = std::env::var_os("PATH") {
+        cmd.env("PATH", path);
+    }
     match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
         Ok(Ok(out)) if !out.status.success() => {
             let mut msg = String::from_utf8_lossy(&out.stderr).to_string();
@@ -209,7 +238,8 @@ pub(crate) async fn syntax_check(path: &Path, content: &str) -> Option<String> {
         "json" => serde_json::from_str::<Value>(content).err().map(|e| e.to_string()),
         "toml" => toml::from_str::<toml::Table>(content).err().map(|e| e.to_string()),
         "yaml" | "yml" => serde_yaml::from_str::<serde_yaml::Value>(content).err().map(|e| e.to_string()),
-        "py" => run_checker("python3", &["-m", "py_compile", &p]).await,
+        // -I: isolated mode (no cwd/site/env on sys.path); parse only, never import.
+        "py" => run_checker("python3", &["-I", "-c", "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])", &p]).await,
         "js" | "mjs" | "cjs" => run_checker("node", &["--check", &p]).await,
         _ => None,
     }
@@ -240,7 +270,7 @@ impl Tool for EditTool {
                 return Err(format!("old_string matches {count} times in {}; include more surrounding context or set replace_all", path.display()));
             }
             let updated = if replace_all { text.replace(old, new) } else { text.replacen(old, new, 1) };
-            tokio::fs::write(&path, &updated).await.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            write_nofollow(&path, &updated).await.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             let msg = format!("Edited {} ({} replacement{})", path.display(), if replace_all { count } else { 1 }, if replace_all && count != 1 { "s" } else { "" });
             match syntax_check(&path, &updated).await {
                 Some(err) => Err(format!("{msg}; the edit was applied but syntax check failed: {err}")),
