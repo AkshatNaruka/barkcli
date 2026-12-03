@@ -207,6 +207,7 @@ dependencies = [
  "barkcli-graph",
  "barkcli-kernel",
  "barkcli-protocol",
+ "barkcli-runtime",
  "barkcli-sandbox",
  "barkcli-server",
  "barkcli-tui",

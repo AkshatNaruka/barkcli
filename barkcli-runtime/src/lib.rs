@@ -6,3 +6,5 @@ pub mod provider;
 pub mod sandbox;
 pub mod tools;
 pub mod session;
+pub mod cli;
+pub mod prompt;

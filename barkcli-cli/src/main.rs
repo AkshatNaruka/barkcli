@@ -866,7 +866,10 @@ fn main() {
                     Some("config") => {
                         if let Err(e) = run_agent_cmd(&rest[1..]) { eprintln!("error: {}", e); std::process::exit(1); }
                     }
-                    _ => { eprintln!("usage: barkcli agent <propose|watch|sync|config>"); std::process::exit(1); }
+                    Some(sub @ ("run" | "export")) => {
+                        std::process::exit(barkcli_runtime::cli::main(sub, &rest[2..]));
+                    }
+                    _ => { eprintln!("usage: barkcli agent <run|export|propose|watch|sync|config>"); std::process::exit(1); }
                 }
                 return;
             }

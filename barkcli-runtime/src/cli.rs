@@ -1,0 +1,269 @@
+//! `barkcli agent run` / `barkcli agent export` (spec §4.8 headless mode).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use barkcli_kernel::budget::{BudgetLimits, Price};
+use barkcli_kernel::bus::Bus;
+use barkcli_kernel::cancel::{CancelCause, CancelScope};
+use barkcli_kernel::event::{TurnEndReason, Usage};
+use barkcli_kernel::log::EventLog;
+use barkcli_kernel::retry::RetryPolicy;
+use barkcli_kernel::writer::LogWriter;
+
+use crate::model::Effort;
+use crate::provider::anthropic::{AnthropicProvider, Dialect};
+use crate::sandbox::{OsSandbox, SandboxPolicy};
+use crate::session::{NativeSession, SessionConfig, Toolset};
+
+const USAGE: &str = "usage: barkcli agent run [--cwd DIR] [--model M] [--effort off|low|high|max] [--provider deepseek|anthropic]
+                         [--base-url URL] [--api-key-env VAR] [--max-usd N] [--max-tokens N] [--db PATH]
+                         [--writable DIR]... [--network] [--no-sandbox] [--headless] \"<task>\"
+       barkcli agent export --session ID [--db PATH]";
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AgentArgs {
+    pub cwd: Option<PathBuf>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub provider: Option<String>,
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
+    pub api_key_env: Option<String>,
+    pub max_usd: Option<f64>,
+    pub max_tokens: Option<u32>,
+    pub db: Option<PathBuf>,
+    pub writable: Vec<PathBuf>,
+    pub network: bool,
+    pub no_sandbox: bool,
+    pub task: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AgentSummary {
+    pub session: String,
+    pub reason: String,
+    pub steps: u32,
+    pub usage: Usage,
+    pub cost_usd: f64,
+    pub final_text: String,
+}
+
+pub fn parse_args(argv: &[String]) -> Result<AgentArgs, String> {
+    let mut a = AgentArgs::default();
+    let mut task: Vec<String> = Vec::new();
+    let mut i = 0;
+    let value = |i: &mut usize, flag: &str| -> Result<String, String> {
+        *i += 1;
+        argv.get(*i).cloned().ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))
+    };
+    while i < argv.len() {
+        let arg = argv[i].as_str();
+        match arg {
+            "--cwd" => a.cwd = Some(PathBuf::from(value(&mut i, arg)?)),
+            "--model" => a.model = Some(value(&mut i, arg)?),
+            "--effort" => {
+                let v = value(&mut i, arg)?;
+                if Effort::parse(&v).is_none() {
+                    return Err(format!("--effort must be off|low|high|max, got '{v}'"));
+                }
+                a.effort = Some(v);
+            }
+            "--provider" => a.provider = Some(value(&mut i, arg)?),
+            "--base-url" => a.base_url = Some(value(&mut i, arg)?),
+            "--api-key-env" => a.api_key_env = Some(value(&mut i, arg)?),
+            "--max-usd" => a.max_usd = Some(value(&mut i, arg)?.parse().map_err(|_| "--max-usd must be a number".to_string())?),
+            "--max-tokens" => a.max_tokens = Some(value(&mut i, arg)?.parse().map_err(|_| "--max-tokens must be an integer".to_string())?),
+            "--db" => a.db = Some(PathBuf::from(value(&mut i, arg)?)),
+            "--writable" => a.writable.push(PathBuf::from(value(&mut i, arg)?)),
+            "--network" => a.network = true,
+            "--no-sandbox" => a.no_sandbox = true,
+            "--headless" => {}
+            "-h" | "--help" => return Err(USAGE.to_string()),
+            other if other.starts_with("--") => return Err(format!("unknown flag {other}\n{USAGE}")),
+            other => task.push(other.to_string()),
+        }
+        i += 1;
+    }
+    a.task = task.join(" ");
+    if a.task.trim().is_empty() {
+        return Err(format!("a task is required\n{USAGE}"));
+    }
+    Ok(a)
+}
+
+fn default_db() -> PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("barkcli").join("events.sqlite")
+}
+
+fn reason_str(r: &TurnEndReason) -> String {
+    match r {
+        TurnEndReason::Completed => "completed".into(),
+        TurnEndReason::Aborted { .. } => "aborted".into(),
+        TurnEndReason::Blocked => "blocked".into(),
+        TurnEndReason::Error { message } => format!("error: {message}"),
+        TurnEndReason::MaxTokens => "max_tokens".into(),
+        TurnEndReason::Budget => "budget".into(),
+        TurnEndReason::Interrupted => "interrupted".into(),
+    }
+}
+
+/// List prices used for the cost estimate (unverified; see evidence §6).
+fn price_for(model: &str) -> Option<Price> {
+    match model {
+        m if m.contains("v4-flash") || m == "deepseek-flash" => Some(Price { usd_per_m_uncached: 0.15, usd_per_m_cached: 0.003, usd_per_m_output: 0.60 }),
+        m if m.contains("v4-pro") => Some(Price { usd_per_m_uncached: 0.66, usd_per_m_cached: 0.022, usd_per_m_output: 1.98 }),
+        _ => None,
+    }
+}
+
+pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
+    let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let cwd = cwd.canonicalize().map_err(|e| format!("--cwd {}: {e}", cwd.display()))?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let cfg = barkcli_kernel::config::load(&cwd, home.as_deref(), std::env::vars(), &[]).map_err(|e| e.to_string())?;
+    let cfg_str = |k: &str| cfg.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let provider_name = a.provider.clone().or_else(|| cfg_str("provider.name")).unwrap_or_else(|| "deepseek".into());
+    let (dialect, default_url, default_key_env, default_model) = match provider_name.as_str() {
+        "anthropic" => (Dialect::Anthropic, "https://api.anthropic.com", "ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
+        "deepseek" => (Dialect::DeepSeek, "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY", "deepseek-v4-flash"),
+        other => return Err(format!("unknown provider '{other}' (deepseek|anthropic)")),
+    };
+    let base_url = a.base_url.clone().or_else(|| cfg_str("provider.base_url")).unwrap_or_else(|| default_url.into());
+    let key_env = a.api_key_env.clone().or_else(|| cfg_str("provider.api_key_env")).unwrap_or_else(|| default_key_env.into());
+    let api_key = match a.api_key.clone() {
+        Some(k) => k,
+        None => std::env::var(&key_env).map_err(|_| format!("no API key: set {key_env} (or --api-key-env VAR)"))?,
+    };
+    let model = a.model.clone().or_else(|| cfg_str("model.name")).unwrap_or_else(|| default_model.into());
+    let effort = a.effort.clone().or_else(|| cfg_str("model.effort")).and_then(|e| Effort::parse(&e)).unwrap_or(Effort::Max);
+
+    let db = a.db.clone().unwrap_or_else(default_db);
+    if let Some(parent) = db.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let log = EventLog::open(&db).map_err(|e| format!("event log {}: {e}", db.display()))?;
+    let (writer, _handle) = LogWriter::spawn(log, vec![], Bus::new(256)).map_err(|e| e.to_string())?;
+
+    let mut roots = vec![cwd.clone(), std::env::temp_dir()];
+    roots.extend(a.writable.iter().cloned());
+    let policy = SandboxPolicy { writable_roots: roots, network: a.network };
+    let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
+    let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
+    let tools = Toolset::standard(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox);
+
+    let session_id = format!("agent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    let config = SessionConfig {
+        session_id: session_id.clone(),
+        model: model.clone(),
+        effort,
+        max_tokens: a.max_tokens.unwrap_or(32_000),
+        budget: BudgetLimits { usd: a.max_usd, total_tokens: None, wall: Some(Duration::from_secs(8 * 3600)) },
+        verify_rounds: 1,
+        retry: RetryPolicy::default(),
+        system_prompt: crate::prompt::system_prompt(&cwd.display().to_string(), std::env::consts::OS),
+    };
+    let provider = Arc::new(AnthropicProvider::new(base_url, api_key, dialect));
+    let mut session = NativeSession::new(config, provider, writer, db, tools);
+    if let Some(p) = price_for(&model) {
+        session = session.with_price(p);
+    }
+    let scope = CancelScope::root();
+    let ctrl = scope.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            ctrl.cancel(CancelCause::User);
+        }
+    });
+    let out = session.run_turn(&a.task, &scope).await.map_err(|e| e.to_string())?;
+    Ok(AgentSummary {
+        session: session_id,
+        reason: reason_str(&out.reason),
+        steps: out.steps,
+        usage: out.usage,
+        cost_usd: out.cost_usd,
+        final_text: out.final_text,
+    })
+}
+
+/// Print a session's model-visible conversation as JSON.
+pub fn export(argv: &[String]) -> Result<String, String> {
+    let mut session = None;
+    let mut db = None;
+    let mut i = 0;
+    while i < argv.len() {
+        match argv[i].as_str() {
+            "--session" => {
+                i += 1;
+                session = argv.get(i).cloned();
+            }
+            "--db" => {
+                i += 1;
+                db = argv.get(i).map(PathBuf::from);
+            }
+            other => return Err(format!("unknown argument {other}\n{USAGE}")),
+        }
+        i += 1;
+    }
+    let session = session.ok_or_else(|| format!("--session is required\n{USAGE}"))?;
+    let db = db.unwrap_or_else(default_db);
+    let log = EventLog::open_read_only(&db).map_err(|e| format!("{}: {e}", db.display()))?;
+    let events = log.read(&session, 0, usize::MAX).map_err(|e| e.to_string())?;
+    if events.is_empty() {
+        return Err(format!("no events for session '{session}' in {}", db.display()));
+    }
+    let messages = crate::history::rebuild(&events).map_err(|e| e.to_string())?;
+    let out = serde_json::json!({ "session": session, "events": events.len(), "messages": messages });
+    serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+}
+
+/// Entry point for `barkcli agent run|export ...`; returns the process exit code.
+pub fn main(sub: &str, argv: &[String]) -> i32 {
+    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 1;
+        }
+    };
+    match sub {
+        "run" => match parse_args(argv) {
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+            Ok(args) => match rt.block_on(run_agent(args)) {
+                Ok(s) => {
+                    println!("{}", s.final_text);
+                    println!("{}", serde_json::to_string(&s).unwrap_or_default());
+                    if s.reason == "completed" { 0 } else { 1 }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    1
+                }
+            },
+        },
+        "export" => match export(argv) {
+            Ok(json) => {
+                println!("{json}");
+                0
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                1
+            }
+        },
+        _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    }
+}

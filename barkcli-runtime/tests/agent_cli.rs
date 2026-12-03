@@ -1,0 +1,63 @@
+mod common;
+
+use barkcli_runtime::cli::{parse_args, run_agent, AgentArgs};
+use common::*;
+use serde_json::json;
+
+fn args(base: &str, dir: &std::path::Path) -> AgentArgs {
+    let mut a = parse_args(&["--no-sandbox".into(), "--cwd".into(), dir.join("work").display().to_string(), "write the file".into()]).unwrap();
+    a.base_url = Some(base.to_string());
+    a.api_key = Some("test-key".into());
+    a.db = Some(dir.join("events.sqlite"));
+    a
+}
+
+#[tokio::test]
+async fn agent_run_against_mock_server_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let target = dir.path().join("work").canonicalize().unwrap().join("hello.txt");
+    let (url, cap) = serve(vec![
+        tool_response("m1", "t1", "write", json!({"path": target, "content": "hi from barkcli"})),
+        text_response("m2", "Created hello.txt"),
+        text_response("m3", "Verified: hello.txt exists."),
+    ])
+    .await;
+    let summary = run_agent(args(&url, dir.path())).await.unwrap();
+    assert_eq!(summary.reason, "completed");
+    assert_eq!(summary.steps, 3);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi from barkcli");
+    assert!(summary.final_text.contains("Verified"));
+    assert!(summary.usage.input_cached > 0);
+    let first = cap.bodies.lock().unwrap()[0].clone();
+    assert!(first["system"][0]["text"].as_str().unwrap().contains("barkcli"), "default system prompt is sent");
+    assert_eq!(first["tools"].as_array().unwrap().len(), 7);
+}
+
+#[test]
+fn parse_args_reads_flags_and_task() {
+    let a = parse_args(&[
+        "--model".into(), "m".into(), "--effort".into(), "high".into(), "--max-usd".into(), "2.5".into(),
+        "--provider".into(), "anthropic".into(), "--writable".into(), "/data".into(), "--network".into(), "do".into(), "it".into(),
+    ]).unwrap();
+    assert_eq!(a.model.as_deref(), Some("m"));
+    assert_eq!(a.effort.as_deref(), Some("high"));
+    assert_eq!(a.max_usd, Some(2.5));
+    assert_eq!(a.provider.as_deref(), Some("anthropic"));
+    assert_eq!(a.writable, vec![std::path::PathBuf::from("/data")]);
+    assert!(a.network);
+    assert_eq!(a.task, "do it");
+    assert!(parse_args(&["--effort".into(), "extreme".into(), "x".into()]).is_err());
+    assert!(parse_args(&[]).is_err(), "a task is required");
+}
+
+#[tokio::test]
+async fn missing_api_key_fails_clearly() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let mut a = args("http://127.0.0.1:1", dir.path());
+    a.api_key = None;
+    a.api_key_env = Some("BARKCLI_TEST_SURELY_UNSET_KEY".into());
+    let err = run_agent(a).await.unwrap_err();
+    assert!(err.contains("BARKCLI_TEST_SURELY_UNSET_KEY"), "{err}");
+}

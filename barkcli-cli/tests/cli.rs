@@ -945,3 +945,19 @@ fn config_dump_origin_shows_defaults() {
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
     assert!(s.contains("sandbox.mode = \"enforce\"  # default"), "{s}");
 }
+
+#[test]
+fn agent_run_without_api_key_fails_clearly() {
+    let dir = in_temp_dir();
+    let output = Command::new(board_binary())
+        .args(["agent", "run", "--no-sandbox", "--api-key-env", "BARKCLI_TEST_UNSET_KEY_XYZ", "--db"])
+        .arg(dir.join("e.sqlite"))
+        .arg("say hi")
+        .current_dir(&dir)
+        .env_remove("BARKCLI_TEST_UNSET_KEY_XYZ")
+        .output()
+        .expect("failed to run barkcli");
+    assert!(!output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("BARKCLI_TEST_UNSET_KEY_XYZ"), "{err}");
+}
