@@ -211,6 +211,32 @@ impl EventLog {
         Ok(out)
     }
 
+    /// Reset projections and replay the whole log into them (one transaction).
+    pub fn rebuild(&mut self, projections: &mut [Box<dyn Projection>]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for p in projections.iter_mut() {
+            p.reset(&tx)?;
+        }
+        let events = {
+            let mut stmt = tx.prepare(
+                "SELECT session_id, seq, ts_ms, kind, ver, ignorable, payload FROM events ORDER BY session_id, seq",
+            )?;
+            let rows = stmt.query_map([], raw_row)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?.into_event()?);
+            }
+            out
+        };
+        for ev in &events {
+            for p in projections.iter_mut() {
+                p.apply(&tx, ev)?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Durability barrier: checkpoint the WAL with a full sync. Call before
     /// gate/merge decisions (spec §3.1).
     pub fn barrier(&self) -> Result<()> {
