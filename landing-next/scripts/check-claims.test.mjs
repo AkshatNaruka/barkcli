@@ -67,3 +67,44 @@ test("flags phrases the claims audit disproved, case-insensitively", () => {
   assert.ok(errors.some((e) => e.includes("b.md")), errors.join("\n"));
   assert.ok(!errors.some((e) => e.includes("c.ts")));
 });
+
+// ── Recorded outputs + launch gate (launch Waves 1-3, Task 2) ──
+import { checkRecordedOutputs, checkLaunch } from "./check-claims.mjs";
+
+const featuresWithExamples = `export const FEATURES_DATA = [
+  { slug: "memory", title: "M", cliExamples: [ { cmd: "barkcli memory search auth", desc: "d" }, { cmd: "git diff", desc: "d" } ] },
+  { slug: "brain", title: "B", cliExamples: [ { cmd: "barkcli brain stats", desc: "d" } ] },
+];`;
+
+test("shipped pages need a recorded output for every barkcli example", () => {
+  const claims = { memory: { status: "shipped" }, brain: { status: "partial" } };
+  const errors = checkRecordedOutputs(featuresWithExamples, claims, {});
+  assert.deepEqual(errors, ["memory: no recorded output for `barkcli memory search auth` (run scripts/record-feature-outputs.mjs memory)"]);
+  assert.deepEqual(checkRecordedOutputs(featuresWithExamples, claims, { "barkcli memory search auth": { output: "x", recordedAt: "2026-12-04" } }), []);
+});
+
+test("hand-written example output is rejected", () => {
+  const src = `export const FEATURES_DATA = [ { slug: "memory", cliExamples: [ { cmd: "barkcli x", output: "made up", desc: "d" } ] } ];`;
+  const errors = checkRecordedOutputs(src, { memory: { status: "partial" } }, {});
+  assert.ok(errors.some((e) => e.includes("hand-written output")), errors.join("\n"));
+});
+
+test("launch gate requires every feature shipped", () => {
+  assert.deepEqual(checkLaunch({ a: { status: "shipped" }, b: { status: "shipped" } }), []);
+  assert.deepEqual(checkLaunch({ a: { status: "shipped" }, b: { status: "partial" } }), ["b: not shipped (partial) — launch requires every feature shipped"]);
+});
+
+test("recorder parses examples with setup and live flags", async () => {
+  const { examplesBySlug } = await import("./record-feature-outputs.mjs");
+  const src = `export const FEATURES_DATA = [
+  { slug: "a", cliExamples: [
+      { cmd: "barkcli serve --open", desc: "d", live: true },
+      { cmd: "barkcli runs show \\"x\\"", desc: "d", setup: ["barkcli add \\"t\\""] },
+    ],
+  },
+];`;
+  const ex = examplesBySlug(src).a;
+  assert.equal(ex.length, 2);
+  assert.deepEqual(ex[0], { cmd: "barkcli serve --open", setup: [], live: true });
+  assert.deepEqual(ex[1], { cmd: 'barkcli runs show "x"', setup: ['barkcli add "t"'], live: false });
+});

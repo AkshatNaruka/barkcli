@@ -26,8 +26,11 @@ export interface FeatureDetail {
   capabilities: string[];
   cliExamples: {
     cmd: string;
-    output?: string;
     desc: string;
+    /** Shell commands run before `cmd` when recording (prepare a card, a run, …). */
+    setup?: string[];
+    /** Long-running command (e.g. `serve`): the recorder captures its startup output. */
+    live?: boolean;
   }[];
   architecture: {
     title: string;

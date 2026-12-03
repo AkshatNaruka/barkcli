@@ -3,6 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { FEATURES_DATA, claimFor, getFeatureBySlug } from "@/lib/features";
+import recordedOutputs from "@/lib/recorded-outputs.json";
+
+// Example output is never hand-written: it comes from a real run recorded by
+// scripts/record-feature-outputs.mjs (the claims check enforces this).
+const RECORDED = recordedOutputs as Record<string, { output: string; recordedAt: string }>;
 import { Footer } from "@/components/Footer";
 import {
   Brain,
@@ -201,10 +206,13 @@ export default async function FeatureDetailPage({ params }: PageProps) {
                 </div>
                 <div className="p-4 space-y-2">
                   <div className="text-[#f5bd63] font-semibold">$ {ex.cmd}</div>
-                  {ex.output && (
+                  {RECORDED[ex.cmd] && (
                     <pre className="text-white/60 whitespace-pre-wrap leading-relaxed border-t border-white/5 pt-2 font-mono">
-                      {ex.output}
+                      {RECORDED[ex.cmd].output}
                     </pre>
+                  )}
+                  {RECORDED[ex.cmd] && (
+                    <div className="text-[10px] text-white/30">recorded {RECORDED[ex.cmd].recordedAt}</div>
                   )}
                 </div>
               </div>

@@ -81,6 +81,46 @@ export function checkClaims({ repoRoot, featuresSource, claims }) {
   return errors;
 }
 
+/** Split features.ts into per-slug blocks (text from one `slug:` to the next). */
+function featureBlocks(featuresSource) {
+  const parts = featuresSource.split(/(?=slug:\s*")/);
+  const blocks = {};
+  for (const part of parts) {
+    const m = part.match(/^slug:\s*"([^"]+)"/);
+    if (m) blocks[m[1]] = part;
+  }
+  return blocks;
+}
+
+/**
+ * Feature pages show only recorded CLI output (scripts/record-feature-outputs.mjs):
+ * no hand-written `output:` in features.ts, and every `barkcli …` example on a
+ * shipped page has a recorded entry.
+ */
+export function checkRecordedOutputs(featuresSource, claims, recorded) {
+  const errors = [];
+  for (const [slug, block] of Object.entries(featureBlocks(featuresSource))) {
+    if (/cliExamples[\s\S]*?\boutput\s*:/.test(block)) {
+      errors.push(`${slug}: hand-written output in cliExamples — record it instead (scripts/record-feature-outputs.mjs ${slug})`);
+    }
+    if (claims[slug]?.status !== "shipped") continue;
+    for (const m of block.matchAll(/cmd:\s*"((?:[^"\\]|\\.)*)"/g)) {
+      const cmd = m[1].replace(/\\"/g, '"');
+      if (cmd.startsWith("barkcli ") && !recorded[cmd]) {
+        errors.push(`${slug}: no recorded output for \`${cmd}\` (run scripts/record-feature-outputs.mjs ${slug})`);
+      }
+    }
+  }
+  return errors;
+}
+
+/** Launch gate: every feature on the site is shipped. */
+export function checkLaunch(claims) {
+  return Object.entries(claims)
+    .filter(([, c]) => c.status !== "shipped")
+    .map(([slug, c]) => `${slug}: not shipped (${c.status}) — launch requires every feature shipped`);
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -90,7 +130,14 @@ if (isMain) {
   const sources = [...walk(join(here, "..", "src")), join(repoRoot, "README.md")]
     .filter((p) => !p.endsWith("claims.json"))
     .map((p) => ({ file: p.slice(repoRoot.length + 1), text: readFileSync(p, "utf8") }));
-  const errors = [...checkClaims({ repoRoot, featuresSource, claims }), ...checkBannedPhrases(sources)];
+  const recordedPath = join(here, "..", "src", "lib", "recorded-outputs.json");
+  const recorded = existsSync(recordedPath) ? JSON.parse(readFileSync(recordedPath, "utf8")) : {};
+  const errors = [
+    ...checkClaims({ repoRoot, featuresSource, claims }),
+    ...checkBannedPhrases(sources),
+    ...checkRecordedOutputs(featuresSource, claims, recorded),
+    ...(process.argv.includes("--launch") ? checkLaunch(claims) : []),
+  ];
   if (errors.length) {
     console.error(`claims check failed (${errors.length}):\n- ${errors.join("\n- ")}`);
     process.exit(1);
