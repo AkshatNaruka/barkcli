@@ -163,8 +163,9 @@ async fn thinking_is_replayed_verbatim_on_next_request() {
     let reqs = p.requests.lock().unwrap().clone();
     let assistant = reqs[1].messages.iter().find(|m| m.role == Role::Assistant).unwrap();
     assert_eq!(assistant.content[0], ContentBlock::Thinking { thinking: "reasoning...".into(), signature: "SIG==".into() });
-    // The plan is recited at the request tail, not stored as history.
-    assert!(user_texts(&reqs[1]).iter().any(|t| t.contains("[>] a")), "plan recited");
+    // The plan reaches the model through the (logged) plan tool result.
+    let plan_result = reqs[1].messages.iter().flat_map(|m| m.content.iter()).any(|b| matches!(b, ContentBlock::ToolResult { content, .. } if content.contains("[>] a")));
+    assert!(plan_result, "plan visible via its tool result");
 }
 
 #[tokio::test]
@@ -256,4 +257,54 @@ async fn crash_recovery_closers_then_continue() {
     assert_eq!(out.reason, TurnEndReason::Completed);
     let k = kinds(&h);
     assert_eq!(k.iter().filter(|x| *x == "turn/end").count(), 2, "{k:?}");
+}
+
+fn assert_append_only(reqs: &[ModelRequest]) {
+    for w in reqs.windows(2) {
+        let (a, b) = (&w[0].messages, &w[1].messages);
+        assert!(b.len() >= a.len(), "history shrank");
+        let n = a.len();
+        assert_eq!(&a[..n - 1], &b[..n - 1], "an earlier message changed between requests");
+        let (last_a, same_b) = (&a[n - 1], &b[n - 1]);
+        assert_eq!(last_a.role, same_b.role);
+        assert_eq!(&last_a.content[..], &same_b.content[..last_a.content.len()], "the previous last message changed");
+    }
+}
+
+#[tokio::test]
+async fn requests_are_append_only_across_steps() {
+    let h = h();
+    let target = h.root.join("p.txt");
+    let p = Scripted::new(vec![
+        Ok(tool("t0", "plan", json!({"items": [{"text": "a", "status": "in_progress"}]}), None)),
+        Ok(tool("t1", "write", json!({"path": target, "content": "1"}), None)),
+        Ok(tool("t2", "write", json!({"path": target, "content": "2"}), None)),
+        Ok(text("done")),
+        Ok(text("verified")),
+    ]);
+    let mut s = session(&h, &p, BudgetLimits::default());
+    s.run_turn("go", &CancelScope::root()).await.unwrap();
+    let reqs = p.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 5);
+    assert_append_only(&reqs);
+}
+
+#[tokio::test]
+async fn plan_is_recited_every_8_steps_not_every_step() {
+    let h = h();
+    let target = h.root.join("q.txt");
+    let mut script = vec![Ok(tool("p", "plan", json!({"items": [{"text": "keep going", "status": "in_progress"}]}), None))];
+    for i in 0..11 {
+        script.push(Ok(tool(&format!("w{i}"), "write", json!({"path": target, "content": format!("{i}")}), None)));
+    }
+    script.push(Ok(text("done")));
+    script.push(Ok(text("verified")));
+    let p = Scripted::new(script);
+    let mut s = session(&h, &p, BudgetLimits::default());
+    s.run_turn("go", &CancelScope::root()).await.unwrap();
+    let recitals = EventLog::open_read_only(&h.db).unwrap().read("s1", 0, usize::MAX).unwrap().into_iter()
+        .filter(|e| e.kind == "user/message" && e.payload["text"].as_str().unwrap_or("").starts_with("<plan>"))
+        .count();
+    assert_eq!(recitals, 1, "one recital after 8 steps without a plan update");
+    assert_append_only(&p.requests.lock().unwrap());
 }

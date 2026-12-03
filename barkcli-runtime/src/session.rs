@@ -23,7 +23,7 @@ use barkcli_kernel::writer::LogWriter;
 use barkcli_kernel::Result;
 
 use crate::history;
-use crate::model::{ContentBlock, Effort, ModelRequest, ModelResponse, Role, StopReason, ToolSpec};
+use crate::model::{ContentBlock, Effort, ModelRequest, ModelResponse, StopReason, ToolSpec};
 use crate::provider::{Delta, Provider};
 use crate::sandbox::OsSandbox;
 use crate::tools::bash::BashTool;
@@ -38,6 +38,8 @@ pub const VERIFY_NUDGE: &str = "Before you finish, verify your work: re-read the
 pub const CONTINUE_NUDGE: &str = "Your previous response was cut off by the output token limit. Continue exactly where you stopped.";
 
 const TOOL_CEILING_TIMEOUT: Duration = Duration::from_secs(5 * 3600);
+/// Steps without a plan update before the plan is recited again (logged).
+pub const RECITE_EVERY: u32 = 8;
 const MAX_INLINE_BYTES: usize = 30_000;
 
 #[derive(Debug, Clone)]
@@ -229,16 +231,10 @@ impl NativeSession {
             + 1
     }
 
+    /// Requests are append-only between context epochs: nothing volatile is
+    /// added to a historical message at request time (cache stability).
     fn build_request(&self, events: &[barkcli_kernel::event::Event]) -> Result<ModelRequest> {
-        let mut messages = history::rebuild(events)?;
-        let plan = self.tools.plan.render();
-        if !plan.is_empty() {
-            if let Some(last) = messages.last_mut() {
-                if last.role == Role::User {
-                    last.content.push(ContentBlock::Text { text: format!("<plan>\n{plan}</plan>") });
-                }
-            }
-        }
+        let messages = history::rebuild(events)?;
         Ok(ModelRequest {
             model: self.cfg.model.clone(),
             system: self.cfg.system_prompt.clone(),
@@ -301,6 +297,7 @@ impl NativeSession {
         let mut steps = 0u32;
         let mut verify_left = self.cfg.verify_rounds;
         let mut final_text = String::new();
+        let mut since_plan = 0u32;
         let system_hash = sha256_hex(self.cfg.system_prompt.as_bytes());
         let tools_hash = sha256_hex(serde_json::to_string(&self.tools.specs).unwrap_or_default().as_bytes());
         loop {
@@ -360,6 +357,17 @@ impl NativeSession {
                 .collect();
             for call in &calls {
                 self.pipeline.call(call.clone(), scope).await?;
+            }
+            if calls.iter().any(|c| c.name == "plan") {
+                since_plan = 0;
+            } else if !calls.is_empty() {
+                since_plan += 1;
+                let plan = self.tools.plan.render();
+                if since_plan >= RECITE_EVERY && !plan.is_empty() {
+                    // Logged, so it becomes stable history (merges into the tool-result turn).
+                    self.append(CoreEvent::UserMessage { text: format!("<plan>\n{plan}</plan>") }).await?;
+                    since_plan = 0;
+                }
             }
             self.append(CoreEvent::StepEnd { turn, step }).await?;
             if !calls.is_empty() {
