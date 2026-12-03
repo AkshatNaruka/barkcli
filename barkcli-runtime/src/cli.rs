@@ -49,6 +49,8 @@ pub struct AgentSummary {
     pub steps: u32,
     pub usage: Usage,
     pub cost_usd: f64,
+    /// cached / (cached + uncached) input tokens, from provider usage fields.
+    pub cache_hit_rate: f64,
     pub final_text: String,
 }
 
@@ -183,12 +185,15 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         }
     });
     let out = session.run_turn(&a.task, &scope).await.map_err(|e| e.to_string())?;
+    let input = out.usage.input_cached + out.usage.input_uncached;
+    let cache_hit_rate = if input == 0 { 0.0 } else { out.usage.input_cached as f64 / input as f64 };
     Ok(AgentSummary {
         session: session_id,
         reason: reason_str(&out.reason),
         steps: out.steps,
         usage: out.usage,
         cost_usd: out.cost_usd,
+        cache_hit_rate,
         final_text: out.final_text,
     })
 }

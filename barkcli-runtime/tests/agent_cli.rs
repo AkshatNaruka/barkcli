@@ -29,6 +29,8 @@ async fn agent_run_against_mock_server_completes() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi from barkcli");
     assert!(summary.final_text.contains("Verified"));
     assert!(summary.usage.input_cached > 0);
+    let expect = summary.usage.input_cached as f64 / (summary.usage.input_cached + summary.usage.input_uncached) as f64;
+    assert!((summary.cache_hit_rate - expect).abs() < 1e-9 && summary.cache_hit_rate > 0.0 && summary.cache_hit_rate < 1.0, "{}", summary.cache_hit_rate);
     let first = cap.bodies.lock().unwrap()[0].clone();
     assert!(first["system"][0]["text"].as_str().unwrap().contains("barkcli"), "default system prompt is sent");
     assert_eq!(first["tools"].as_array().unwrap().len(), 7);

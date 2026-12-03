@@ -164,3 +164,16 @@ async fn unreachable_server_is_network_failure() {
     let err = complete(&p, &req(Effort::High)).await.unwrap_err();
     assert_eq!(err.code, FailureCode::Network);
 }
+
+#[tokio::test]
+async fn anthropic_dialect_sets_cache_breakpoints_deepseek_does_not() {
+    let (url, cap) = serve(vec![text_response("m", "ok")]).await;
+    complete(&AnthropicProvider::new(url.clone(), "k".into(), Dialect::Anthropic), &req(Effort::High)).await.unwrap();
+    let body = cap.bodies.lock().unwrap()[0].clone();
+    assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+    let last_msg = body["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last_msg["content"].as_array().unwrap().last().unwrap()["cache_control"]["type"], "ephemeral");
+    complete(&AnthropicProvider::new(url, "k".into(), Dialect::DeepSeek), &req(Effort::High)).await.unwrap();
+    let body = cap.bodies.lock().unwrap()[1].clone();
+    assert!(!body.to_string().contains("cache_control"), "DeepSeek caches prefixes automatically");
+}

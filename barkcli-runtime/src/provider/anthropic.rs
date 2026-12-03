@@ -58,6 +58,20 @@ impl AnthropicProvider {
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
         }
+        if self.dialect == Dialect::Anthropic {
+            // Explicit breakpoints: tools+system prefix, and a moving one on the
+            // last message (DeepSeek caches prefixes automatically).
+            if let Some(sys) = body["system"].get_mut(0) {
+                sys["cache_control"] = json!({ "type": "ephemeral" });
+            }
+            if let Some(last) = body["messages"].as_array_mut().and_then(|m| m.last_mut()) {
+                if let Some(block) = last["content"].as_array_mut().and_then(|c| c.last_mut()) {
+                    if block["type"] != "thinking" {
+                        block["cache_control"] = json!({ "type": "ephemeral" });
+                    }
+                }
+            }
+        }
         match (self.dialect, req.effort) {
             (_, Effort::Off) => body["thinking"] = json!({ "type": "disabled" }),
             (Dialect::DeepSeek, effort) => body["output_config"] = json!({ "effort": effort.as_str() }),
