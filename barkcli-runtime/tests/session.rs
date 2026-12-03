@@ -13,6 +13,7 @@ use barkcli_kernel::writer::LogWriter;
 use barkcli_runtime::model::*;
 use barkcli_runtime::provider::{Delta, Provider};
 use barkcli_runtime::sandbox::{OsSandbox, SandboxPolicy};
+use barkcli_runtime::context::ContextConfig;
 use barkcli_runtime::session::{NativeSession, SessionConfig, Toolset, VERIFY_NUDGE};
 use serde_json::json;
 
@@ -23,6 +24,9 @@ struct Scripted {
     script: Arc<Mutex<Script>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
     delay: Option<Duration>,
+    /// Answer for tool-less (summary) requests; None = use the script.
+    summary: Option<Result<String, ()>>,
+    summary_requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 impl Scripted {
@@ -34,6 +38,15 @@ impl Scripted {
 impl Provider for Scripted {
     fn complete<'a>(&'a self, req: &'a ModelRequest, _d: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFut<'a, Result<ModelResponse, LlmFailure>> {
         Box::pin(async move {
+            if req.tools.is_empty() {
+                if let Some(answer) = &self.summary {
+                    self.summary_requests.lock().unwrap().push(req.clone());
+                    return match answer {
+                        Ok(t) => Ok(text(t)),
+                        Err(()) => Err(LlmFailure { code: FailureCode::Auth, status: Some(401), retry_after_ms: None, request_id: None, message: "summary failed".into() }),
+                    };
+                }
+            }
             self.requests.lock().unwrap().push(req.clone());
             if let Some(d) = self.delay {
                 tokio::time::sleep(d).await;
@@ -79,6 +92,7 @@ fn h() -> H {
 
 fn cfg(budget: BudgetLimits) -> SessionConfig {
     SessionConfig {
+        context: ContextConfig::default(),
         session_id: "s1".into(),
         model: "deepseek-v4-flash".into(),
         effort: Effort::Max,
@@ -91,9 +105,13 @@ fn cfg(budget: BudgetLimits) -> SessionConfig {
 }
 
 fn session(h: &H, p: &Scripted, budget: BudgetLimits) -> NativeSession {
+    session_with(h, p, cfg(budget))
+}
+
+fn session_with(h: &H, p: &Scripted, config: SessionConfig) -> NativeSession {
     let sandbox = Arc::new(OsSandbox::none(SandboxPolicy { writable_roots: vec![h.root.clone()], network: false }));
     let tools = Toolset::standard(h.root.clone(), sandbox, h.dir.path().join("spill"), true);
-    NativeSession::new(cfg(budget), Arc::new(p.clone()), h.writer.clone(), h.db.clone(), tools)
+    NativeSession::new(config, Arc::new(p.clone()), h.writer.clone(), h.db.clone(), tools)
 }
 
 fn kinds(h: &H) -> Vec<String> {
@@ -307,4 +325,75 @@ async fn plan_is_recited_every_8_steps_not_every_step() {
         .count();
     assert_eq!(recitals, 1, "one recital after 8 steps without a plan update");
     assert_append_only(&p.requests.lock().unwrap());
+}
+
+fn bash_steps(n: usize) -> Vec<Result<ModelResponse, LlmFailure>> {
+    let mut v: Vec<_> = (0..n).map(|i| Ok(tool(&format!("b{i}"), "bash", json!({"command": format!("echo step{i}; seq 1 400")}), None))).collect();
+    v.push(Ok(text("done")));
+    v.push(Ok(text("verified")));
+    v
+}
+
+fn count(h: &H, kind: &str) -> usize {
+    EventLog::open_read_only(&h.db).unwrap().read("s1", 0, usize::MAX).unwrap().into_iter().filter(|e| e.kind == kind).count()
+}
+
+fn results(req: &ModelRequest) -> Vec<String> {
+    req.messages.iter().flat_map(|m| m.content.iter()).filter_map(|b| match b {
+        ContentBlock::ToolResult { content, .. } => Some(content.clone()),
+        _ => None,
+    }).collect()
+}
+
+#[tokio::test]
+async fn mask_hides_old_results_keeps_recent_and_is_epoch_logged() {
+    let h = h();
+    let p = Scripted::new(bash_steps(12));
+    let mut c = cfg(BudgetLimits::default());
+    c.context = ContextConfig { mask_trigger_tokens: 1_500, keep_recent_steps: 2, compact_trigger_tokens: 10_000_000, min_steps_between_epochs: 3 };
+    let mut s = session_with(&h, &p, c);
+    let out = s.run_turn("run many commands", &CancelScope::root()).await.unwrap();
+    assert_eq!(out.reason, TurnEndReason::Completed);
+    let masks = count(&h, "context/mask");
+    assert!(masks >= 1 && masks <= 4, "masks logged in epochs, got {masks}");
+    let last = p.requests.lock().unwrap().last().unwrap().clone();
+    let r = results(&last);
+    assert!(r.first().unwrap().starts_with("[tool output hidden"), "{}", r[0]);
+    // keep_recent_steps counts every step (tool and text steps), so at the final
+    // (verification) request the last tool result (step11) is still verbatim.
+    assert!(r[r.len() - 1].contains("step11"), "the most recent result stays verbatim");
+}
+
+#[tokio::test]
+async fn compaction_replaces_old_steps_with_summary_and_keeps_task() {
+    let h = h();
+    let mut p = Scripted::new(bash_steps(10));
+    p.summary = Some(Ok("SUMMARY: ran echo/seq ten times".into()));
+    let mut c = cfg(BudgetLimits::default());
+    c.context = ContextConfig { mask_trigger_tokens: 1_000_000, keep_recent_steps: 2, compact_trigger_tokens: 3_000, min_steps_between_epochs: 3 };
+    let mut s = session_with(&h, &p, c);
+    let out = s.run_turn("THE ORIGINAL TASK", &CancelScope::root()).await.unwrap();
+    assert_eq!(out.reason, TurnEndReason::Completed);
+    assert!(count(&h, "compaction/summary") >= 1);
+    let summary_req = p.summary_requests.lock().unwrap()[0].clone();
+    assert!(summary_req.tools.is_empty() && summary_req.effort == Effort::Off);
+    let last = p.requests.lock().unwrap().last().unwrap().clone();
+    let first_texts: Vec<String> = last.messages[0].content.iter().filter_map(|b| match b { ContentBlock::Text { text } => Some(text.clone()), _ => None }).collect();
+    assert_eq!(first_texts[0], "THE ORIGINAL TASK");
+    assert!(first_texts.iter().any(|t| t.contains("SUMMARY: ran echo/seq")));
+    assert!(!results(&last).iter().any(|r| r.contains("step0")), "compacted steps are gone");
+}
+
+#[tokio::test]
+async fn compaction_failure_falls_back_to_masking() {
+    let h = h();
+    let mut p = Scripted::new(bash_steps(8));
+    p.summary = Some(Err(()));
+    let mut c = cfg(BudgetLimits::default());
+    c.context = ContextConfig { mask_trigger_tokens: 1_500, keep_recent_steps: 2, compact_trigger_tokens: 1_600, min_steps_between_epochs: 3 };
+    let mut s = session_with(&h, &p, c);
+    let out = s.run_turn("go", &CancelScope::root()).await.unwrap();
+    assert_eq!(out.reason, TurnEndReason::Completed);
+    assert_eq!(count(&h, "compaction/summary"), 0);
+    assert!(count(&h, "context/mask") >= 1);
 }

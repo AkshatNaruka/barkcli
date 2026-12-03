@@ -127,6 +127,14 @@ pub enum CoreEvent {
     /// Model-visible request envelope (K2): what was asked, by hash.
     #[serde(rename = "request/header")]
     RequestHeader { model: String, effort: String, system_hash: String, tools_hash: String },
+    /// Context epoch: tool results logged at or before `upto_seq` are shown
+    /// to the model as placeholders from now on (spec §5.1 rung 2).
+    #[serde(rename = "context/mask")]
+    ContextMask { upto_seq: u64, keep_recent_steps: u32, reason: String },
+    /// Context epoch: everything at or before `upto_seq` (a step boundary) is
+    /// replaced by `summary` in the model-visible history (K13).
+    #[serde(rename = "compaction/summary")]
+    CompactionSummary { upto_seq: u64, summary: String, model: String },
     #[serde(rename = "tool/call")]
     ToolCall { call_id: String, name: String, arguments: String },
     #[serde(rename = "tool/result")]
@@ -138,6 +146,7 @@ pub enum CoreEvent {
 pub const CORE_KINDS: &[&str] = &[
     "session/start", "turn/start", "turn/end", "step/start", "step/end",
     "user/message", "assistant/attempt", "tool/call", "tool/result", "llm/retry", "request/header",
+    "context/mask", "compaction/summary",
 ];
 
 impl CoreEvent {
@@ -219,6 +228,18 @@ mod tests {
         let ne = hdr.to_new().unwrap();
         assert_eq!(ne.kind, "request/header");
         assert_eq!(CoreEvent::decode(&logged(ne, 2)).unwrap(), Some(hdr));
+    }
+
+    #[test]
+    fn context_events_round_trip() {
+        for ev in [
+            CoreEvent::ContextMask { upto_seq: 42, keep_recent_steps: 10, reason: "tokens".into() },
+            CoreEvent::CompactionSummary { upto_seq: 99, summary: "did x".into(), model: "m".into() },
+        ] {
+            let ne = ev.to_new().unwrap();
+            assert!(ne.kind == "context/mask" || ne.kind == "compaction/summary");
+            assert_eq!(CoreEvent::decode(&logged(ne, 1)).unwrap(), Some(ev));
+        }
     }
 
     #[test]

@@ -13,11 +13,48 @@ fn push(msgs: &mut Vec<Message>, role: Role, block: ContentBlock) {
     }
 }
 
-/// Consecutive same-role content is merged so roles alternate as providers require.
+pub const HIDDEN_PREFIX: &str = "[tool output hidden to save context";
+
+/// Consecutive same-role content is merged so roles alternate as providers
+/// require. The latest `context/mask` and `compaction/summary` epochs are
+/// applied (spec §5.1): masked tool results become placeholders; compacted
+/// steps are replaced by the summary, keeping the original task message.
 pub fn rebuild(events: &[Event]) -> Result<Vec<Message>> {
-    let mut msgs: Vec<Message> = Vec::new();
+    let mut mask_upto = 0u64;
+    let mut compaction: Option<(u64, String)> = None;
+    let mut tool_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for ev in events {
         match CoreEvent::decode(ev)? {
+            Some(CoreEvent::ContextMask { upto_seq, .. }) => mask_upto = mask_upto.max(upto_seq),
+            Some(CoreEvent::CompactionSummary { upto_seq, summary, .. }) => {
+                if compaction.as_ref().is_none_or(|(u, _)| upto_seq >= *u) {
+                    compaction = Some((upto_seq, summary));
+                }
+            }
+            Some(CoreEvent::ToolCall { call_id, name, .. }) => {
+                tool_names.insert(call_id, name);
+            }
+            _ => {}
+        }
+    }
+    let mut msgs: Vec<Message> = Vec::new();
+    let mut seen_task = false;
+    for ev in events {
+        let decoded = CoreEvent::decode(ev)?;
+        if let Some((cut, summary)) = &compaction {
+            if ev.seq <= *cut {
+                // Keep only the original task message from the compacted range.
+                if let Some(CoreEvent::UserMessage { text }) = decoded {
+                    if !seen_task {
+                        seen_task = true;
+                        push(&mut msgs, Role::User, ContentBlock::Text { text });
+                        push(&mut msgs, Role::User, ContentBlock::Text { text: format!("Summary of earlier work (older steps were compacted):\n{summary}") });
+                    }
+                }
+                continue;
+            }
+        }
+        match decoded {
             Some(CoreEvent::UserMessage { text }) => push(&mut msgs, Role::User, ContentBlock::Text { text }),
             Some(CoreEvent::AssistantAttempt { content, text, .. }) => {
                 let mut blocks: Vec<ContentBlock> = serde_json::from_value(content).unwrap_or_default();
@@ -28,12 +65,22 @@ pub fn rebuild(events: &[Event]) -> Result<Vec<Message>> {
                     push(&mut msgs, Role::Assistant, b);
                 }
             }
-            Some(CoreEvent::ToolResult { call_id, content, is_error, .. }) => push(
-                &mut msgs,
-                Role::User,
-                ContentBlock::ToolResult { tool_use_id: call_id, content, is_error },
-            ),
+            Some(CoreEvent::ToolResult { call_id, content, is_error, .. }) => {
+                let content = if ev.seq <= mask_upto {
+                    let tool = tool_names.get(&call_id).map(String::as_str).unwrap_or("tool");
+                    format!("{HIDDEN_PREFIX}: {} bytes from {tool}; re-run it or use fetch_spill if you need it again]", content.len())
+                } else {
+                    content
+                };
+                push(&mut msgs, Role::User, ContentBlock::ToolResult { tool_use_id: call_id, content, is_error });
+            }
             _ => {}
+        }
+    }
+    // A compaction must never leave the conversation starting with an assistant turn.
+    if compaction.is_some() && !seen_task {
+        if let Some((_, summary)) = &compaction {
+            msgs.insert(0, Message { role: Role::User, content: vec![ContentBlock::Text { text: format!("Summary of earlier work:\n{summary}") }] });
         }
     }
     Ok(msgs)
@@ -94,6 +141,55 @@ mod tests {
         ]);
         let msgs = rebuild(&log).unwrap();
         assert_eq!(msgs[1].content[0], ContentBlock::Thinking { thinking: "x y".into(), signature: "AbC==".into() });
+    }
+
+    fn step(turn: u32, n: u32, id: &str, out: &str) -> Vec<CoreEvent> {
+        vec![
+            CoreEvent::StepStart { turn, step: n },
+            attempt(json!([{"type":"tool_use","id":id,"name":"bash","input":{}}])),
+            CoreEvent::ToolCall { call_id: id.into(), name: "bash".into(), arguments: "{}".into() },
+            CoreEvent::ToolResult { call_id: id.into(), content: out.into(), is_error: false, status: ToolStatus::Ok },
+            CoreEvent::StepEnd { turn, step: n },
+        ]
+    }
+
+    #[test]
+    fn mask_replaces_old_results_with_placeholders() {
+        let mut list = vec![CoreEvent::TurnStart { turn: 1 }, CoreEvent::UserMessage { text: "task".into() }];
+        list.extend(step(1, 1, "a", "OLD OUTPUT"));
+        list.extend(step(1, 2, "b", "NEW OUTPUT"));
+        let mut log = evs(list);
+        let boundary = log.iter().filter(|e| e.kind == "step/end").map(|e| e.seq).next().unwrap();
+        let ne = CoreEvent::ContextMask { upto_seq: boundary, keep_recent_steps: 1, reason: "t".into() }.to_new().unwrap();
+        log.push(Event { session_id: "s".into(), seq: 100, ts_ms: 0, kind: ne.kind, ver: ne.ver, ignorable: false, payload: ne.payload });
+        let msgs = rebuild(&log).unwrap();
+        let results: Vec<String> = msgs.iter().flat_map(|m| m.content.iter()).filter_map(|b| match b {
+            ContentBlock::ToolResult { content, .. } => Some(content.clone()),
+            _ => None,
+        }).collect();
+        assert!(results[0].starts_with("[tool output hidden") && results[0].contains("bash") && results[0].contains("10 bytes"), "{}", results[0]);
+        assert_eq!(results[1], "NEW OUTPUT");
+        assert_eq!(rebuild(&log).unwrap(), msgs, "deterministic");
+    }
+
+    #[test]
+    fn compaction_keeps_task_and_summary_then_later_events() {
+        let mut list = vec![CoreEvent::TurnStart { turn: 1 }, CoreEvent::UserMessage { text: "the task".into() }];
+        list.extend(step(1, 1, "a", "old"));
+        list.extend(step(1, 2, "b", "recent"));
+        let mut log = evs(list);
+        let cut = log.iter().filter(|e| e.kind == "step/end").map(|e| e.seq).next().unwrap();
+        let ne = CoreEvent::CompactionSummary { upto_seq: cut, summary: "ran ls, saw files".into(), model: "m".into() }.to_new().unwrap();
+        log.push(Event { session_id: "s".into(), seq: 100, ts_ms: 0, kind: ne.kind, ver: ne.ver, ignorable: false, payload: ne.payload });
+        let msgs = rebuild(&log).unwrap();
+        assert_eq!(msgs[0].role, Role::User);
+        assert_eq!(msgs[0].content[0], ContentBlock::Text { text: "the task".into() });
+        assert!(matches!(&msgs[0].content[1], ContentBlock::Text { text } if text.contains("ran ls, saw files")));
+        let flat: Vec<&ContentBlock> = msgs.iter().flat_map(|m| m.content.iter()).collect();
+        assert!(!flat.iter().any(|b| matches!(b, ContentBlock::ToolResult { content, .. } if content == "old")));
+        assert!(flat.iter().any(|b| matches!(b, ContentBlock::ToolResult { content, .. } if content == "recent")));
+        // Roles alternate: user, assistant, user.
+        assert_eq!(msgs.iter().map(|m| m.role).collect::<Vec<_>>(), vec![Role::User, Role::Assistant, Role::User]);
     }
 
     #[test]

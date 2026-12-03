@@ -8,3 +8,4 @@ pub mod tools;
 pub mod session;
 pub mod cli;
 pub mod prompt;
+pub mod context;

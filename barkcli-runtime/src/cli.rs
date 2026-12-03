@@ -117,6 +117,16 @@ fn reason_str(r: &TurnEndReason) -> String {
     }
 }
 
+fn context_config(cfg: &barkcli_kernel::config::ResolvedConfig) -> crate::context::ContextConfig {
+    let mut c = crate::context::ContextConfig::default();
+    let get = |k: &str| cfg.get(k).and_then(|v| v.as_integer()).and_then(|v| usize::try_from(v).ok());
+    if let Some(v) = get("context.mask_trigger_tokens") { c.mask_trigger_tokens = v; }
+    if let Some(v) = get("context.keep_recent_steps") { c.keep_recent_steps = v; }
+    if let Some(v) = get("context.compact_trigger_tokens") { c.compact_trigger_tokens = v; }
+    if let Some(v) = get("context.min_steps_between_epochs") { c.min_steps_between_epochs = v; }
+    c
+}
+
 /// List prices used for the cost estimate (unverified; see evidence §6).
 fn price_for(model: &str) -> Option<Price> {
     match model {
@@ -171,6 +181,7 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         verify_rounds: 1,
         retry: RetryPolicy::default(),
         system_prompt: crate::prompt::system_prompt(&cwd.display().to_string(), std::env::consts::OS),
+        context: context_config(&cfg),
     };
     let provider = Arc::new(AnthropicProvider::new(base_url, api_key, dialect));
     let mut session = NativeSession::new(config, provider, writer, db, tools);

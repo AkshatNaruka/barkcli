@@ -22,6 +22,7 @@ use barkcli_kernel::tool::{Tool, ToolCall};
 use barkcli_kernel::writer::LogWriter;
 use barkcli_kernel::Result;
 
+use crate::context::{self, ContextConfig};
 use crate::history;
 use crate::model::{ContentBlock, Effort, ModelRequest, ModelResponse, StopReason, ToolSpec};
 use crate::provider::{Delta, Provider};
@@ -52,6 +53,7 @@ pub struct SessionConfig {
     pub verify_rounds: u32,
     pub retry: RetryPolicy,
     pub system_prompt: String,
+    pub context: ContextConfig,
 }
 
 /// Native tools run with the sandbox confining them; the policy allows them.
@@ -231,6 +233,52 @@ impl NativeSession {
             + 1
     }
 
+    /// Apply the pressure ladder before a request: log a `context/mask` epoch
+    /// and, if still too large, a `compaction/summary` epoch. Returns the
+    /// (possibly updated) events.
+    async fn manage_context(&self, mut events: Vec<barkcli_kernel::event::Event>, scope: &CancelScope) -> Result<Vec<barkcli_kernel::event::Event>> {
+        let cc = self.cfg.context;
+        let estimate = context::estimate_tokens(&history::rebuild(&events)?);
+        if estimate <= cc.mask_trigger_tokens && estimate <= cc.compact_trigger_tokens {
+            return Ok(events);
+        }
+        let Some(cut) = context::boundary(&events, cc.keep_recent_steps) else { return Ok(events) };
+        let last = context::last_epoch(&events);
+        if cut <= last || (last > 0 && context::steps_after(&events, last) < cc.keep_recent_steps + cc.min_steps_between_epochs) {
+            return Ok(events);
+        }
+        if estimate > cc.mask_trigger_tokens {
+            self.append(CoreEvent::ContextMask { upto_seq: cut, keep_recent_steps: cc.keep_recent_steps as u32, reason: format!("estimated {estimate} tokens > {}", cc.mask_trigger_tokens) }).await?;
+            events = self.events()?;
+        }
+        let estimate = context::estimate_tokens(&history::rebuild(&events)?);
+        if estimate > cc.compact_trigger_tokens {
+            if let Some(summary) = self.summarize(&events, scope).await {
+                self.append(CoreEvent::CompactionSummary { upto_seq: cut, summary, model: self.cfg.model.clone() }).await?;
+                events = self.events()?;
+            }
+        }
+        Ok(events)
+    }
+
+    /// One tool-less, thinking-off request for a summary; `None` on any failure
+    /// (the loop then continues with masking only).
+    async fn summarize(&self, events: &[barkcli_kernel::event::Event], scope: &CancelScope) -> Option<String> {
+        let mut messages = history::rebuild(events).ok()?;
+        match messages.last_mut() {
+            Some(last) if last.role == crate::model::Role::User => last.content.push(ContentBlock::Text { text: context::SUMMARY_REQUEST.into() }),
+            _ => messages.push(crate::model::Message { role: crate::model::Role::User, content: vec![ContentBlock::Text { text: context::SUMMARY_REQUEST.into() }] }),
+        }
+        let req = ModelRequest { model: self.cfg.model.clone(), system: self.cfg.system_prompt.clone(), messages, tools: vec![], max_tokens: 4_096, effort: Effort::Off };
+        let mut sink = |_d: Delta| {};
+        let resp = tokio::select! {
+            r = self.provider.complete(&req, &mut sink) => r.ok()?,
+            _ = scope.cancelled() => return None,
+        };
+        let text = text_of(&resp.content);
+        if text.trim().is_empty() { None } else { Some(text) }
+    }
+
     /// Requests are append-only between context epochs: nothing volatile is
     /// added to a historical message at request time (cache stability).
     fn build_request(&self, events: &[barkcli_kernel::event::Event]) -> Result<ModelRequest> {
@@ -321,7 +369,8 @@ impl NativeSession {
                 tools_hash: tools_hash.clone(),
             })
             .await?;
-            let req = self.build_request(&self.events()?)?;
+            let events = self.manage_context(self.events()?, scope).await?;
+            let req = self.build_request(&events)?;
             let resp = match self.call_model(&req, scope).await {
                 Ok(r) => r,
                 Err(Ok(reason)) => return self.finish(turn, Some(step), reason, Tally { steps, usage, cost, final_text }).await,
