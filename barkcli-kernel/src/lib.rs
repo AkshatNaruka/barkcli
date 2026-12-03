@@ -7,6 +7,7 @@ pub mod error;
 pub mod event;
 pub mod log;
 pub mod projection;
+pub mod recover;
 
 pub use error::{KernelError, Result};
 pub use event::{CancelCause, CoreEvent, Event, NewEvent, Seq, SessionId, ToolStatus, TurnEndReason, Usage};

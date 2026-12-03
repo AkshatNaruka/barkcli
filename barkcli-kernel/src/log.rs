@@ -237,6 +237,21 @@ impl EventLog {
         Ok(())
     }
 
+    /// Append closers for anything left open by a crash. Idempotent.
+    pub fn recover_session(
+        &mut self,
+        session: &str,
+        projections: &mut [Box<dyn Projection>],
+    ) -> Result<Vec<Event>> {
+        let events = self.read(session, 0, usize::MAX)?;
+        let closers = crate::recover::closers(&events)?;
+        if closers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = self.append_batch(&[(session.to_string(), closers)], projections)?;
+        Ok(out.pop().unwrap_or_default())
+    }
+
     /// Durability barrier: checkpoint the WAL with a full sync. Call before
     /// gate/merge decisions (spec §3.1).
     pub fn barrier(&self) -> Result<()> {
