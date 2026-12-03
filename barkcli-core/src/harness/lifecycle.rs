@@ -264,13 +264,21 @@ fn execute(
     stdin_body: &str,
     timeout: Duration,
 ) -> Result<(Option<i32>, bool, String)> {
-    let mut child = Command::new("sh")
-        .arg("-c")
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
         .arg(command)
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Own process group, so a timeout can stop everything the hook started:
+    // killing only `sh` leaves its children holding the output pipes open.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd
         .spawn()
         .with_context(|| format!("failed to spawn hook `{}`", command))?;
 
@@ -294,6 +302,12 @@ fn execute(
             Err(err) => return Err(err.into()),
         }
         if started.elapsed() >= timeout {
+            #[cfg(unix)]
+            // SAFETY: kill(2) on our own child's process group (pgid == pid,
+            // set by process_group(0) above); no memory is touched.
+            unsafe {
+                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+            }
             let _ = child.kill();
             let _ = child.wait();
             timed_out = true;
@@ -440,6 +454,20 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(report.runs[0].outcome, "timed_out");
         assert!(report.blocked.is_none());
+    }
+
+    /// A hook whose shell forks a child (as dash always does on Linux, and any
+    /// shell does for `a; b`) must still return at its timeout: killing only
+    /// `sh` orphaned the child, which held the output pipe open.
+    #[test]
+    fn timeout_kills_forked_children_too() {
+        let dir = std::env::temp_dir();
+        let mut slow = hook("pre_spawn", "sleep 10; echo done", HookFailure::Warn);
+        slow.timeout_secs = 1;
+        let started = Instant::now();
+        let report = run_event(&[slow], "pre_spawn", &ctx(), &dir, None);
+        assert!(started.elapsed() < Duration::from_secs(4), "took {:?}", started.elapsed());
+        assert_eq!(report.runs[0].outcome, "timed_out");
     }
 
     #[test]
