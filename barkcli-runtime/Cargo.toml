@@ -16,6 +16,7 @@ ignore = "0.4.35"
 regex = "1.13.2"
 toml = "1.2.3"
 serde_yaml = "0.9"
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

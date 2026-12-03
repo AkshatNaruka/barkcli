@@ -1,0 +1,379 @@
+//! Native session: the turn/step loop (spec §4.2, §4.4). Everything the model
+//! sees is rebuilt from the event log each step (K1, K2); tool calls go
+//! through the kernel pipeline (K5, K9); retries are owned here (K12).
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use sha2::{Digest, Sha256};
+
+use barkcli_kernel::budget::{BudgetLedger, BudgetLimits, Price};
+use barkcli_kernel::cancel::{CancelCause, CancelScope};
+use barkcli_kernel::event::{CoreEvent, TurnEndReason, Usage};
+use barkcli_kernel::log::EventLog;
+use barkcli_kernel::pipeline::{PipelineParts, Policy, PolicyDecision, Sandbox, SessionCeiling, ToolPipeline};
+use barkcli_kernel::recover;
+use barkcli_kernel::registry::{Disposer, Registry};
+use barkcli_kernel::retry::{RetryDecision, RetryPolicy};
+use barkcli_kernel::spill::Spill;
+use barkcli_kernel::tool::{Tool, ToolCall};
+use barkcli_kernel::writer::LogWriter;
+use barkcli_kernel::Result;
+
+use crate::history;
+use crate::model::{ContentBlock, Effort, ModelRequest, ModelResponse, Role, StopReason, ToolSpec};
+use crate::provider::{Delta, Provider};
+use crate::sandbox::OsSandbox;
+use crate::tools::bash::BashTool;
+use crate::tools::fs::{EditTool, ReadTool, WriteTool};
+use crate::tools::plan::{PlanState, PlanTool};
+use crate::tools::search::SearchTool;
+use crate::tools::spill::FetchSpillTool;
+use crate::tools::NativeTool;
+
+/// Injected once per turn when the model first tries to finish (spec §4.4).
+pub const VERIFY_NUDGE: &str = "Before you finish, verify your work: re-read the original task, confirm every required output exists with the expected content, and run the relevant tests or checks if any exist. If anything is missing or failing, fix it now. When everything is verified, reply with a short summary and stop.";
+pub const CONTINUE_NUDGE: &str = "Your previous response was cut off by the output token limit. Continue exactly where you stopped.";
+
+const TOOL_CEILING_TIMEOUT: Duration = Duration::from_secs(5 * 3600);
+const MAX_INLINE_BYTES: usize = 30_000;
+
+#[derive(Debug, Clone)]
+pub struct SessionConfig {
+    pub session_id: String,
+    pub model: String,
+    pub effort: Effort,
+    pub max_tokens: u32,
+    pub budget: BudgetLimits,
+    pub verify_rounds: u32,
+    pub retry: RetryPolicy,
+    pub system_prompt: String,
+}
+
+/// Native tools run with the sandbox confining them; the policy allows them.
+pub struct AllowAll;
+
+impl Policy for AllowAll {
+    fn decide(&self, _call: &ToolCall) -> PolicyDecision {
+        PolicyDecision::Allow
+    }
+}
+
+/// The fixed tool set for a session plus the state the loop needs.
+pub struct Toolset {
+    pub registry: Arc<Registry>,
+    pub specs: Vec<ToolSpec>,
+    pub plan: PlanState,
+    pub sandbox: Arc<OsSandbox>,
+    pub spill_dir: PathBuf,
+    pub allow_unsandboxed: bool,
+    _disposers: Vec<Disposer>,
+}
+
+impl Toolset {
+    /// bash, read, edit, write, search, plan, fetch_spill — in that order.
+    pub fn standard(root: PathBuf, sandbox: Arc<OsSandbox>, spill_dir: PathBuf, allow_unsandboxed: bool) -> Toolset {
+        let plan = PlanState::default();
+        let tools: Vec<Arc<dyn NativeTool>> = vec![
+            Arc::new(BashTool::new(root.clone(), Arc::clone(&sandbox))),
+            Arc::new(ReadTool::new(root.clone())),
+            Arc::new(EditTool::new(root.clone())),
+            Arc::new(WriteTool::new(root.clone())),
+            Arc::new(SearchTool::new(root)),
+            Arc::new(PlanTool::new(plan.clone())),
+            Arc::new(FetchSpillTool::new(Arc::new(Spill::new(spill_dir.clone())))),
+        ];
+        let registry = Registry::new();
+        let mut specs = Vec::new();
+        let mut disposers = Vec::new();
+        for t in tools {
+            specs.push(t.spec());
+            let as_tool: Arc<dyn Tool> = t;
+            if let Ok(d) = registry.register(as_tool) {
+                disposers.push(d);
+            }
+        }
+        Toolset { registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, _disposers: disposers }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct SteerHandle(Arc<Mutex<VecDeque<String>>>);
+
+impl SteerHandle {
+    /// Delivered as a user message at the next step boundary.
+    pub fn send(&self, text: impl Into<String>) {
+        if let Ok(mut q) = self.0.lock() {
+            q.push_back(text.into());
+        }
+    }
+
+    fn drain(&self) -> Vec<String> {
+        self.0.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default()
+    }
+}
+
+/// Running totals for one turn.
+#[derive(Debug, Clone, Default)]
+struct Tally {
+    steps: u32,
+    usage: Usage,
+    cost: f64,
+    final_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnOutcome {
+    pub reason: TurnEndReason,
+    pub steps: u32,
+    pub usage: Usage,
+    pub cost_usd: f64,
+    pub final_text: String,
+}
+
+pub struct NativeSession {
+    cfg: SessionConfig,
+    provider: Arc<dyn Provider>,
+    writer: LogWriter,
+    db: PathBuf,
+    pipeline: ToolPipeline,
+    tools: Toolset,
+    steer: SteerHandle,
+    price: Option<Price>,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+fn jitter_unit() -> f64 {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    f64::from(nanos % 1_000) / 1_000.0
+}
+
+fn text_of(blocks: &[ContentBlock]) -> String {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+impl NativeSession {
+    pub fn new(cfg: SessionConfig, provider: Arc<dyn Provider>, writer: LogWriter, db: PathBuf, tools: Toolset) -> Self {
+        let sandbox: Arc<dyn Sandbox> = tools.sandbox.clone();
+        let pipeline = ToolPipeline::new(PipelineParts {
+            registry: Arc::clone(&tools.registry),
+            policy: Arc::new(AllowAll),
+            approver: None,
+            guards: vec![],
+            sandbox,
+            ceiling: SessionCeiling::new(None, tools.allow_unsandboxed, TOOL_CEILING_TIMEOUT, MAX_INLINE_BYTES),
+            spill: Spill::new(tools.spill_dir.clone()),
+            writer: writer.clone(),
+            session: cfg.session_id.clone(),
+        });
+        Self { cfg, provider, writer, db, pipeline, tools, steer: SteerHandle::default(), price: None }
+    }
+
+    pub fn with_price(mut self, price: Price) -> Self {
+        self.price = Some(price);
+        self
+    }
+
+    pub fn steer_handle(&self) -> SteerHandle {
+        self.steer.clone()
+    }
+
+    pub fn tool_specs(&self) -> &[ToolSpec] {
+        &self.tools.specs
+    }
+
+    fn events(&self) -> Result<Vec<barkcli_kernel::event::Event>> {
+        match EventLog::open_read_only(&self.db) {
+            Ok(log) => log.read(&self.cfg.session_id, 0, usize::MAX),
+            Err(_) => Ok(Vec::new()),
+        }
+    }
+
+    async fn append(&self, ev: CoreEvent) -> Result<()> {
+        self.writer.append(self.cfg.session_id.clone(), vec![ev.to_new()?]).await?;
+        Ok(())
+    }
+
+    /// Close anything a crash left open (storage never repairs — K8).
+    pub async fn recover(&self) -> Result<usize> {
+        let closers = recover::closers(&self.events()?)?;
+        let n = closers.len();
+        if n > 0 {
+            self.writer.append(self.cfg.session_id.clone(), closers).await?;
+        }
+        Ok(n)
+    }
+
+    fn next_turn(&self, events: &[barkcli_kernel::event::Event]) -> u32 {
+        events
+            .iter()
+            .filter_map(|e| match CoreEvent::decode(e) {
+                Ok(Some(CoreEvent::TurnStart { turn })) => Some(turn),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
+    fn build_request(&self, events: &[barkcli_kernel::event::Event]) -> Result<ModelRequest> {
+        let mut messages = history::rebuild(events)?;
+        let plan = self.tools.plan.render();
+        if !plan.is_empty() {
+            if let Some(last) = messages.last_mut() {
+                if last.role == Role::User {
+                    last.content.push(ContentBlock::Text { text: format!("<plan>\n{plan}</plan>") });
+                }
+            }
+        }
+        Ok(ModelRequest {
+            model: self.cfg.model.clone(),
+            system: self.cfg.system_prompt.clone(),
+            messages,
+            tools: self.tools.specs.clone(),
+            max_tokens: self.cfg.max_tokens,
+            effort: self.cfg.effort,
+        })
+    }
+
+    async fn finish(&self, turn: u32, step_open: Option<u32>, reason: TurnEndReason, t: Tally) -> Result<TurnOutcome> {
+        if let Some(step) = step_open {
+            self.append(CoreEvent::StepEnd { turn, step }).await?;
+        }
+        self.append(CoreEvent::TurnEnd { turn, reason: reason.clone() }).await?;
+        Ok(TurnOutcome { reason, steps: t.steps, usage: t.usage, cost_usd: t.cost, final_text: t.final_text })
+    }
+
+    /// Call the provider once per attempt; retries and their events live here.
+    async fn call_model(&self, req: &ModelRequest, scope: &CancelScope) -> std::result::Result<ModelResponse, std::result::Result<TurnEndReason, barkcli_kernel::KernelError>> {
+        let mut retry_number = 0u32;
+        loop {
+            let mut sink = |_d: Delta| {};
+            let result = tokio::select! {
+                r = self.provider.complete(req, &mut sink) => r,
+                _ = scope.cancelled() => return Err(Ok(TurnEndReason::Aborted { cause: scope.cause().unwrap_or(CancelCause::User) })),
+            };
+            match result {
+                Ok(resp) => return Ok(resp),
+                Err(failure) => {
+                    retry_number += 1;
+                    match self.cfg.retry.decide(retry_number, &failure, jitter_unit()) {
+                        RetryDecision::Retry { delay } => {
+                            let ev = CoreEvent::LlmRetry { attempt: retry_number, delay_ms: u64::try_from(delay.as_millis()).unwrap_or(u64::MAX), failure };
+                            if let Err(e) = self.append(ev).await {
+                                return Err(Err(e));
+                            }
+                            tokio::select! {
+                                _ = tokio::time::sleep(delay) => {}
+                                _ = scope.cancelled() => return Err(Ok(TurnEndReason::Aborted { cause: scope.cause().unwrap_or(CancelCause::User) })),
+                            }
+                        }
+                        RetryDecision::GiveUp => {
+                            return Err(Ok(TurnEndReason::Error { message: format!("{:?}: {}", failure.code, failure.message) }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub async fn run_turn(&mut self, prompt: &str, scope: &CancelScope) -> Result<TurnOutcome> {
+        let events = self.events()?;
+        let turn = self.next_turn(&events);
+        self.append(CoreEvent::TurnStart { turn }).await?;
+        self.append(CoreEvent::UserMessage { text: prompt.to_string() }).await?;
+        let budget = BudgetLedger::root(self.cfg.budget);
+        let mut usage = Usage::default();
+        let mut cost = 0.0;
+        let mut steps = 0u32;
+        let mut verify_left = self.cfg.verify_rounds;
+        let mut final_text = String::new();
+        let system_hash = sha256_hex(self.cfg.system_prompt.as_bytes());
+        let tools_hash = sha256_hex(serde_json::to_string(&self.tools.specs).unwrap_or_default().as_bytes());
+        loop {
+            if scope.is_cancelled() {
+                let cause = scope.cause().unwrap_or(CancelCause::User);
+                return self.finish(turn, None, TurnEndReason::Aborted { cause }, Tally { steps, usage, cost, final_text }).await;
+            }
+            if budget.check().is_some() {
+                return self.finish(turn, None, TurnEndReason::Budget, Tally { steps, usage, cost, final_text }).await;
+            }
+            for text in self.steer.drain() {
+                self.append(CoreEvent::UserMessage { text }).await?;
+            }
+            steps += 1;
+            let step = steps;
+            self.append(CoreEvent::StepStart { turn, step }).await?;
+            self.append(CoreEvent::RequestHeader {
+                model: self.cfg.model.clone(),
+                effort: self.cfg.effort.as_str().to_string(),
+                system_hash: system_hash.clone(),
+                tools_hash: tools_hash.clone(),
+            })
+            .await?;
+            let req = self.build_request(&self.events()?)?;
+            let resp = match self.call_model(&req, scope).await {
+                Ok(r) => r,
+                Err(Ok(reason)) => return self.finish(turn, Some(step), reason, Tally { steps, usage, cost, final_text }).await,
+                Err(Err(e)) => return Err(e),
+            };
+            usage.input_uncached += resp.usage.input_uncached;
+            usage.input_cached += resp.usage.input_cached;
+            usage.output += resp.usage.output;
+            let step_cost = self.price.map(|p| p.cost(&resp.usage)).unwrap_or(0.0);
+            cost += step_cost;
+            budget.charge(&resp.usage, step_cost);
+            let text = text_of(&resp.content);
+            if !text.is_empty() {
+                final_text = text.clone();
+            }
+            self.append(CoreEvent::AssistantAttempt {
+                turn,
+                step,
+                request_id: resp.request_id.clone(),
+                text,
+                usage: Some(resp.usage),
+                content: serde_json::to_value(&resp.content).unwrap_or_default(),
+                stop_reason: Some(resp.stop_reason.as_str().to_string()),
+            })
+            .await?;
+            let calls: Vec<ToolCall> = resp
+                .content
+                .iter()
+                .filter_map(|b| match b {
+                    ContentBlock::ToolUse { id, name, input } => Some(ToolCall { call_id: id.clone(), name: name.clone(), arguments: input.clone() }),
+                    _ => None,
+                })
+                .collect();
+            for call in &calls {
+                self.pipeline.call(call.clone(), scope).await?;
+            }
+            self.append(CoreEvent::StepEnd { turn, step }).await?;
+            if !calls.is_empty() {
+                continue;
+            }
+            match resp.stop_reason {
+                StopReason::MaxTokens => self.append(CoreEvent::UserMessage { text: CONTINUE_NUDGE.into() }).await?,
+                StopReason::Refusal => return self.finish(turn, None, TurnEndReason::Blocked, Tally { steps, usage, cost, final_text }).await,
+                _ if verify_left > 0 => {
+                    verify_left -= 1;
+                    self.append(CoreEvent::UserMessage { text: VERIFY_NUDGE.into() }).await?;
+                }
+                _ => return self.finish(turn, None, TurnEndReason::Completed, Tally { steps, usage, cost, final_text }).await,
+            }
+        }
+    }
+}
