@@ -210,7 +210,8 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     let session_id = a.continue_session.clone().unwrap_or_else(|| {
         format!("agent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
     });
-    let tools = tools.with_memory(db.clone(), writer.clone(), session_id.clone(), a.network);
+    let inherited_taint = a.handoff_from.as_deref().is_some_and(|old| crate::memory::session_is_tainted(&db, old));
+    let tools = tools.with_memory(db.clone(), writer.clone(), session_id.clone(), a.network || a.no_sandbox || inherited_taint);
     let config = SessionConfig {
         session_id: session_id.clone(),
         model: model.clone(),

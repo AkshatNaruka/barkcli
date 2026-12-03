@@ -76,6 +76,9 @@ pub struct Toolset {
     pub allow_unsandboxed: bool,
     /// Frozen core-memory snapshot (taken once per session).
     pub memory: Option<crate::memory::Snapshot>,
+    /// The session may hold untrusted external content (network access, no
+    /// sandbox, or handed off from such a session).
+    pub tainted: bool,
     _disposers: Vec<Disposer>,
 }
 
@@ -102,12 +105,15 @@ impl Toolset {
                 disposers.push(d);
             }
         }
-        Toolset { root, registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, memory: None, _disposers: disposers }
+        let tainted = sandbox.policy().network || sandbox.enforcement() == barkcli_kernel::pipeline::Enforcement::None;
+        Toolset { root, registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, memory: None, tainted, _disposers: disposers }
     }
 
     /// Add project memory (`memory`, `memory_search`) and freeze its snapshot
     /// for this session. `external` = the session can reach the network.
     pub fn with_memory(mut self, db: PathBuf, writer: LogWriter, session: String, external: bool) -> Toolset {
+        let external = external || self.tainted;
+        self.tainted = external;
         let snapshot = crate::memory::MemoryStore::load(&db, &self.root).map(|s| s.snapshot()).ok();
         let tools: Vec<Arc<dyn NativeTool>> = vec![
             Arc::new(crate::memory::MemoryTool::new(db.clone(), self.root.clone(), writer, session.clone(), external)),
@@ -411,8 +417,17 @@ impl NativeSession {
         let events = self.events()?;
         let turn = self.next_turn(&events);
         if !events.iter().any(|e| e.kind == "session/start") {
-            let profile = if self.tools.sandbox.policy().network { "native+network" } else { "native" };
+            // Allowlist marker: only sessions that start offline are ever surfaced
+            // to other sessions by memory_search.
+            let profile = if self.tools.tainted { "native-network" } else { "native-offline" };
             self.append(CoreEvent::SessionStart { cwd: self.tools.root.display().to_string(), profile: profile.into() }).await?;
+        }
+        if self.tools.tainted {
+            // Recorded on every tainted run, so continuing an offline session
+            // with network access taints it from then on.
+            self.writer
+                .append(self.cfg.session_id.clone(), vec![barkcli_kernel::event::NewEvent::plugin("taint", "network", 1, serde_json::json!({}))])
+                .await?;
         }
         self.append(CoreEvent::TurnStart { turn }).await?;
         self.append(CoreEvent::UserMessage { text: prompt.to_string() }).await?;

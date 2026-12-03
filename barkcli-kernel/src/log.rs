@@ -13,6 +13,10 @@ use crate::event::{Event, NewEvent, Seq, SessionId, CORE_KINDS};
 use crate::projection::Projection;
 
 pub const FORMAT_GENERATION: u32 = 1;
+/// How long `open` waits for another writer to release the lock. Covers a
+/// process that is just exiting and the fork-to-exec window in which a child
+/// briefly shares the lock file descriptor.
+pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(1_500);
 pub const MIN_SQLITE_VERSION: i32 = 3_054_000;
 
 const SCHEMA: &str = "
@@ -90,8 +94,13 @@ impl EventLog {
             .write(true)
             .truncate(false)
             .open(lock_path_for(path))?;
-        lock.try_lock_exclusive()
-            .map_err(|_| KernelError::Locked(path.display().to_string()))?;
+        let deadline = std::time::Instant::now() + LOCK_WAIT;
+        while lock.try_lock_exclusive().is_err() {
+            if std::time::Instant::now() >= deadline {
+                return Err(KernelError::Locked(path.display().to_string()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let conn = Connection::open(path)?;
         let _mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;

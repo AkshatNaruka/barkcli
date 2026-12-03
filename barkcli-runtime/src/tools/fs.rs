@@ -211,17 +211,25 @@ pub(crate) async fn write_nofollow(path: &Path, content: &str) -> std::io::Resul
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(libc::O_NOFOLLOW).mode(0o644);
+            // Private until the final permissions are applied (no window where
+            // content is readable with looser permissions than intended).
+            opts.custom_flags(libc::O_NOFOLLOW).mode(0o600);
         }
+        let target_perms = std::fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file()).map(|m| m.permissions());
         let result = (|| {
             let mut f = opts.open(&tmp)?;
-            f.write_all(content.as_bytes())?;
-            f.sync_all()?;
-            if let Ok(meta) = std::fs::symlink_metadata(&path) {
-                if meta.file_type().is_file() {
-                    std::fs::set_permissions(&tmp, meta.permissions())?;
+            match target_perms {
+                Some(p) => f.set_permissions(p)?,
+                None => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+                    }
                 }
             }
+            f.write_all(content.as_bytes())?;
+            f.sync_all()?;
             std::fs::rename(&tmp, &path)
         })();
         if result.is_err() {

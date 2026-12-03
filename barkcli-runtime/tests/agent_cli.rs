@@ -5,7 +5,8 @@ use common::*;
 use serde_json::json;
 
 fn args(base: &str, dir: &std::path::Path) -> AgentArgs {
-    let mut a = parse_args(&["--no-sandbox".into(), "--cwd".into(), dir.join("work").display().to_string(), "write the file".into()]).unwrap();
+    // Sandbox stays on (macOS Seatbelt in tests) so runs are not network-tainted.
+    let mut a = parse_args(&["--cwd".into(), dir.join("work").display().to_string(), "write the file".into()]).unwrap();
     a.base_url = Some(base.to_string());
     a.api_key = Some("test-key".into());
     a.db = Some(dir.join("events.sqlite"));
@@ -185,4 +186,29 @@ async fn network_sessions_are_not_surfaced_by_memory_search() {
     run_agent(args(&url, dir.path())).await.unwrap();
     let seen = cap.bodies.lock().unwrap()[3]["messages"].to_string();
     assert!(seen.contains("0 matches"), "content from a network session must not reach other sessions: {seen}");
+}
+
+#[tokio::test]
+async fn network_taint_is_recorded_per_run_and_carried_through_handoff() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "offline start"), text_response("a2", "verified"),
+        text_response("b1", "now online wombat"), text_response("b2", "verified"),
+        text_response("s", "SUMMARY wombat"), text_response("c1", "handoff"), text_response("c2", "verified"),
+        tool_response("d1", "q", "memory_search", json!({"query": "wombat"})), text_response("d2", "x"), text_response("d3", "verified"),
+    ]).await;
+    let first = run_agent(args(&url, dir.path())).await.unwrap();
+    let mut cont = args(&url, dir.path());
+    cont.continue_session = Some(first.session.clone());
+    cont.no_sandbox = true; // unsandboxed = unconfined network → tainted
+    cont.task = "check the wombat docs".into();
+    run_agent(cont).await.unwrap();
+    let mut ho = args(&url, dir.path());
+    ho.handoff_from = Some(first.session.clone());
+    ho.task = "continue".into();
+    run_agent(ho).await.unwrap();
+    run_agent(args(&url, dir.path())).await.unwrap();
+    let seen = cap.bodies.lock().unwrap()[8]["messages"].to_string();
+    assert!(seen.contains("0 matches"), "tainted session (continued unsandboxed) and its handoff must be excluded: {seen}");
 }

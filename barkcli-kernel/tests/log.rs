@@ -108,3 +108,17 @@ fn barrier_is_durable_and_prompt_even_with_a_reader_on_an_old_snapshot() {
     let n: String = log.connection().query_row("SELECT value FROM meta WHERE key = 'barrier'", [], |r| r.get(0)).unwrap();
     assert_eq!(n, "2", "each barrier must commit a synced write");
 }
+
+#[test]
+fn open_waits_briefly_for_a_writer_that_is_finishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    let first = EventLog::open(&db).unwrap();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(first);
+    });
+    let second = EventLog::open(&db);
+    releaser.join().unwrap();
+    assert!(second.is_ok(), "a writer released within the wait window must not cause Locked");
+}

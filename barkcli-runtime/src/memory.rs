@@ -328,6 +328,17 @@ impl NativeTool for MemoryTool {
     }
 }
 
+/// True if `session` may hold untrusted external content: tainted on any run,
+/// or not explicitly started offline (unknown status counts as tainted).
+pub fn session_is_tainted(db: &Path, session: &str) -> bool {
+    let Ok(log) = EventLog::open_read_only(db) else { return true };
+    let Ok(events) = log.read(session, 0, usize::MAX) else { return true };
+    let offline_start = events
+        .iter()
+        .any(|e| e.kind == "session/start" && e.payload["profile"] == "native-offline");
+    !offline_start || events.iter().any(|e| e.kind == "plugin:taint/network")
+}
+
 /// Full-text search over this project's past sessions (episodic memory).
 pub struct MemorySearchTool {
     db: PathBuf,
@@ -347,7 +358,11 @@ impl MemorySearchTool {
         let mut stmt = conn
             // Sessions that had network access may hold untrusted external
             // content; they are never surfaced to other sessions.
-            .prepare("SELECT DISTINCT session_id FROM events WHERE kind = 'session/start' AND json_extract(payload, '$.cwd') = ?1 AND COALESCE(json_extract(payload, '$.profile'), '') NOT LIKE '%network%'")
+            .prepare(
+                "SELECT DISTINCT session_id FROM events WHERE kind = 'session/start' AND json_extract(payload, '$.cwd') = ?1
+                 AND json_extract(payload, '$.profile') = 'native-offline'
+                 AND session_id NOT IN (SELECT session_id FROM events WHERE kind = 'plugin:taint/network')",
+            )
             .map_err(|e| e.to_string())?;
         let root = self.root.to_string_lossy().to_string();
         let sessions: Vec<String> = stmt
