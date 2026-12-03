@@ -55,13 +55,23 @@ pub trait Sandbox: Send + Sync {
 pub struct SessionCeiling {
     allowed_tools: Option<BTreeSet<String>>,
     allow_unsandboxed: bool,
+    allow_partial: bool,
     timeout: Duration,
     max_inline_bytes: usize,
 }
 
 impl SessionCeiling {
     pub fn new(allowed_tools: Option<BTreeSet<String>>, allow_unsandboxed: bool, timeout: Duration, max_inline_bytes: usize) -> Self {
-        Self { allowed_tools, allow_unsandboxed, timeout, max_inline_bytes: max_inline_bytes.max(64) }
+        Self { allowed_tools, allow_unsandboxed, allow_partial: false, timeout, max_inline_bytes: max_inline_bytes.max(64) }
+    }
+    /// Builder used while constructing the ceiling (maps `sandbox.mode = "allow-partial"`).
+    /// The pipeline takes ownership, so this cannot loosen a running session.
+    pub fn with_partial_allowed(mut self, allowed: bool) -> Self {
+        self.allow_partial = allowed;
+        self
+    }
+    pub fn allow_partial(&self) -> bool {
+        self.allow_partial || self.allow_unsandboxed
     }
     pub fn allowed_tools(&self) -> Option<&BTreeSet<String>> {
         self.allowed_tools.as_ref()
@@ -170,8 +180,14 @@ impl ToolPipeline {
                 return deny(format!("denied by guard: {reason}"));
             }
         }
-        if self.parts.sandbox.enforcement() == Enforcement::None && !self.parts.ceiling.allow_unsandboxed() {
-            return deny("denied: sandbox unavailable and unsandboxed execution was not authorized".into());
+        match self.parts.sandbox.enforcement() {
+            Enforcement::None if !self.parts.ceiling.allow_unsandboxed() => {
+                return deny("denied: sandbox unavailable and unsandboxed execution was not authorized".into());
+            }
+            Enforcement::Partial if !self.parts.ceiling.allow_partial() => {
+                return deny("denied: sandbox enforcement is only partial and sandbox.mode does not allow partial".into());
+            }
+            _ => {}
         }
         if scope.is_cancelled() {
             return ToolResultRecord::error(id, "aborted before dispatch".into(), ToolStatus::AbortedBeforeDispatch);

@@ -339,3 +339,14 @@ async fn dispose_cancels_in_flight_calls() {
     assert_eq!(r.status, ToolStatus::Aborted);
     let _ = &mut h.disposers;
 }
+
+#[tokio::test]
+async fn partial_enforcement_refuses_unless_allowed() {
+    let mut h = harness();
+    h.add(echo());
+    let r = h.pipeline(PolicyDecision::Allow, None, vec![], Enforcement::Partial, ceiling()).call(call("echo"), &CancelScope::root()).await.unwrap();
+    assert!(r.is_error && r.content.contains("partial"), "{}", r.content);
+    let allowed = ceiling().with_partial_allowed(true);
+    let r = h.pipeline(PolicyDecision::Allow, None, vec![], Enforcement::Partial, allowed).call(call("echo"), &CancelScope::root()).await.unwrap();
+    assert!(!r.is_error);
+}
