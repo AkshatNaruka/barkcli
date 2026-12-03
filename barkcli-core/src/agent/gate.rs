@@ -141,6 +141,18 @@ pub fn load_gate_config() -> GateConfig {
         .unwrap_or_default()
 }
 
+/// `timeout_secs` from `.board/gate.json` only when the user set it (the
+/// serde default does not count).
+pub fn explicit_timeout_secs() -> Option<u64> {
+    gate_path().ok().and_then(|p| explicit_timeout_secs_at(&p))
+}
+
+pub fn explicit_timeout_secs_at(path: &Path) -> Option<u64> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value.get("timeout_secs")?.as_u64()
+}
+
 pub fn save_gate_config(cfg: &GateConfig) -> Result<()> {
     let path = gate_path()?;
     let json = serde_json::to_string_pretty(cfg)?;
@@ -597,6 +609,18 @@ mod tests {
         let json = serde_json::to_string(&v).unwrap();
         assert!(!json.contains("\"output\""), "{json}");
         assert!(json.contains("\"exit_code\":0"), "{json}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn explicit_timeout_is_read_only_when_set() {
+        let dir = gate_tmp();
+        let path = dir.join("gate.json");
+        assert_eq!(explicit_timeout_secs_at(&path), None, "missing file");
+        std::fs::write(&path, r#"{"retry_flaky":1}"#).unwrap();
+        assert_eq!(explicit_timeout_secs_at(&path), None, "default is not explicit");
+        std::fs::write(&path, r#"{"timeout_secs":1800}"#).unwrap();
+        assert_eq!(explicit_timeout_secs_at(&path), Some(1800));
         let _ = std::fs::remove_dir_all(dir);
     }
 

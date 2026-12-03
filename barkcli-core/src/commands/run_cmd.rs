@@ -2474,7 +2474,16 @@ fn gate_failure_tail(output: &str, max_lines: usize) -> String {
 /// Run the gate in the worktree. Output is teed to `<session>/gate.log`; its
 /// tail becomes the re-dispatch verdict on failure.
 fn run_gate(dir: &Path, cmd: &str, sess_dir: &Path) -> GateResult {
-    run_gate_with(dir, cmd, sess_dir, crate::agent::gate::load_gate_config().timeout_secs)
+    run_gate_with(dir, cmd, sess_dir, run_gate_timeout_secs(crate::agent::gate::explicit_timeout_secs()))
+}
+
+/// `barkcli run` gates historically had no deadline, so the default is only a
+/// guard against a truly hung suite (verdicts of real suites are unchanged);
+/// an explicit `timeout_secs` in `.board/gate.json` tightens it.
+const RUN_GATE_HANG_GUARD_SECS: u64 = 2 * 3600;
+
+fn run_gate_timeout_secs(explicit: Option<u64>) -> u64 {
+    explicit.unwrap_or(RUN_GATE_HANG_GUARD_SECS)
 }
 
 /// Adapter over gate v2 (`run_command_gate`): verdict = exit code 0, exactly
@@ -2499,7 +2508,10 @@ fn run_gate_with(dir: &Path, cmd: &str, sess_dir: &Path, timeout_secs: u64) -> G
         if !combined.is_empty() && !combined.ends_with('\n') {
             combined.push('\n');
         }
-        combined.push_str(&format!("gate command timed out after {}s\n", timeout_secs.max(1)));
+        combined.push_str(&format!(
+            "gate command timed out after {}s (raise timeout_secs in .board/gate.json if the suite needs longer)\n",
+            timeout_secs.max(1)
+        ));
     }
     let _ = std::fs::write(sess_dir.join("gate.log"), &combined);
     let ok = step.exit_code == Some(0) && !step.timed_out;
@@ -2679,11 +2691,21 @@ mod tests {
     }
 
     #[test]
+    fn run_gate_deadline_is_a_hang_guard_unless_configured() {
+        // Review (M4b): `barkcli run` gates had no deadline; a default 600s
+        // would fail slow suites that pass. Only an explicit setting tightens it.
+        assert_eq!(run_gate_timeout_secs(None), RUN_GATE_HANG_GUARD_SECS);
+        assert!(RUN_GATE_HANG_GUARD_SECS >= 2 * 3600);
+        assert_eq!(run_gate_timeout_secs(Some(900)), 900);
+    }
+
+    #[test]
     fn gate_times_out_instead_of_hanging() {
         let dir = GateTmp::new();
         let g = run_gate_with(dir.path(), "echo started; sleep 30", dir.path(), 1);
         assert!(!g.ok && !g.skipped, "{g:?}");
         assert!(g.tail.contains("started") && g.tail.contains("gate command timed out after 1s"), "{}", g.tail);
+        assert!(g.tail.contains("timeout_secs"), "timeout names the setting to raise: {}", g.tail);
         assert!(g.duration_ms < 20_000);
     }
 
