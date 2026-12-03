@@ -988,7 +988,7 @@ Additional Phase 1–6 surfaces:
 
 - `barkcli verify-gate oracle pin|check`, `contract init`, `lint <files>` — SHA-256 oracle protection, default-FAIL contracts and anti-cheat lints.
 - `barkcli sandbox policy show|init`, `hook check <command>`, `argv <command>` — declarative TOML policy, blocking lifecycle hooks and OS sandbox argv.
-- `barkcli acp --demo <json-rpc-line>` — ACP v1 handshake and session lifecycle only; `session/prompt` returns an error until the native runtime ships (M2).
+- `barkcli acp` — ACP stdio server that drives barkcli's native agent (`initialize`, `session/new`, `session/prompt`, `session/cancel`). `--demo <json-rpc-line>` is a debug stub.
 - `barkcli agent run [--model M] [--effort off|low|high|max] [--provider deepseek|anthropic] [--max-usd N] [--writable DIR] [--network] [--no-sandbox] "<task>"` — run barkcli's native agent headless; prints the answer and a JSON summary (reason, steps, usage, estimated cost). Needs `DEEPSEEK_API_KEY` (or `ANTHROPIC_API_KEY`).
 - `barkcli agent export --session ID [--db PATH]` — print a native session's conversation as JSON.
 - `barkcli agent run --continue SESSION "<task>"` adds a turn to a session; `--handoff SESSION "<task>"` starts a fresh session seeded with a summary of the old one. Providers: `deepseek` (default), `anthropic`, `deepseek-chat`, `openai`, `openrouter`, `ollama` (the last three need `--model`). Context config keys: `context.mask_trigger_tokens`, `context.keep_recent_steps`, `context.compact_trigger_tokens`, `context.min_steps_between_epochs`.

@@ -42,11 +42,11 @@
 - **Exit:** dev-set score > Claude Code + DeepSeek; cache hit ≥ 90%
 
 ## M4 — Memory + migration (weeks 9–11, parallel)
-- [ ] Memory plugin (core / episodic FTS5 / procedural), deltas, provenance + anchors, staleness checker, injection scanning, gated recall, idle consolidation
-- [ ] `project_context.md` → rules + pointers projection; update "Living Context" copy
-- [ ] Memory benchmark (harm rate) published
+- [x] Memory (core / episodic FTS5; procedural skills deferred), deltas, provenance + anchors, staleness checker, injection scanning, gated recall, idle consolidation
+- [x] `project_context.md` lean digest (no repo overview / session list); "Living Context" copy updated
+- [~] Memory benchmark harness + harm-rate metrics built; **runs pending approval**
 - [ ] Mgmt consolidation (worktree, gate, claims, merge train, verify)
-- [ ] Server split + multi-project engine; MCP/CLI thin clients; ACP real
+- [~] ACP real (`barkcli acp`) ✅; server split / multi-project engine / thin clients → M4b
 - [ ] Legacy `.board/` importers; external runtimes bidirectional
 - **Exit:** memory benchmark published; existing tests green
 

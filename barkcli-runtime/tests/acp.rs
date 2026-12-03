@@ -90,3 +90,31 @@ async fn acp_legacy_text_param_still_works() {
     assert_eq!(next(&mut r).await["method"], "session/update");
     assert_eq!(next(&mut r).await["result"]["stopReason"], "end_turn");
 }
+
+#[tokio::test]
+async fn acp_cancel_stops_a_running_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let (url, _) = serve_script(vec![
+        tool_response("m1", "t1", "bash", json!({"command": "sleep 30"})),
+        text_response("m2", "should not be needed"),
+    ]).await;
+    let (mut w, mut r) = harness(&url, dir.path()).await;
+    send(&mut w, json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd": work}})).await;
+    let sid = next(&mut r).await["result"]["sessionId"].as_str().unwrap().to_string();
+    let started = std::time::Instant::now();
+    send(&mut w, json!({"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId": sid, "text":"run the long job"}})).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    send(&mut w, json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId": sid}})).await;
+    let mut done = Value::Null;
+    for _ in 0..5 {
+        let msg = next(&mut r).await;
+        if msg["id"] == 2 {
+            done = msg;
+            break;
+        }
+    }
+    assert_eq!(done["result"]["stopReason"], "cancelled", "{done}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "cancel must stop the turn promptly");
+}

@@ -70,9 +70,11 @@ fn full_digest_roundtrip_writes_file_and_respects_manual() {
     let content = std::fs::read_to_string(&path).unwrap();
     let parsed = parse(&content);
     let ids: Vec<&str> = parsed.blocks.iter().map(|b| b.meta.id.as_str()).collect();
-    for want in ["snapshot", "active", "conventions", "architecture", "verify"] {
+    for want in ["snapshot", "active", "conventions", "verify"] {
         assert!(ids.contains(&want), "missing {} (found {:?})", want, ids);
     }
+    // Lean context file (spec §5.4): no auto-generated repo overview or session list.
+    assert!(!ids.contains(&"architecture") && !ids.contains(&"sessions"), "found {:?}", ids);
     let snapshot = parsed.blocks.iter().find(|b| b.meta.id == "snapshot").unwrap();
     assert!(snapshot.body.iter().any(|l| l.contains("digest-board")));
     let active = parsed.blocks.iter().find(|b| b.meta.id == "active").unwrap();

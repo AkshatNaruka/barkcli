@@ -78,7 +78,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 | 🧠 **Codebase Brain (3D & 2D)** | Architecture graph: subsystems discovered from the workspace plus curated services and invariants (Planned (M4): structural discovery in any repo). Rendered in 3D Orbit, 2D Flow, and contribution timeline. |
 | 🛡 **Deterministic Trust Layer** | `barkcli guard` pre-merge security scan (secrets, dangerous patterns, missing tests) + hash-chained SHA-256 receipts (`barkcli receipt show`, unsigned) recording who built what and what passed. |
 | 🤖 **Autonomous Autopilot Loop** | `barkcli run "<intent>" --agents 3 --yes` — parallel agents in isolated git worktrees, your project's tests as the gate, and an atomic merge train for passing branches. |
-| ⚡ **Living Context Engine** | Self-healing `project_context.md` auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. Reading it costs ~57× fewer tokens than cold exploration on this repo (a token proxy, not an outcome measure — see Benchmarks). |
+| ⚡ **Living Context Engine** | Self-healing, lean `project_context.md` (rules, active work, specs — no auto-generated repo overview, which studies found adds cost without helping) auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. |
 | 🛠 **MCP Server (101 Tools)** | First-class JSON-RPC 2.0 server for Claude Code, OpenCode, Codex, and Cursor covering boards, cards, tasks, memory, specs, and orchestration. |
 | 🧬 **Collective Memory** | Agora-inspired contribution DAG stored in `.board/runs/`. Evidence scores, independent reproduction, neglected-branch nudging, and UCB recommendations. |
 | 📦 **Skills Registry** | Composable playbooks injected into agent prompts on trigger matches. Install from git repos with sha256-pinned `skills.lock`. |
@@ -378,7 +378,7 @@ Evaluation (Phase 0 eval foundation)
   barkcli eval export --run-id ID --format verifiers|lego-rl
   barkcli verify-gate oracle pin|check | contract init | lint <files>
   barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
-  barkcli acp --demo <json-rpc>  ACP v1 handshake + sessions only; prompts error until the native runtime (M2)
+  barkcli acp                    ACP stdio server driving the native agent (register in an ACP client)
   barkcli config dump --origin   Show resolved config with the layer each value came from
   barkcli agent run "<task>"     Native agent, headless (DeepSeek default, OS-sandboxed)
   barkcli agent export --session ID   Print a native session as JSON

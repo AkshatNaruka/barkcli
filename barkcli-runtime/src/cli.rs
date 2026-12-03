@@ -150,7 +150,22 @@ fn price_for(model: &str) -> Option<Price> {
     }
 }
 
+/// Run with Ctrl-C wired to cancellation.
 pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
+    let scope = CancelScope::root();
+    let ctrl = scope.clone();
+    let watcher = tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            ctrl.cancel(CancelCause::User);
+        }
+    });
+    let out = run_agent_with(a, scope).await;
+    watcher.abort();
+    out
+}
+
+/// Run under a caller-owned cancellation scope (used by the ACP server).
+pub async fn run_agent_with(a: AgentArgs, scope: CancelScope) -> Result<AgentSummary, String> {
     let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let cwd = cwd.canonicalize().map_err(|e| format!("--cwd {}: {e}", cwd.display()))?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -232,7 +247,6 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     if let Some(p) = price_for(&model) {
         session = session.with_price(p);
     }
-    let scope = CancelScope::root();
     if a.continue_session.is_some() {
         session.recover().await.map_err(|e| e.to_string())?;
     }
@@ -240,12 +254,6 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         Some(old) => session.handoff_prompt(old, &a.task, &scope).await.map_err(|e| e.to_string())?,
         None => a.task.clone(),
     };
-    let ctrl = scope.clone();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            ctrl.cancel(CancelCause::User);
-        }
-    });
     let (memory_ids, stale_memory_ids) = session.memory_disclosure();
     let out = session.run_turn(&prompt, &scope).await.map_err(|e| e.to_string());
     // Release the event-log writer lock before returning so the same log can be

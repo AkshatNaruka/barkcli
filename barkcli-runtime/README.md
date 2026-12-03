@@ -33,6 +33,8 @@ Exit code 0 only when the turn completed. Events are stored in `~/.local/share/b
 | `sandbox` | macOS Seatbelt (deny-default) / Linux bwrap; `Enforcement::None` elsewhere |
 | `tools` | `bash` (persistent, sandboxed, env allowlist), `read`, `write`, `edit`, `search`, `plan`, `fetch_spill` |
 | `session` | Turn/step loop: retries, budget, cancellation, steering, verify-before-done |
+| `memory` | Core memory store + `memory` / `memory_search` tools, write rules, taint |
+| `acp` | ACP stdio server |
 | `cli` | `barkcli agent run` / `export` |
 
 ## Context management
@@ -44,6 +46,22 @@ epoch (the last `context.keep_recent_steps`, default 10, stay verbatim). If it i
 (`compaction/summary`, original task kept, spend charged to the budget). Epochs are spaced by
 `context.min_steps_between_epochs` (default 5). Long multi-session work: `--handoff` starts a fresh thread from a summary.
 Summaries are presented to the model as delimited untrusted data.
+
+## Memory
+
+- **Core memory** (`memory` tool): ≤6,000 chars per project, folded from `memory/delta` events (add / patch / retire —
+  never rewritten), each entry with provenance (session, git HEAD) and path anchors. A frozen snapshot is loaded into the
+  system prompt at session start as delimited untrusted data; entries whose anchors vanished are skipped as stale. The run
+  summary lists `memory_ids` and `stale_memory_ids`. `.barkcli/memory.md` is a generated, reviewable projection.
+- **Write rules**: injection / exfiltration / credential / encoded-payload text rejected (zero-width characters stripped
+  first); `lesson` entries need the id of a successful tool call as evidence; sessions with network access or without
+  the sandbox are *tainted* and cannot write memory (taint carries over `--continue` and `--handoff`).
+- **Episodic search** (`memory_search` tool): SQLite FTS5 over this project's past sessions — only sessions that started
+  offline and were never tainted; the current session is excluded.
+
+## ACP
+
+`barkcli acp` speaks ACP over stdio and drives the native agent, one barkcli session per ACP session.
 
 ## Safety defaults
 

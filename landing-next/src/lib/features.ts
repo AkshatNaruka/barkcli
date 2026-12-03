@@ -207,7 +207,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       "Health score (0-100) from completion, blockers, stale cards and dependency cycles (web dashboard)",
       "Detection of blockers and cards idle more than 7 days",
       "Autopilot next-action recommendations for both humans and agents",
-      "Living context file synchronization (project_context.md)",
+      "Lean living context file (project_context.md): rules, active work and specs — no auto-generated repo overview",
       "One idempotent managed block wired into CLAUDE.md, AGENTS.md, Cursor, Copilot, Gemini, Windsurf, Cline, and Zed",
       "O(1) compiled overview without querying external SaaS boards",
     ],
@@ -368,6 +368,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       "Never repeat solved bugs or lost architectural decisions. barkcli provides a hierarchical four-tier local memory system combining BM25 exact term matching with TF-IDF semantic scoring, operating completely offline.",
     capabilities: [
       "Four memory tiers: Working, Short-term, Long-term, External",
+      "Native agent memory (`barkcli agent run`): capped core memory with provenance and path anchors, delta-only writes, injection filtering, and full-text search over past sessions",
       "Hybrid BM25 + TF-IDF ranking for high precision retrieval without vector embeddings",
       "Decision preservation: records why architectural trade-offs were made",
             "100% private and offline: zero external API calls or vector databases needed",
