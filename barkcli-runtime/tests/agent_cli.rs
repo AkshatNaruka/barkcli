@@ -33,7 +33,7 @@ async fn agent_run_against_mock_server_completes() {
     assert!((summary.cache_hit_rate - expect).abs() < 1e-9 && summary.cache_hit_rate > 0.0 && summary.cache_hit_rate < 1.0, "{}", summary.cache_hit_rate);
     let first = cap.bodies.lock().unwrap()[0].clone();
     assert!(first["system"][0]["text"].as_str().unwrap().contains("barkcli"), "default system prompt is sent");
-    assert_eq!(first["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(first["tools"].as_array().unwrap().len(), 9, "7 core tools + memory + memory_search");
 }
 
 #[test]
@@ -121,4 +121,51 @@ async fn ollama_provider_runs_without_api_key_and_requires_model() {
     let s = run_agent(a).await.unwrap();
     assert_eq!(s.reason, "completed");
     assert_eq!(s.final_text, "verified");
+}
+
+#[tokio::test]
+async fn memory_search_finds_past_session_and_not_other_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    std::fs::create_dir_all(dir.path().join("other")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "noted the zebrafish config"), text_response("a2", "verified"),
+        tool_response("b1", "s1", "memory_search", json!({"query": "zebrafish"})), text_response("b2", "found it"), text_response("b3", "verified"),
+        tool_response("c1", "s2", "memory_search", json!({"query": "zebrafish"})), text_response("c2", "nothing"), text_response("c3", "verified"),
+    ]).await;
+    let mut first = args(&url, dir.path());
+    first.task = "remember the zebrafish config lives in conf/zf.toml".into();
+    run_agent(first).await.unwrap();
+    let second = run_agent(args(&url, dir.path())).await.unwrap();
+    assert_eq!(second.reason, "completed");
+    let bodies = cap.bodies.lock().unwrap().clone();
+    let hit = bodies[3]["messages"].to_string();
+    assert!(hit.contains("zebrafish") && hit.contains("tool_result"), "past session found: {hit}");
+    let mut third = args(&url, dir.path());
+    third.cwd = Some(dir.path().join("other"));
+    run_agent(third).await.unwrap();
+    let other = bodies_len_after(&cap, 7);
+    assert!(other.contains("0 matches"), "other project must not see this project's sessions (and the current session is excluded): {other}");
+}
+
+fn bodies_len_after(cap: &Captured, i: usize) -> String {
+    cap.bodies.lock().unwrap()[i]["messages"].to_string()
+}
+
+#[tokio::test]
+async fn summary_discloses_memory_and_snapshot_is_in_system_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        tool_response("a1", "m1", "memory", json!({"action": "add", "kind": "rule", "text": "always run make lint"})), text_response("a2", "saved"), text_response("a3", "verified"),
+        text_response("b1", "ok"), text_response("b2", "verified"),
+    ]).await;
+    let first = run_agent(args(&url, dir.path())).await.unwrap();
+    assert!(first.memory_ids.is_empty(), "memory added during a session is visible from the next one");
+    let bodies = cap.bodies.lock().unwrap().clone();
+    assert_eq!(bodies[0]["system"], bodies[2]["system"], "snapshot frozen within the session");
+    let second = run_agent(args(&url, dir.path())).await.unwrap();
+    assert_eq!(second.memory_ids.len(), 1);
+    let sys = cap.bodies.lock().unwrap()[3]["system"].to_string();
+    assert!(sys.contains("always run make lint") && sys.contains("project-memory"), "{sys}");
 }

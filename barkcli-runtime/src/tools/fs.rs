@@ -194,7 +194,7 @@ impl EditTool {
 
 /// Write without following a symlink at the final component (closes the
 /// check-then-write race for an already-resolved path).
-async fn write_nofollow(path: &Path, content: &str) -> std::io::Result<()> {
+pub(crate) async fn write_nofollow(path: &Path, content: &str) -> std::io::Result<()> {
     let path = path.to_path_buf();
     let content = content.to_string();
     tokio::task::spawn_blocking(move || {

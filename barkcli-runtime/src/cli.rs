@@ -58,6 +58,10 @@ pub struct AgentSummary {
     pub cost_usd: f64,
     /// cached / (cached + uncached) input tokens, from provider usage fields.
     pub cache_hit_rate: f64,
+    /// Project-memory entries loaded into this session's frozen snapshot.
+    pub memory_ids: Vec<String>,
+    /// Entries skipped because their anchors no longer exist.
+    pub stale_memory_ids: Vec<String>,
     pub final_text: String,
 }
 
@@ -191,7 +195,8 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     let log = EventLog::open(&db).map_err(|e| format!("event log {}: {e}", db.display()))?;
-    let (writer, writer_thread) = LogWriter::spawn(log, vec![], Bus::new(256)).map_err(|e| e.to_string())?;
+    let projections: Vec<Box<dyn barkcli_kernel::projection::Projection>> = vec![Box::new(barkcli_kernel::projection::FtsProjection)];
+    let (writer, writer_thread) = LogWriter::spawn(log, projections, Bus::new(256)).map_err(|e| e.to_string())?;
 
     let mut roots = vec![cwd.clone(), std::env::temp_dir()];
     roots.extend(a.writable.iter().cloned());
@@ -199,13 +204,13 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
     let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
     let tools = Toolset::standard(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox);
-
     if a.continue_session.is_some() && a.handoff_from.is_some() {
         return Err("--continue and --handoff are mutually exclusive".into());
     }
     let session_id = a.continue_session.clone().unwrap_or_else(|| {
         format!("agent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
     });
+    let tools = tools.with_memory(db.clone(), writer.clone(), session_id.clone(), a.network);
     let config = SessionConfig {
         session_id: session_id.clone(),
         model: model.clone(),
@@ -239,6 +244,7 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
             ctrl.cancel(CancelCause::User);
         }
     });
+    let (memory_ids, stale_memory_ids) = session.memory_disclosure();
     let out = session.run_turn(&prompt, &scope).await.map_err(|e| e.to_string());
     // Release the event-log writer lock before returning so the same log can be
     // reopened immediately (e.g. `--continue`).
@@ -254,6 +260,8 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         usage: out.usage,
         cost_usd: out.cost_usd,
         cache_hit_rate,
+        memory_ids,
+        stale_memory_ids,
         final_text: out.final_text,
     })
 }

@@ -74,6 +74,8 @@ pub struct Toolset {
     pub sandbox: Arc<OsSandbox>,
     pub spill_dir: PathBuf,
     pub allow_unsandboxed: bool,
+    /// Frozen core-memory snapshot (taken once per session).
+    pub memory: Option<crate::memory::Snapshot>,
     _disposers: Vec<Disposer>,
 }
 
@@ -100,7 +102,26 @@ impl Toolset {
                 disposers.push(d);
             }
         }
-        Toolset { root, registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, _disposers: disposers }
+        Toolset { root, registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, memory: None, _disposers: disposers }
+    }
+
+    /// Add project memory (`memory`, `memory_search`) and freeze its snapshot
+    /// for this session. `external` = the session can reach the network.
+    pub fn with_memory(mut self, db: PathBuf, writer: LogWriter, session: String, external: bool) -> Toolset {
+        let snapshot = crate::memory::MemoryStore::load(&db, &self.root).map(|s| s.snapshot()).ok();
+        let tools: Vec<Arc<dyn NativeTool>> = vec![
+            Arc::new(crate::memory::MemoryTool::new(db.clone(), self.root.clone(), writer, session.clone(), external)),
+            Arc::new(crate::memory::MemorySearchTool::new(db, self.root.clone(), session)),
+        ];
+        for t in tools {
+            self.specs.push(t.spec());
+            let as_tool: Arc<dyn Tool> = t;
+            if let Ok(d) = self.registry.register(as_tool) {
+                self._disposers.push(d);
+            }
+        }
+        self.memory = snapshot;
+        self
     }
 }
 
@@ -171,7 +192,11 @@ fn text_of(blocks: &[ContentBlock]) -> String {
 }
 
 impl NativeSession {
-    pub fn new(cfg: SessionConfig, provider: Arc<dyn Provider>, writer: LogWriter, db: PathBuf, tools: Toolset) -> Self {
+    pub fn new(mut cfg: SessionConfig, provider: Arc<dyn Provider>, writer: LogWriter, db: PathBuf, tools: Toolset) -> Self {
+        if let Some(snap) = tools.memory.as_ref().filter(|s| !s.rendered.is_empty()) {
+            cfg.system_prompt.push_str("\n\nProject memory from earlier sessions:\n");
+            cfg.system_prompt.push_str(&crate::history::untrusted_block("project-memory", &snap.rendered));
+        }
         let sandbox: Arc<dyn Sandbox> = tools.sandbox.clone();
         let pipeline = ToolPipeline::new(PipelineParts {
             registry: Arc::clone(&tools.registry),
@@ -194,6 +219,11 @@ impl NativeSession {
 
     pub fn steer_handle(&self) -> SteerHandle {
         self.steer.clone()
+    }
+
+    /// (loaded ids, stale ids) of the frozen memory snapshot.
+    pub fn memory_disclosure(&self) -> (Vec<String>, Vec<String>) {
+        self.tools.memory.as_ref().map(|s| (s.ids.clone(), s.stale.clone())).unwrap_or_default()
     }
 
     pub fn tool_specs(&self) -> &[ToolSpec] {
