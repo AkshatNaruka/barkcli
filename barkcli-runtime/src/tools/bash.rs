@@ -233,11 +233,15 @@ impl BashTool {
                     // partial line can never be one: flush it up to the last
                     // complete UTF-8 character.
                     if pending.len() > MAX_PENDING {
-                        let valid = match std::str::from_utf8(&pending) {
-                            Ok(_) => pending.len(),
-                            Err(e) => e.valid_up_to().max(1),
+                        // Keep only an incomplete trailing UTF-8 sequence (≤3
+                        // bytes); invalid bytes are flushed lossily, so the
+                        // buffer stays ≤ MAX_PENDING + 3.
+                        let keep = match std::str::from_utf8(&pending) {
+                            Err(e) if e.error_len().is_none() => pending.len() - e.valid_up_to(),
+                            _ => 0,
                         };
-                        let raw: Vec<u8> = pending.drain(..valid).collect();
+                        let cut = pending.len() - keep.min(3);
+                        let raw: Vec<u8> = pending.drain(..cut).collect();
                         out.push(&String::from_utf8_lossy(&raw));
                     }
                 }
@@ -458,6 +462,16 @@ mod tests {
         // 40k multibyte characters: crosses many 16 KiB read boundaries.
         let out = run(&t, json!({"command": "python3 -c \"print('é世🙂' * 3000)\" 2>/dev/null || printf 'é世🙂%.0s' $(seq 1 3000)"})).await.unwrap();
         assert!(!out.contains('\u{FFFD}'), "replacement characters in output");
+    }
+
+    #[tokio::test]
+    async fn invalid_bytes_without_newlines_stay_bounded_and_fast() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let start = std::time::Instant::now();
+        let out = run(&t, json!({"command": "head -c 4000000 /dev/urandom | LC_ALL=C tr -d '\\n'; echo"})).await.unwrap();
+        assert!(out.len() < 40_000, "len {}", out.len());
+        assert!(start.elapsed() < std::time::Duration::from_secs(30), "took {:?}", start.elapsed());
     }
 
     #[test]
