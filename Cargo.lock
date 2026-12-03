@@ -363,6 +363,7 @@ dependencies = [
  "tower",
  "tower-http",
  "ureq",
+ "uuid",
 ]
 
 [[package]]

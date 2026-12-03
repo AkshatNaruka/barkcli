@@ -117,6 +117,12 @@ pub async fn run_with_shutdown<F>(
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
+    // A network bind without --token gets a generated one, so the API is
+    // never reachable from the LAN unauthenticated (and the DNS-rebinding
+    // Host check, which applies only without a token, cannot lock LAN
+    // clients out).
+    let token = effective_token(host, token);
+
     // Auto-init: create .board/ if it doesn't exist
     auto_init().await;
     register_recent_project_root(&project_root_or_cwd());
@@ -471,11 +477,10 @@ where
         context_reconciler_loop(recon_board).await;
     });
 
-    let loopback = host == "127.0.0.1" || host == "localhost" || host == "::1";
-    if !loopback {
+    if !is_loopback_host(host) {
         eprintln!(
-            "warning: binding to {} — the board API is exposed on your network.\n\
-             warning: use `--token <token>` to require an access token.",
+            "warning: binding to {} — the board is reachable from your network; \
+             every API call requires the access token below (open the URL with ?token=…).",
             host
         );
     }
@@ -491,6 +496,10 @@ where
         .context(format!("failed to bind to {}", addr))?;
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
     println!("Board server listening on http://localhost:{}", port);
+    if let (false, Some(t)) = (is_loopback_host(host), &state.token) {
+        let shown = if matches!(host, "0.0.0.0" | "::" | "[::]") { "<this-machine-ip>" } else { host };
+        println!("From another device: http://{}:{}/?token={}", shown, port, t);
+    }
 
     if open_browser {
         let url = match &state.token {
@@ -807,6 +816,20 @@ fn pending_question_event<'a>(
         .rev()
         .filter(|event| event.kind == barkcli_core::threads::ThreadEventKind::Question)
         .find(|event| !answered.iter().any(|id| id == &event.id))
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+/// The token the server enforces: the explicit one, else a fresh random token
+/// for any non-loopback bind, else none (loopback stays tokenless and is
+/// guarded by the Host check in auth.rs).
+fn effective_token(host: &str, token: Option<String>) -> Option<String> {
+    if token.is_some() || is_loopback_host(host) {
+        return token;
+    }
+    Some(format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()))
 }
 
 fn steer_response_body(session_id: &str, guidance: &str) -> serde_json::Value {

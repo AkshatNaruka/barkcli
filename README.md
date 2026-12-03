@@ -201,7 +201,9 @@ Bark is local-first. To reach it from a phone or another machine on your LAN:
 barkcli serve --host 0.0.0.0 --open
 ```
 
-Then open the printed URL (with its token) on the other device. The web UI is
+A network bind always requires an access token: pass `--token`, or barkcli
+generates one and prints a `From another device: http://…/?token=…` URL. Open
+that URL on the other device. The web UI is
 responsive and the native notifications keep you posted when an agent finishes.
 
 ### macOS app (Bark)

@@ -12,6 +12,7 @@ keywords = ["kanban", "web", "axum"]
 categories = ["command-line-utilities"]
 
 [dependencies]
+uuid = { version = "1", features = ["v4"] }
 barkcli-core = { path = "../barkcli-core", version = "0.4.72" }
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }

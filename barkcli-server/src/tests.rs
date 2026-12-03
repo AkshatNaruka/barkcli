@@ -1228,3 +1228,14 @@ async fn steer_run_reports_delivered_when_the_running_handle_accepts() {
     assert!(written.contains("add tests too") && written.contains("\"type\":\"user\""), "{written}");
     std::fs::remove_file(out).ok();
 }
+
+// ── Review (M4b): LAN serving without --token must still work, with a token ──
+#[test]
+fn non_loopback_bind_without_token_gets_a_generated_token() {
+    assert_eq!(effective_token("127.0.0.1", None), None);
+    assert_eq!(effective_token("localhost", None), None);
+    assert_eq!(effective_token("0.0.0.0", Some("mine".into())).as_deref(), Some("mine"));
+    let generated = effective_token("0.0.0.0", None).expect("a token for a network bind");
+    assert!(generated.len() >= 32 && generated.chars().all(|c| c.is_ascii_alphanumeric()), "{generated}");
+    assert_ne!(effective_token("0.0.0.0", None), Some(generated), "random per start");
+}

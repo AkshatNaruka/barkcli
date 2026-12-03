@@ -82,7 +82,7 @@ barkcli serve                    # localhost:4321
 barkcli serve --open             # open in browser
 barkcli serve --port 8080        # custom port
 barkcli serve --board backend    # specific board
-barkcli serve --host 0.0.0.0     # expose on LAN
+barkcli serve --host 0.0.0.0     # expose on LAN (prints a URL with a generated access token)
 ```
 
 ### Features
