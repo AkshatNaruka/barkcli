@@ -51,17 +51,24 @@ const MACH_ALLOW: &[&str] = &[
     "com.apple.system.logger",
     "com.apple.logd",
     "com.apple.diagnosticd",
-    "com.apple.trustd.agent",
-    "com.apple.trustd",
-    "com.apple.SecurityServer",
-    "com.apple.ocspd",
     "com.apple.cfprefsd.daemon",
     "com.apple.cfprefsd.agent",
     "com.apple.lsd.mapdb",
     "com.apple.analyticsd",
 ];
 
-const MACH_ALLOW_NETWORK: &[&str] = &["com.apple.dnssd.service", "com.apple.mDNSResponder", "com.apple.networkd", "com.apple.nsurlsessiond"];
+/// Services that may fetch over the network on our behalf (DNS, certificate
+/// trust/OCSP): only reachable when network is allowed. The keychain
+/// (`com.apple.SecurityServer`) is never reachable.
+const MACH_ALLOW_NETWORK: &[&str] = &[
+    "com.apple.dnssd.service",
+    "com.apple.mDNSResponder",
+    "com.apple.networkd",
+    "com.apple.nsurlsessiond",
+    "com.apple.trustd.agent",
+    "com.apple.trustd",
+    "com.apple.ocspd",
+];
 
 pub fn seatbelt_profile(policy: &SandboxPolicy) -> String {
     let mut p = String::from(
@@ -230,6 +237,14 @@ mod tests {
         assert!(p.contains("(deny default)"), "{p}");
         assert!(!p.contains("(allow default)"));
         assert!(!p.contains("(remote unix-socket))"), "must not allow every unix socket: {p}");
+    }
+
+    #[test]
+    fn keychain_and_network_fetching_services_are_gated() {
+        let offline = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false });
+        assert!(!offline.contains("SecurityServer") && !offline.contains("trustd") && !offline.contains("ocspd"), "{offline}");
+        let online = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
+        assert!(online.contains("com.apple.trustd") && !online.contains("SecurityServer"));
     }
 
     #[test]
