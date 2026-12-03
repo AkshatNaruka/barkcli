@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      actions: write  # dispatch release.yml (tag pushes by GITHUB_TOKEN start no workflows)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,5 +24,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Auto Bump and Tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash scripts/auto_release_on_master.sh --ci
