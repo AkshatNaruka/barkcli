@@ -1,4 +1,5 @@
 //! barkcli-runtime — the native agent runtime (spec §4).
 
+pub mod history;
 pub mod model;
 pub mod provider;

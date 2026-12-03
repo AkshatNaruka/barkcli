@@ -110,8 +110,23 @@ pub enum CoreEvent {
     StepEnd { turn: u32, step: u32 },
     #[serde(rename = "user/message")]
     UserMessage { text: String },
+    /// One durable record per model call (K4). `content` holds the full
+    /// provider content blocks so the next request is byte-reconstructable (K2).
     #[serde(rename = "assistant/attempt")]
-    AssistantAttempt { turn: u32, step: u32, request_id: Option<String>, text: String, usage: Option<Usage> },
+    AssistantAttempt {
+        turn: u32,
+        step: u32,
+        request_id: Option<String>,
+        text: String,
+        usage: Option<Usage>,
+        #[serde(default)]
+        content: Value,
+        #[serde(default)]
+        stop_reason: Option<String>,
+    },
+    /// Model-visible request envelope (K2): what was asked, by hash.
+    #[serde(rename = "request/header")]
+    RequestHeader { model: String, effort: String, system_hash: String, tools_hash: String },
     #[serde(rename = "tool/call")]
     ToolCall { call_id: String, name: String, arguments: String },
     #[serde(rename = "tool/result")]
@@ -122,7 +137,7 @@ pub enum CoreEvent {
 
 pub const CORE_KINDS: &[&str] = &[
     "session/start", "turn/start", "turn/end", "step/start", "step/end",
-    "user/message", "assistant/attempt", "tool/call", "tool/result", "llm/retry",
+    "user/message", "assistant/attempt", "tool/call", "tool/result", "llm/retry", "request/header",
 ];
 
 impl CoreEvent {
@@ -186,6 +201,24 @@ mod tests {
         assert!(matches!(CoreEvent::decode(&logged(ne.clone(), 1)), Err(KernelError::UnknownKind { .. })));
         ne.ignorable = true;
         assert_eq!(CoreEvent::decode(&logged(ne, 1)).unwrap(), None);
+    }
+
+    #[test]
+    fn assistant_attempt_round_trips_blocks_and_request_header() {
+        let blocks = serde_json::json!([
+            {"type":"thinking","thinking":"hmm","signature":"sig=="},
+            {"type":"tool_use","id":"t1","name":"read","input":{"path":"/a"}}
+        ]);
+        let ev = CoreEvent::AssistantAttempt {
+            turn: 1, step: 2, request_id: Some("r".into()), text: String::new(), usage: None,
+            content: blocks.clone(), stop_reason: Some("tool_use".into()),
+        };
+        let back = CoreEvent::decode(&logged(ev.to_new().unwrap(), 1)).unwrap().unwrap();
+        assert_eq!(back, ev);
+        let hdr = CoreEvent::RequestHeader { model: "m".into(), effort: "max".into(), system_hash: "a".into(), tools_hash: "b".into() };
+        let ne = hdr.to_new().unwrap();
+        assert_eq!(ne.kind, "request/header");
+        assert_eq!(CoreEvent::decode(&logged(ne, 2)).unwrap(), Some(hdr));
     }
 
     #[test]
