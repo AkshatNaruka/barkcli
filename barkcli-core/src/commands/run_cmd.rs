@@ -1341,6 +1341,12 @@ fn run_attempt(
     //   2. an agent that crashed and produced no changes can't claim a
     //      passing gate either (an empty worktree passes a trivial gate) —
     //      that attempt counts as failed.
+    // What the agent changed, measured before the gate runs: files the gate
+    // itself writes (coverage, caches) are not the agent's work.
+    let agent_dirty = !git_out(wt_path, &["status", "--porcelain"])
+        .unwrap_or_default()
+        .trim()
+        .is_empty();
     let mut gate = match detect_test_cmd(wt_path, test_cmd.clone()) {
         Some(cmd) => {
             let is_default_rust = test_cmd.is_none() && cmd == "cargo test --quiet";
@@ -1371,10 +1377,7 @@ fn run_attempt(
             duration_ms: 0,
         },
     };
-    let dirty = !git_out(wt_path, &["status", "--porcelain"])
-        .unwrap_or_default()
-        .trim()
-        .is_empty();
+    let dirty = agent_dirty;
     let branch_wt = session.branch.clone().unwrap_or_default();
 
     // ── project hooks: post_gate (a veto fails the attempt) ──
@@ -1610,6 +1613,10 @@ fn handle_done(
         q.add_note(&task_id, "runner", "agent finished without changes; nothing to merge")?;
         q.update_status(&task_id, TaskStatus::Cancelled)?;
         save_queue(board_name, &q)?;
+        // This may be the card's last task to finish.
+        if card_finished(&q, &task.card_id) {
+            move_card_to_done(board_name, &task.card_id)?;
+        }
         let mut session = session;
         session.add_note("runner", "no changes; worktree released");
         save_session(&session)?;
@@ -1848,18 +1855,8 @@ fn handle_done(
                 crate::harness::checkpoint::prune(&root, &task_id);
                 q.complete(&task_id)?;
                 // Parent card completes when all of its queue tasks do.
-                let all_done = q
-                    .tasks
-                    .iter()
-                    .all(|t| t.card_id != task.card_id || t.status == TaskStatus::Completed);
-                if all_done {
-                    update_board(board_name, |b| {
-                        if let Some(c) = b.cards.iter_mut().find(|c| c.id == task.card_id) {
-                            c.column = "done".into();
-                            c.touch();
-                        }
-                        Ok(())
-                    })?;
+                if card_finished(&q, &task.card_id) {
+                    move_card_to_done(board_name, &task.card_id)?;
                 }
                 save_queue(board_name, &q)?;
                 println!("{} merged {}", style::ok("✔"), style::strong(&branch));
@@ -2122,6 +2119,30 @@ fn run_verifier(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// A card is finished when each of its tasks either merged (`Completed`) or
+/// had nothing to change (`Cancelled` with a note), and at least one merged.
+fn card_finished(q: &TaskQueue, card_id: &str) -> bool {
+    let mut any_completed = false;
+    for t in q.tasks.iter().filter(|t| t.card_id == card_id) {
+        match t.status {
+            TaskStatus::Completed => any_completed = true,
+            TaskStatus::Cancelled => {}
+            _ => return false,
+        }
+    }
+    any_completed
+}
+
+fn move_card_to_done(board_name: &str, card_id: &str) -> Result<()> {
+    update_board(board_name, |b| {
+        if let Some(c) = b.cards.iter_mut().find(|c| c.id == card_id) {
+            c.column = "done".into();
+            c.touch();
+        }
+        Ok(())
+    })
+}
+
 /// Whether `BARKCLI_AGENT_CMD` drives this run (the same check backend
 /// selection uses).
 fn agent_cmd_injected() -> bool {

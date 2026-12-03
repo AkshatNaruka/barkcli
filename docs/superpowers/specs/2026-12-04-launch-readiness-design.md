@@ -38,7 +38,7 @@ Each wave is independently shippable: own implementation plan, TDD, full verific
 | Install verified | CI job: build the release artifact layout, run `install.sh` against it in a clean Linux container, assert `barkcli --version`. Manual macOS check recorded in the plan ledger. |
 | Receipt provider bug | Receipts record the backend that actually ran (`agent-cmd`, `claude`, …). Test with a scripted agent. |
 | No-op merge | A task whose agent produced no commits and no diff is reported `no changes`, not `merged`, and does not count toward merges. |
-| Offline planning | Heuristic intake only adds a Frontend task when the repo has web sources; a single-file intent yields one task. |
+| Offline planning | Heuristic intake only adds a Frontend task when the repo has web sources. *(Open gap, 2026-12-04: "a single-file intent yields one task" is not implemented — intent size is not measurable offline and the merge-train tests rely on multi-task plans.)* |
 
 ### Wave 1 — Honest copy + recorded outputs
 - `scripts/record-feature-outputs.sh` runs each feature's CLI examples in a throwaway repo (scripted agent, no paid models) and writes `landing-next/src/lib/recorded-outputs.json`; feature pages render outputs from it, never hand-typed.

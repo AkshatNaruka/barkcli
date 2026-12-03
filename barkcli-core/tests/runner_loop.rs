@@ -625,3 +625,74 @@ fn run_loop_no_changes_is_reported_not_merged() {
     assert!(report.tasks.iter().all(|t| !t.merged && t.status == "no-changes"), "{statuses:?}");
     assert!(report.merged_branches.as_ref().map_or(true, |m| m.is_empty()));
 }
+
+/// Wave 0 review: a card whose plan mixes merged tasks with "no changes"
+/// tasks must still complete (Design/Tests tasks often change nothing).
+#[test]
+fn run_loop_card_completes_when_some_tasks_change_nothing() {
+    let _serial = SERIAL.lock().unwrap();
+    let root = unique_root("mixed", 10);
+    let agent = r#"#!/bin/sh
+set -e
+if grep -q -- "- Backend" "$1"; then
+  cat > test.js <<'EOF2'
+console.log("backend ok");
+EOF2
+  echo "wrote backend"
+else
+  echo "nothing to do for this task"
+fi
+exit 0
+"#;
+    seed_repo(&root, agent);
+    std::env::set_current_dir(&root).unwrap();
+    write_board("run-board", &Board::new("run-board")).unwrap();
+    std::env::set_var("BARKCLI_AGENT_CMD", "./fake-agent.sh");
+    let report = run(RunOptions {
+        intent: "Add a backend health check".into(),
+        board: Some("run-board".into()),
+        offline: true,
+        yes: true,
+        test_cmd: Some("node test.js".into()),
+        max_attempts: 1,
+        max_minutes: 2,
+        idle_minutes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    std::env::remove_var("BARKCLI_AGENT_CMD");
+    let statuses: Vec<_> = report.tasks.iter().map(|t| (t.title.clone(), t.status.clone())).collect();
+    assert!(report.completed >= 1 && report.no_changes >= 1, "{statuses:?}");
+    let board = read_board("run-board").unwrap();
+    let card = board.cards.iter().find(|c| c.id == report.card_id).unwrap();
+    assert_eq!(card.column, "done", "card completes once every task merged or had nothing to change: {statuses:?}");
+}
+
+/// Wave 0 review: files the gate itself writes (coverage, caches) are not
+/// the agent's changes and must not turn a no-op into a merge.
+#[test]
+fn run_loop_gate_artifacts_are_not_agent_changes() {
+    let _serial = SERIAL.lock().unwrap();
+    let root = unique_root("gateart", 11);
+    seed_repo(&root, "#!/bin/sh\necho 'nothing to change'\nexit 0\n");
+    std::env::set_current_dir(&root).unwrap();
+    write_board("run-board", &Board::new("run-board")).unwrap();
+    std::env::set_var("BARKCLI_AGENT_CMD", "./fake-agent.sh");
+    let report = run(RunOptions {
+        intent: "Review the readme".into(),
+        board: Some("run-board".into()),
+        offline: true,
+        yes: true,
+        test_cmd: Some("echo cov > coverage.out && node test.js".into()),
+        max_attempts: 1,
+        max_minutes: 2,
+        idle_minutes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    std::env::remove_var("BARKCLI_AGENT_CMD");
+    let statuses: Vec<_> = report.tasks.iter().map(|t| t.status.clone()).collect();
+    assert_eq!(report.completed, 0, "gate output was merged as work: {statuses:?}");
+    assert!(report.tasks.iter().all(|t| t.status == "no-changes"), "{statuses:?}");
+    assert!(!root.join("coverage.out").exists(), "gate artifacts never reach main");
+}
