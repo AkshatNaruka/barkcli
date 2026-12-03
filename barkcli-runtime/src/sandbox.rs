@@ -1,0 +1,204 @@
+//! OS sandbox for tool execution (spec §3.4, §4; evidence §3 sandboxing).
+//!
+//! macOS: `/usr/bin/sandbox-exec` by absolute path (never PATH) with a profile
+//! that denies all file writes outside the writable roots and all network
+//! unless allowed. Reads are not restricted (Ruling: an allow-default profile
+//! is used instead of Codex-style deny-default; the confinement promised is
+//! writes + network). Linux: bubblewrap with a read-only root, bound writable
+//! roots and an unshared network namespace. Anything else reports
+//! `Enforcement::None`, which the kernel pipeline refuses by default.
+
+use std::path::{Path, PathBuf};
+
+pub use barkcli_kernel::pipeline::{Enforcement, Sandbox};
+
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxPolicy {
+    pub writable_roots: Vec<PathBuf>,
+    pub network: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Seatbelt,
+    Bwrap,
+    None,
+}
+
+#[derive(Debug, Clone)]
+pub struct OsSandbox {
+    policy: SandboxPolicy,
+    kind: Kind,
+}
+
+fn canonical(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn sbpl_quote(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{s}\"")
+}
+
+pub fn seatbelt_profile(policy: &SandboxPolicy) -> String {
+    let mut p = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
+    p.push_str("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\") (regex #\"^/dev/ttys\"))\n");
+    for root in &policy.writable_roots {
+        p.push_str(&format!("(allow file-write* (subpath {}))\n", sbpl_quote(root)));
+    }
+    if !policy.network {
+        p.push_str("(deny network*)\n(allow network* (remote unix-socket))\n");
+    }
+    p
+}
+
+fn find_on_path(bin: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|d| d.join(bin))
+            .find(|p| p.is_file())
+    })
+}
+
+pub fn bwrap_args(policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
+    let mut a: Vec<String> = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for root in &policy.writable_roots {
+        let r = root.to_string_lossy().to_string();
+        a.extend(["--bind".to_string(), r.clone(), r]);
+    }
+    a.extend(["--unshare-pid".to_string(), "--die-with-parent".to_string()]);
+    if !policy.network {
+        a.push("--unshare-net".to_string());
+    }
+    a.push("--".to_string());
+    a.extend(argv.iter().cloned());
+    a
+}
+
+impl OsSandbox {
+    /// Pick the strongest mechanism available on this machine.
+    pub fn detect(policy: SandboxPolicy) -> Self {
+        let policy = SandboxPolicy {
+            writable_roots: policy.writable_roots.iter().map(|p| canonical(p)).collect(),
+            network: policy.network,
+        };
+        let kind = if cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).is_file() {
+            Kind::Seatbelt
+        } else if cfg!(target_os = "linux") && find_on_path("bwrap").is_some() {
+            Kind::Bwrap
+        } else {
+            Kind::None
+        };
+        Self { policy, kind }
+    }
+
+    /// A sandbox that enforces nothing (reports `Enforcement::None`).
+    pub fn none(policy: SandboxPolicy) -> Self {
+        Self { policy, kind: Kind::None }
+    }
+
+    pub fn policy(&self) -> &SandboxPolicy {
+        &self.policy
+    }
+
+    /// Wrap a command line so it runs inside the sandbox.
+    pub fn wrap(&self, argv: &[String]) -> Vec<String> {
+        match self.kind {
+            Kind::Seatbelt => {
+                let mut v = vec![SANDBOX_EXEC.to_string(), "-p".to_string(), seatbelt_profile(&self.policy)];
+                v.extend(argv.iter().cloned());
+                v
+            }
+            Kind::Bwrap => bwrap_args(&self.policy, argv),
+            Kind::None => argv.to_vec(),
+        }
+    }
+}
+
+impl Sandbox for OsSandbox {
+    fn enforcement(&self) -> Enforcement {
+        match self.kind {
+            Kind::Seatbelt | Kind::Bwrap => Enforcement::Full,
+            Kind::None => Enforcement::None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn policy(root: &std::path::Path, network: bool) -> SandboxPolicy {
+        SandboxPolicy { writable_roots: vec![root.to_path_buf()], network }
+    }
+
+    #[test]
+    fn seatbelt_profile_denies_writes_outside_roots_and_network() {
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/work/a \"b\"".into()], network: false });
+        assert!(p.contains("(deny file-write*)"));
+        assert!(p.contains("(allow file-write* (subpath \"/work/a \\\"b\\\"\"))"), "{p}");
+        assert!(p.contains("(deny network*)"));
+        let open = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
+        assert!(!open.contains("(deny network*)"));
+    }
+
+    #[test]
+    fn bwrap_args_bind_roots_and_unshare_net() {
+        let a = bwrap_args(&SandboxPolicy { writable_roots: vec!["/w".into()], network: false }, &["bash".into(), "-c".into(), "ls".into()]);
+        let s = a.join(" ");
+        assert!(s.starts_with("bwrap --ro-bind / /"), "{s}");
+        assert!(s.contains("--bind /w /w"));
+        assert!(s.contains("--unshare-net"));
+        assert!(s.ends_with("-- bash -c ls"));
+        let net = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]);
+        assert!(!net.join(" ").contains("--unshare-net"));
+    }
+
+    #[test]
+    fn unavailable_sandbox_reports_none_and_passes_argv_through() {
+        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![], network: false });
+        assert_eq!(sb.enforcement(), Enforcement::None);
+        assert_eq!(sb.wrap(&["echo".into(), "hi".into()]), vec!["echo".to_string(), "hi".to_string()]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sandboxed_write_outside_root_fails_inside_succeeds() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let sb = OsSandbox::detect(policy(root.path(), false));
+        assert_eq!(sb.enforcement(), Enforcement::Full);
+        let run = |cmd: String| {
+            let argv = sb.wrap(&["/bin/sh".into(), "-c".into(), cmd]);
+            std::process::Command::new(&argv[0]).args(&argv[1..]).status().unwrap().success()
+        };
+        let inside = root.path().join("ok.txt");
+        let out = outside.path().join("nope.txt");
+        assert!(run(format!("echo hi > '{}'", inside.display())), "write inside root must succeed");
+        assert!(!run(format!("echo hi > '{}'", out.display())), "write outside root must be denied");
+        assert!(inside.exists() && !out.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sandboxed_network_is_denied() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let probe = format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}");
+        let unsandboxed = std::process::Command::new("/bin/sh").args(["-c", &probe]).status().unwrap().success();
+        assert!(unsandboxed, "control: nc must reach the local listener without a sandbox");
+        let root = tempfile::tempdir().unwrap();
+        let sb = OsSandbox::detect(policy(root.path(), false));
+        let argv = sb.wrap(&["/bin/sh".into(), "-c".into(), probe.clone()]);
+        let sandboxed = std::process::Command::new(&argv[0]).args(&argv[1..]).status().unwrap().success();
+        assert!(!sandboxed, "network must be denied inside the sandbox");
+        let open = OsSandbox::detect(policy(root.path(), true));
+        let argv = open.wrap(&["/bin/sh".into(), "-c".into(), probe]);
+        assert!(std::process::Command::new(&argv[0]).args(&argv[1..]).status().unwrap().success(), "network=true allows it");
+    }
+}
