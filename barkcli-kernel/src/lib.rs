@@ -11,6 +11,7 @@ pub mod error;
 pub mod event;
 pub mod log;
 pub mod pipeline;
+pub mod plugin_host;
 pub mod projection;
 pub mod recover;
 pub mod registry;
