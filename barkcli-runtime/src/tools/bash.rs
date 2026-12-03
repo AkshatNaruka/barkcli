@@ -148,11 +148,19 @@ pub struct BashTool {
     sandbox: Arc<OsSandbox>,
     shell: Mutex<Option<Shell>>,
     counter: AtomicU64,
+    tmpdir: Option<PathBuf>,
 }
 
 impl BashTool {
     pub fn new(cwd: PathBuf, sandbox: Arc<OsSandbox>) -> Self {
-        Self { cwd, sandbox, shell: Mutex::new(None), counter: AtomicU64::new(0) }
+        Self { cwd, sandbox, shell: Mutex::new(None), counter: AtomicU64::new(0), tmpdir: None }
+    }
+
+    /// Point the shell's `TMPDIR` at a private directory (one of the sandbox's
+    /// writable roots) instead of the inherited host temp dir.
+    pub fn with_tmpdir(mut self, dir: PathBuf) -> Self {
+        self.tmpdir = Some(dir);
+        self
     }
 
     async fn spawn(&self) -> Result<Shell, String> {
@@ -163,6 +171,9 @@ impl BashTool {
             if let Some(v) = std::env::var_os(key) {
                 cmd.env(key, v);
             }
+        }
+        if let Some(dir) = &self.tmpdir {
+            cmd.env("TMPDIR", dir);
         }
         cmd.env("TERM", "dumb")
             .env("PAGER", "cat")
@@ -337,8 +348,17 @@ mod tests {
     use std::sync::Arc;
 
     fn tool(root: &std::path::Path) -> BashTool {
-        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![root.to_path_buf()], network: false });
+        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![root.to_path_buf()], network: false, ..Default::default() });
         BashTool::new(root.to_path_buf(), Arc::new(sb))
+    }
+
+    #[tokio::test]
+    async fn shell_tmpdir_is_the_private_dir_not_the_host_one() {
+        let root = tempfile::tempdir().unwrap();
+        let private = tempfile::tempdir().unwrap();
+        let t = tool(root.path()).with_tmpdir(private.path().to_path_buf());
+        let out = run(&t, json!({"command": "printf %s \"$TMPDIR\""})).await.unwrap();
+        assert!(out.contains(&private.path().display().to_string()), "{out}");
     }
 
     async fn run(t: &BashTool, args: serde_json::Value) -> Result<String, String> {
@@ -435,12 +455,36 @@ mod tests {
     #[tokio::test]
     async fn works_under_the_real_os_sandbox() {
         let dir = tempfile::tempdir().unwrap();
-        let sb = OsSandbox::detect(SandboxPolicy { writable_roots: vec![dir.path().to_path_buf()], network: false });
+        let sb = OsSandbox::detect(SandboxPolicy { writable_roots: vec![dir.path().to_path_buf()], network: false, ..Default::default() });
         let t = BashTool::new(dir.path().to_path_buf(), Arc::new(sb));
         let out = run(&t, json!({"command": "echo inside > a.txt && cat a.txt && git --version >/dev/null 2>&1; echo ok"})).await.unwrap();
         assert!(out.contains("inside") && out.contains("ok"), "{out}");
         let denied = run(&t, json!({"command": "echo x > /tmp/barkcli-escape-$$.txt"})).await.unwrap_err();
         assert!(denied.contains("Operation not permitted") || denied.contains("[exit code: 1]"), "{denied}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn host_temp_sockets_are_unreachable_but_mktemp_works_under_the_real_sandbox() {
+        use std::os::unix::net::UnixListener;
+        let work = tempfile::tempdir().unwrap();
+        let private = tempfile::tempdir_in(work.path()).unwrap();
+        let sb = OsSandbox::detect(SandboxPolicy {
+            writable_roots: vec![work.path().to_path_buf()],
+            file_only_roots: vec![std::env::temp_dir()],
+            network: false,
+        });
+        let t = BashTool::new(work.path().to_path_buf(), Arc::new(sb)).with_tmpdir(private.path().to_path_buf());
+        // macOS mktemp ignores TMPDIR and uses the per-user temp dir.
+        let out = run(&t, json!({"command": "f=$(mktemp) && echo hi > \"$f\" && cat \"$f\" && rm \"$f\""})).await.unwrap();
+        assert!(out.contains("hi"), "{out}");
+        // A host daemon's socket in the per-user temp dir must stay unreachable.
+        let host = tempfile::Builder::new().prefix("bk").tempdir_in(std::env::temp_dir()).unwrap();
+        let sock = host.path().join("s");
+        let _listener = UnixListener::bind(&sock).unwrap();
+        let probe = format!("/usr/bin/python3 -c \"import socket;s=socket.socket(socket.AF_UNIX);s.connect('{}');print('CONNECTED')\" 2>&1; true", sock.display());
+        let out = run(&t, json!({"command": probe})).await.unwrap_or_else(|e| e);
+        assert!(!out.contains("CONNECTED"), "{out}");
     }
 
     #[tokio::test]

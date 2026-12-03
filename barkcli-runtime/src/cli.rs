@@ -1,6 +1,6 @@
 //! `barkcli agent run` / `barkcli agent export` (spec §4.8 headless mode).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -251,12 +251,14 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
         }
     };
 
-    let mut roots = vec![cwd.clone(), std::env::temp_dir()];
-    roots.extend(a.writable.iter().cloned());
-    let policy = SandboxPolicy { writable_roots: roots, network: a.network };
+    // The shell gets a fresh owner-only temp dir as TMPDIR and full writable
+    // root; the host temp dir (macOS: per-user $TMPDIR holding other apps'
+    // unix sockets) is file-writable only, its sockets unreachable.
+    let private_tmp = PrivateTmp::create().map_err(|e| format!("cannot create private temp dir: {e}"))?;
+    let policy = agent_policy(&cwd, private_tmp.path(), &a.writable, a.network);
     let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
     let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
-    let tools = Toolset::standard(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox);
+    let tools = Toolset::standard_with_tmp(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox, Some(private_tmp.path().to_path_buf()));
     if a.max_usd.is_some() && price_for(&model).is_none() {
         return Err(format!("--max-usd needs a known price for model '{model}', and none is known; omit --max-usd (an 8h wall-clock limit still applies) or use a priced model"));
     }
@@ -391,5 +393,89 @@ pub fn main(sub: &str, argv: &[String]) -> i32 {
             eprintln!("{USAGE}");
             2
         }
+    }
+}
+
+/// Writable roots for the agent sandbox: the workspace, the private temp dir,
+/// then any `--writable` extras. Never the host temp dir.
+fn sandbox_roots(cwd: &Path, private_tmp: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = vec![cwd.to_path_buf(), private_tmp.to_path_buf()];
+    roots.extend(extra.iter().cloned());
+    roots
+}
+
+/// The agent's sandbox policy. The host temp dir stays file-writable (macOS
+/// `mktemp` ignores `TMPDIR`) but its unix sockets are unreachable.
+fn agent_policy(cwd: &Path, private_tmp: &Path, extra: &[PathBuf], network: bool) -> SandboxPolicy {
+    SandboxPolicy {
+        writable_roots: sandbox_roots(cwd, private_tmp, extra),
+        file_only_roots: vec![std::env::temp_dir()],
+        network,
+    }
+}
+
+/// An owner-only (0700) temp directory removed when dropped.
+struct PrivateTmp(PathBuf);
+
+impl PrivateTmp {
+    fn create() -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("barkcli-agent-{}-{nanos}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        b.create(&path)?; // fails if it already exists: never reuse a dir someone else made
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for PrivateTmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_roots_use_private_tmp_not_host_temp_dir() {
+        let cwd = PathBuf::from("/work/proj");
+        let private = PathBuf::from("/tmp/barkcli-agent-x");
+        let roots = sandbox_roots(&cwd, &private, &[PathBuf::from("/extra")]);
+        assert_eq!(roots, vec![cwd, private, PathBuf::from("/extra")]);
+        assert!(!roots.contains(&std::env::temp_dir()), "host temp dir must not be writable: {roots:?}");
+    }
+
+    #[test]
+    fn agent_policy_keeps_host_temp_file_writable_without_sockets() {
+        let policy = agent_policy(&PathBuf::from("/work"), &PathBuf::from("/p"), &[], false);
+        assert_eq!(policy.file_only_roots, vec![std::env::temp_dir()]);
+        assert!(!policy.writable_roots.contains(&std::env::temp_dir()));
+    }
+
+    #[test]
+    fn private_tmp_dir_is_owner_only_and_removed_on_drop() {
+        let path = {
+            let dir = PrivateTmp::create().unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700);
+            }
+            dir.path().to_path_buf()
+        };
+        assert!(!path.exists());
     }
 }

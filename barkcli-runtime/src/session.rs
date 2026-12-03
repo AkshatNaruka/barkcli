@@ -87,9 +87,18 @@ pub struct Toolset {
 impl Toolset {
     /// bash, read, edit, write, search, plan, fetch_spill — in that order.
     pub fn standard(root: PathBuf, sandbox: Arc<OsSandbox>, spill_dir: PathBuf, allow_unsandboxed: bool) -> Toolset {
+        Self::standard_with_tmp(root, sandbox, spill_dir, allow_unsandboxed, None)
+    }
+
+    /// As [`Toolset::standard`], with the shell's `TMPDIR` set to `shell_tmp`.
+    pub fn standard_with_tmp(root: PathBuf, sandbox: Arc<OsSandbox>, spill_dir: PathBuf, allow_unsandboxed: bool, shell_tmp: Option<PathBuf>) -> Toolset {
         let plan = PlanState::default();
+        let mut bash = BashTool::new(root.clone(), Arc::clone(&sandbox));
+        if let Some(dir) = shell_tmp {
+            bash = bash.with_tmpdir(dir);
+        }
         let tools: Vec<Arc<dyn NativeTool>> = vec![
-            Arc::new(BashTool::new(root.clone(), Arc::clone(&sandbox))),
+            Arc::new(bash),
             Arc::new(ReadTool::new(root.clone())),
             Arc::new(EditTool::new(root.clone())),
             Arc::new(WriteTool::new(root.clone())),

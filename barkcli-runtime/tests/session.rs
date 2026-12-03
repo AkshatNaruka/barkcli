@@ -109,7 +109,7 @@ fn session(h: &H, p: &Scripted, budget: BudgetLimits) -> NativeSession {
 }
 
 fn session_with(h: &H, p: &Scripted, config: SessionConfig) -> NativeSession {
-    let sandbox = Arc::new(OsSandbox::none(SandboxPolicy { writable_roots: vec![h.root.clone()], network: false }));
+    let sandbox = Arc::new(OsSandbox::none(SandboxPolicy { writable_roots: vec![h.root.clone()], network: false, ..Default::default() }));
     let tools = Toolset::standard(h.root.clone(), sandbox, h.dir.path().join("spill"), true);
     NativeSession::new(config, Arc::new(p.clone()), h.writer.clone(), h.db.clone(), tools)
 }
