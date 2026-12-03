@@ -137,7 +137,7 @@ export default function FeaturesPage() {
               </div>
               <h2 className="text-2xl md:text-3xl font-bold mb-4">Collective Memory & Git Contribution Graph</h2>
               <p className="text-white/65 leading-relaxed mb-6">
-                Every agent run is recorded as a node in a Git-backed contribution graph. Four tiers of local memory (ephemeral, session, working, long-term) preserve decisions, patterns, and failed hypotheses across sessions. Hybrid BM25 + TF-IDF search retrieves facts offline without external vector databases.
+                Every agent run is recorded as a node in a local contribution graph (.board/runs). Four tiers of local memory (working, short-term, long-term, external) preserve decisions and patterns across sessions. Hybrid BM25 + TF-IDF search retrieves facts offline without external vector databases.
               </p>
               <ul className="space-y-2 text-sm text-white/70 mb-6">
                 <li className="flex items-center gap-2">
@@ -211,7 +211,7 @@ export default function FeaturesPage() {
               </div>
               <p className="text-[#E5AA7A] mb-2">$ barkcli mind sync && barkcli overview</p>
               <p className="text-white/70">Health: 94% · 3 Active Worktrees · 1 Awaiting Review</p>
-              <p className="text-white/50">Next suggested action: dispatch tester for API endpoints</p>
+              <p className="text-white/50">Next suggested action: review the API endpoint card</p>
             </div>
           </div>
         </section>
@@ -271,7 +271,7 @@ export default function FeaturesPage() {
               <ul className="space-y-2 text-sm text-white/70 mb-6">
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  Deterministic, tamper-proof skills.lock committed to Git
+                  skills.lock pinning source, revision and sha256, committed to Git
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -367,7 +367,7 @@ export default function FeaturesPage() {
               </div>
               <h2 className="text-2xl md:text-3xl font-bold mb-4">Codebase Brain & 3D Knowledge Graph</h2>
               <p className="text-white/65 leading-relaxed mb-6">
-                A persistent, self-improving architectural graph representing repository subsystems, modules, services, domain models, APIs, and governing invariants. The Brain strictly filters out ephemeral session activity noise, promoting only verified architectural knowledge with full source code evidence.
+                An architectural graph of repository subsystems (discovered from the workspace) plus curated services, models and invariants with evidence file paths. Planned (M4): structural discovery of services, APIs and models in any repository.
               </p>
               <ul className="space-y-2 text-sm text-white/70 mb-6">
                 <li className="flex items-center gap-2">
@@ -413,7 +413,7 @@ export default function FeaturesPage() {
               </div>
               <h2 className="text-2xl md:text-3xl font-bold mb-4">Auto-Release on Master Merge</h2>
               <p className="text-white/65 leading-relaxed mb-6">
-                Ship every verified improvement immediately. Merges to the master branch trigger an automated release pipeline in GitHub Actions that bumps semantic versions across Cargo crates and Tauri desktop configurations, compiles native binaries, packages ad-hoc signed macOS app bundles, and publishes GitHub Releases.
+                Ship every verified improvement immediately. Merges to the master branch trigger an automated release pipeline in GitHub Actions that bumps semantic versions across Cargo crates and Tauri desktop configurations, and tags the release; native binaries and ad-hoc signed macOS bundles are built by the release workflow, which currently needs a manual dispatch.
               </p>
               <ul className="space-y-2 text-sm text-white/70 mb-6">
                 <li className="flex items-center gap-2">

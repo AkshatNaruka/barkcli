@@ -1,11 +1,52 @@
 #!/usr/bin/env node
 // Fails the site build when a feature claim is not backed by real code and tests.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STATUSES = new Set(["shipped", "partial", "planned"]);
 const MILESTONES = new Set(["M0", "M1", "M2", "M3", "M4", "M5"]);
+
+// Phrases the claims audit (docs/claims-audit.md) disproved. They must not
+// reappear anywhere in site sources or the README.
+export const BANNED_PHRASES = [
+  "git-backed contribution",
+  "backed by git.",
+  "automatically discovers subsystems",
+  "publishes github releases",
+  "--role builder",
+  "builder, tester",
+  "tamper-proof",
+  "self-improving",
+  "cryptographic sha-256",
+  "cryptographic execution proof",
+  "ephemeral, session, working",
+  "pty sessions",
+  "dispatch tester",
+  "structural architecture graph discovering",
+  "hovering over any step reveals",
+  "creates tagged github releases",
+];
+
+export function checkBannedPhrases(files) {
+  const errors = [];
+  for (const { file, text } of files) {
+    const lower = text.toLowerCase();
+    for (const phrase of BANNED_PHRASES) {
+      if (lower.includes(phrase)) errors.push(`${file}: contains disproven claim "${phrase}" (see docs/claims-audit.md)`);
+    }
+  }
+  return errors;
+}
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(tsx?|mdx?)$/.test(name)) out.push(p);
+  }
+  return out;
+}
 
 export function checkClaims({ repoRoot, featuresSource, claims }) {
   const errors = [];
@@ -46,7 +87,10 @@ if (isMain) {
   const repoRoot = resolve(here, "..", "..");
   const featuresSource = readFileSync(join(here, "..", "src", "lib", "features.ts"), "utf8");
   const claims = JSON.parse(readFileSync(join(here, "..", "src", "lib", "claims.json"), "utf8"));
-  const errors = checkClaims({ repoRoot, featuresSource, claims });
+  const sources = [...walk(join(here, "..", "src")), join(repoRoot, "README.md")]
+    .filter((p) => !p.endsWith("claims.json"))
+    .map((p) => ({ file: p.slice(repoRoot.length + 1), text: readFileSync(p, "utf8") }));
+  const errors = [...checkClaims({ repoRoot, featuresSource, claims }), ...checkBannedPhrases(sources)];
   if (errors.length) {
     console.error(`claims check failed (${errors.length}):\n- ${errors.join("\n- ")}`);
     process.exit(1);

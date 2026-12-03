@@ -17,7 +17,7 @@ barkcli is a local-first management layer. Humans write intent, agents propose p
 - **Acceptance Gate Contract**: "Done" strictly means the project's tests (\`cargo test\`, \`pytest\`, \`npm test\`) pass in the worktree. Crashed agents and broken code never merge.
 - **Merge Train**: Passing branches merge sequentially; conflicted branches re-run solo against the updated main branch.
 - **Living Context & 4-Tier Memory**: Self-healing \`project_context.md\` + cross-session gotchas, conventions, and architectural facts.
-- **Deterministic Trust Layer**: \`barkcli guard\` scans for hardcoded secrets and dangerous patterns; \`barkcli receipt show\` provides cryptographic SHA-256 audit receipts.
+- **Deterministic Trust Layer**: \`barkcli guard\` scans for hardcoded secrets and dangerous patterns; \`barkcli receipt show\` provides hash-chained SHA-256 audit receipts (unsigned).
 - **Tasks are YAML files**: Plain version-controlled files (\`.board/*.board\`) in your repository — diff them, merge them, grep them, roll them back with git.
 - **No cloud required**: Zero accounts, zero subscriptions, works fully offline.
 - **Five interfaces over one data source**: CLI, terminal UI (TUI), web app (axum), native macOS app (Tauri), and VS Code extension.

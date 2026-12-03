@@ -54,3 +54,16 @@ test("flags claims for slugs that no longer exist", () => {
   const errors = checkClaims({ repoRoot: root, featuresSource: features, claims });
   assert.ok(errors.some((e) => e.includes("ghost") && e.includes("not in features.ts")));
 });
+
+import { checkBannedPhrases } from "./check-claims.mjs";
+
+test("flags phrases the claims audit disproved, case-insensitively", () => {
+  const errors = checkBannedPhrases([
+    { file: "a.tsx", text: "Every run is a node in a Git-backed contribution graph." },
+    { file: "b.md", text: "Assign roles (builder, Tester, reviewer)" },
+    { file: "c.ts", text: "Honest copy only." },
+  ]);
+  assert.ok(errors.some((e) => e.includes("a.tsx") && e.toLowerCase().includes("git-backed contribution")), errors.join("\n"));
+  assert.ok(errors.some((e) => e.includes("b.md")), errors.join("\n"));
+  assert.ok(!errors.some((e) => e.includes("c.ts")));
+});

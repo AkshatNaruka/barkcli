@@ -323,7 +323,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-green-500/20 to-emerald-500/20",
     iconName: "Bot",
     overview:
-      "Coordinate multiple coding agents working in parallel. barkcli manages task claiming, worker heartbeat leasing, role assignment (builder, tester, reviewer), and enforces acceptance testing before any task is marked done.",
+      "Coordinate multiple coding agents working in parallel. barkcli manages task claiming, worker heartbeat leasing, role assignment (builder, reviewer, QA), and enforces acceptance testing before any task is marked done.",
     capabilities: [
       "Task claiming protocol with heartbeat leases to prevent duplicate work",
       "LeanToken code-index evidence with automated board & session artifact blacklisting",
@@ -450,7 +450,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-amber-500/20 to-emerald-500/20",
     iconName: "Rocket",
     overview:
-      "Ship updates with zero release overhead. When PRs or commits land in the master branch, GitHub Actions automatically calculates semantic version bumps across all workspace manifests, compiles native binaries for macOS, Linux, and Windows, ad-hoc signs desktop app bundles, and creates tagged GitHub Releases with automated notes.",
+      "Ship updates with zero release overhead. When PRs or commits land in the master branch, GitHub Actions bumps the patch version across all workspace manifests and pushes a tag with automated notes. Building native binaries and ad-hoc signed desktop bundles runs in the release workflow, which currently needs a manual dispatch.",
     capabilities: [
       "Automated semver version bumping across Cargo workspace manifests and Tauri desktop configuration",
       "Multi-platform compilation: macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), Windows (x64)",
@@ -495,7 +495,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-indigo-500/20 to-purple-500/20",
     iconName: "Bot",
     overview:
-      "Threads give developers and autonomous agents a persistent workspace for multi-turn collaboration. Every action taken by an agent is tracked along an interactive vertical dashed timeline on the left rail. Hovering over any step reveals what happened at that exact execution checkpoint—including modified files, shell runs, and tool outputs. A top-level floating surface launcher connects directly to terminals, files, diffs, pull requests, and the inbuilt browser.",
+      "Threads give developers and autonomous agents a persistent workspace for multi-turn collaboration. Each turn is tracked along an interactive vertical dashed timeline on the left rail; hovering a turn shows its prompt, status, files changed and diff stats. A floating surface launcher opens terminals, files, diffs and the inbuilt browser.",
     capabilities: [
       "Vertical dashed timeline of turns; hover shows prompt, status, files changed and diff stats",
       "Floating surface launcher with fast single-key hotkeys (Browser, Terminal, Files, Diff)",

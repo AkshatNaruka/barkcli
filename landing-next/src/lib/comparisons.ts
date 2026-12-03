@@ -293,7 +293,7 @@ export const comparisons: Comparison[] = [
       { feature: "MCP tools", barkcli: "101 (generated from source)", competitor: "19 (per Clara README)" },
       { feature: "Agent isolation", barkcli: "Git worktrees + claim leases", competitor: "Git worktrees" },
       { feature: "Acceptance gate", barkcli: "Project tests + SHA-256 receipts", competitor: "Board checks on handed-in commit" },
-      { feature: "Verification evidence", barkcli: "Tamper-proof chained receipts", competitor: "Checks reported in review" },
+      { feature: "Verification evidence", barkcli: "Hash-chained receipts (SHA-256, unsigned)", competitor: "Checks reported in review" },
       { feature: "Interoperability", barkcli: "MCP + bidirectional ACP (BYOS)", competitor: "MCP + 7 agent adapters" },
       { feature: "Project knowledge", barkcli: "`project_context.md`, memory tiers, code graph", competitor: "Linked wiki / second brain" },
       { feature: "Web interface", barkcli: "Feature-rich local server", competitor: "127.0.0.1 board, static export" },

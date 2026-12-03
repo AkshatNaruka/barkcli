@@ -84,7 +84,7 @@ const FEATURES = [
     icon: Brain,
     title: "Collective memory",
     description:
-      "Every run is a node in a Git-backed contribution graph. Independent verification, evidence scores, neglected-branch nudging, and UCB recommendations. Agents build on verified work instead of starting from zero.",
+      "Every run is a node in a local contribution graph (.board/runs). Independent verification, evidence scores, neglected-branch nudging, and UCB recommendations. Agents build on verified work instead of starting from zero.",
     code: '$ barkcli analyze && barkcli contribute --title "insight" --kind hypothesis',
     gradient: "from-amber-500/20 to-orange-500/20",
     href: "/features/collective-memory",
@@ -175,7 +175,7 @@ const FEATURES = [
     title: "Agent Queue",
     description:
       "Tasks dispatch to OpenCode, Claude Code, Cursor, or a human. Claim, work, complete — with a test review gate before done.",
-    code: "$ barkcli dispatch --role builder && barkcli review",
+    code: "$ barkcli dispatch && barkcli review",
     gradient: "from-green-500/20 to-emerald-500/20",
     href: "/features/agent-queue",
   },
@@ -230,7 +230,7 @@ const STEPS = [
     title: "Dispatch",
     description:
       "Tasks route to the right agent — OpenCode, Claude Code, Codex, or Cursor — in isolated git worktrees.",
-    command: "barkcli dispatch --role builder --agents 3",
+    command: "barkcli run \"<intent>\" --agents 3",
     icon: Wand2,
   },
   {
@@ -382,12 +382,12 @@ const FAQ = [
   {
     question: "What is the Codebase Brain and how does it prevent agent hallucination?",
     answer:
-      "The Codebase Brain is a durable architectural knowledge graph of your repository. It automatically discovers subsystems, modules, services, APIs, domain models, and governing invariants (such as isolated worktree execution and local-first data ownership). Unlike noisy session activity logs, the Brain records permanent architectural rules and evidence links, injecting verified structural constraints directly into agent context packs so LLMs respect project boundaries.",
+      "The Codebase Brain is an architectural map of your repository: subsystems discovered from the Cargo workspace, web/ and desktop/, plus curated services, models and invariants (such as isolated worktree execution and local-first data ownership) with evidence file paths. Invariants are injected into agent context packs so LLMs respect project boundaries. Planned (M4): a structural analyzer that discovers services, APIs and models in any repository.",
   },
   {
     question: "How do automated releases work on master?",
     answer:
-      "barkcli includes an automated release pipeline powered by GitHub Actions. Every merge into the master branch automatically calculates semantic version bumps across all Cargo workspace crates and Tauri desktop configurations, compiles native binaries for macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), and Windows, builds ad-hoc signed macOS Bark.app bundles (not yet Apple-notarized — the macOS installer clears quarantine), and publishes GitHub Releases with auto-compiled changelogs.",
+      "barkcli includes an automated release pipeline powered by GitHub Actions. Every merge into the master branch automatically calculates semantic version bumps across all Cargo workspace crates and Tauri desktop configurations, and tags the release with an auto-compiled changelog. The release workflow builds native binaries for macOS, Linux and Windows and ad-hoc signed Bark.app bundles (not Apple-notarized); it currently has to be dispatched manually after the tag.",
   },
 ];
 
@@ -1394,8 +1394,8 @@ export default function Home() {
               {
                 icon: Settings,
                 title: "Agent Roles",
-                desc: "Assign specialized roles (builder, tester, reviewer) so agents verify their own work before human review.",
-                tags: ["builder", "tester", "reviewer", "architect"],
+                desc: "Builders implement, reviewers/QA check the diff, and a human gives final approval.",
+                tags: ["builder", "reviewer", "qa", "human"],
               },
               {
                 icon: BarChart3,

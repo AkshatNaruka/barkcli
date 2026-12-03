@@ -18,7 +18,7 @@ const STEPS = [
     title: "Work splits into isolated attempts",
     body:
       "The spec becomes child tasks, and each task gets its own git worktree and branch. Three agents can edit the same repository at once without touching your checkout or each other.",
-    proof: "barkcli dispatch --role builder --agents 3",
+    proof: "barkcli run \"<intent>\" --agents 3",
     chips: ["3 worktrees", "own branch", "no lock collisions"],
   },
   {

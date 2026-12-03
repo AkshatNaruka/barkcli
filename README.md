@@ -75,8 +75,8 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 | 🌐 **Inbuilt Web Browser** | Embedded browser preview surface: test and interact with local development servers (`http://localhost:*`), preview web apps, and inspect documentation directly inside Bark. |
 | 🚀 **Floating Surface Launcher** | Fast launcher menu to open Browser, Terminal, Files, Diff, Receipt, Plan and Eval panes in clean, closable tabs. |
 | 📊 **Modern T3-Style Analytics** | Interactive column throughput and effort metrics with SVG linear gradients, view filters (`All`, `Cards`, `Effort`), glassmorphic tooltips, and Donut priority charts with centered totals. |
-| 🧠 **Codebase Brain (3D & 2D)** | Structural architecture graph discovering subsystems, modules, services, APIs, and invariants. Rendered in glowing 3D Orbit, 2D Flow, and contribution timeline. |
-| 🛡 **Deterministic Trust Layer** | `barkcli guard` pre-merge security scan (secrets, dangerous patterns, missing tests) + cryptographic SHA-256 receipts (`barkcli receipt show`) proving who built what and what passed. |
+| 🧠 **Codebase Brain (3D & 2D)** | Architecture graph: subsystems discovered from the workspace plus curated services and invariants (Planned (M4): structural discovery in any repo). Rendered in 3D Orbit, 2D Flow, and contribution timeline. |
+| 🛡 **Deterministic Trust Layer** | `barkcli guard` pre-merge security scan (secrets, dangerous patterns, missing tests) + hash-chained SHA-256 receipts (`barkcli receipt show`, unsigned) recording who built what and what passed. |
 | 🤖 **Autonomous Autopilot Loop** | `barkcli run "<intent>" --agents 3 --yes` — parallel agents in isolated git worktrees, your project's tests as the gate, and an atomic merge train for passing branches. |
 | ⚡ **Living Context Engine** | Self-healing `project_context.md` auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. Reading it costs ~57× fewer tokens than cold exploration on this repo (a token proxy, not an outcome measure — see Benchmarks). |
 | 🛠 **MCP Server (101 Tools)** | First-class JSON-RPC 2.0 server for Claude Code, OpenCode, Codex, and Cursor covering boards, cards, tasks, memory, specs, and orchestration. |
@@ -263,7 +263,7 @@ barkcli add "Fix login bug" -p high -l auth
 barkcli list
 barkcli move fix-login-bug doing
 barkcli guard                        # Deterministic security & test gate check
-barkcli receipt show fix-login-bug   # Cryptographic execution proof
+barkcli receipt show fix-login-bug   # Hash-chained execution receipt
 barkcli done fix-login-bug
 ```
 
