@@ -63,6 +63,7 @@ crates = [
     "barkcli-graph/Cargo.toml",
     "barkcli-kernel/Cargo.toml",
     "barkcli-protocol/Cargo.toml",
+    "barkcli-runtime/Cargo.toml",
     "barkcli-sandbox/Cargo.toml",
     "barkcli-tui/Cargo.toml",
     "barkcli-server/Cargo.toml",
