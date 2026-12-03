@@ -1,0 +1,19 @@
+# Preregistered before running. Do not edit after the first trial starts.
+name = "m0-dev-baseline"
+dataset = "terminal-bench/terminal-bench@2.0"   # confirm exact id via `harbor datasets list`; NEVER 4.1 or terminal-bench-cpu@4.1.0
+model = "deepseek-v4-flash"                     # record the dated snapshot id in bench/README.md before running
+effort = "max"
+trials_per_task = 3
+environment = "modal"
+timeouts = "dataset defaults"
+web_search = false
+budget_usd_per_arm = 150
+errors_score_zero = true
+infra_rerun_rule = "rerun a trial only if Harbor reports an environment build failure before the agent starts; same rule for all arms"
+
+[arms.claude-code]
+agent = "claude-code"
+env = { ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic", ANTHROPIC_MODEL = "deepseek-v4-flash", ANTHROPIC_SMALL_FAST_MODEL = "deepseek-v4-flash" }
+
+[arms.dsh]
+agent = "barkcli_bench.dsh_agent:DshAgent"
