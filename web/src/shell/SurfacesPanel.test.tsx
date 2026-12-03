@@ -167,10 +167,10 @@ describe("SurfacesPanel", () => {
     expect(screen.getByRole("button", { name: /^Terminal/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Files/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Diff/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Pull request[A-Z]?$/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Linked pull requests/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Plan/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Evidence/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Checks/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Device/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Side chat/i })).toBeInTheDocument();
   });
 
   it("keeps the plus button out of the tab strip's scroll area", () => {
@@ -195,10 +195,40 @@ describe("SurfacesPanel", () => {
     await user.click(screen.getByRole("button", { name: /^Diff/i }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("diff");
 
-    await user.click(screen.getByRole("button", { name: /^Pull request[A-Z]?$/i }));
+    await user.click(screen.getByRole("button", { name: /^Evidence/i }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("receipt");
 
     await user.click(screen.getByRole("button", { name: /^Device/i }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("eval");
+  });
+
+  it("launcher letters open what their labels say", () => {
+    const handlers = renderPanel({ thread: threadWithData });
+    const body = screen.getByLabelText("Thread surfaces").querySelector(".surfaces-list-body")!;
+    for (const [key, tab] of [["P", "plan"], ["E", "receipt"], ["K", "gate"], ["M", "eval"], ["D", "diff"], ["F", "context"]]) {
+      handlers.onSelectThread.mockClear();
+      fireEvent.keyDown(body, { key });
+      expect(handlers.onSelectThread).toHaveBeenCalledWith(tab);
+    }
+    expect(screen.queryByText("Pull request")).toBeNull();
+    expect(screen.queryByText("Side chat")).toBeNull();
+  });
+
+  it("plus menu accepts letter keys", async () => {
+    const handlers = renderPanel({ thread: threadWithData });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Open a surface" }));
+    expect(screen.getByRole("menu", { name: "Surfaces menu" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "e" });
+    expect(handlers.onSelectThread).toHaveBeenCalledWith("receipt");
+    expect(screen.queryByRole("menu", { name: "Surfaces menu" })).toBeNull();
+  });
+
+  it("shows no placeholder stats without data", () => {
+    renderPanel();
+    const text = screen.getByLabelText("Thread surfaces").textContent || "";
+    for (const fake of ["1616", "Try reading screenshots", "this sessions are r", "4884e85e", "Antigravity"]) {
+      expect(text).not.toContain(fake);
+    }
   });
 });

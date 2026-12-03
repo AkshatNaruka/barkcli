@@ -497,23 +497,56 @@
     ]
   },
   "interactive-threads": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "web/src/threads/ThreadGutterTimeline.tsx",
       "web/src/shell/SurfacesPanel.tsx",
-      "barkcli-core/src/threads/mod.rs"
+      "web/src/shell/InspectorPane.tsx",
+      "barkcli-core/src/runtime/store.rs",
+      "barkcli-core/src/threads"
     ],
     "tests": [
       {
         "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
-        "name": "renders the vertical dashed line and tick elements"
+        "name": "hover shows status and file count"
+      },
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "draws a dashed rail"
+      },
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "does not borrow the last run for turns without one"
+      },
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "matches a turn to its run by run_id"
+      },
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "displays hover card with thread details on mouse move"
+      },
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "renders navigation buttons and supports keyboard navigation"
       },
       {
         "file": "web/src/shell/SurfacesPanel.test.tsx",
-        "name": "supports surface letter activation and Escape"
+        "name": "launcher letters open what their labels say"
+      },
+      {
+        "file": "web/src/shell/SurfacesPanel.test.tsx",
+        "name": "plus menu accepts letter keys"
+      },
+      {
+        "file": "web/src/shell/SurfacesPanel.test.tsx",
+        "name": "shows no placeholder stats without data"
+      },
+      {
+        "file": "web/src/shell/InspectorPane.test.tsx",
+        "name": "renders multi-tab bar with close buttons and floating selection menu on plus button"
       }
-    ],
-    "gap": "The timeline is per turn (prompt, files changed, diff stats), not per tool step. The launcher's 'Pull request' opens the receipt pane on click but the plan pane via the P key; 'Device' opens the eval pane; 'Side chat' opens the plan pane. CLI sample outputs are invented."
+    ]
   },
   "inbuilt-browser": {
     "status": "partial",

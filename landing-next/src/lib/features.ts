@@ -549,41 +549,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Interactive Threads & Timeline",
     category: "Agent Collaboration & Surfaces",
     description:
-      "Multi-turn agent threads with live tool-calling streams, a left-rail dashed timeline scrubber to inspect earlier execution checkpoints, and floating surface launcher.",
-    code: "$ barkcli serve --open # then launch thread or surface",
+      "Each card is a thread: your prompts, the agent's replies and every run, stored locally. A dashed timeline on the left marks each turn; hover one to see its status, duration, diff stats and files changed.",
+    code: "$ barkcli serve --open",
     gradient: "from-indigo-500/20 to-purple-500/20",
     iconName: "Bot",
     overview:
-      "Threads give developers and autonomous agents a persistent workspace for multi-turn collaboration. Each turn is tracked along an interactive vertical dashed timeline on the left rail; hovering a turn shows its prompt, status, files changed and diff stats. A floating surface launcher opens terminals, files, diffs and the inbuilt browser.",
+      "Threads keep the conversation and the work together. Thread events are appended to files in `.board/threads/` and runs to `.board/runs/`, on your machine. In the web and desktop app, a dashed rail beside the transcript has one tick per turn: hover or arrow through it to preview a turn, click to jump to it. The surfaces panel opens the plan, changes, checks, evidence, files, terminal, browser and device preview as closable tabs, each with a single-letter key.",
     capabilities: [
-      "Vertical dashed timeline of turns; hover shows prompt, status, files changed and diff stats",
-      "Floating surface launcher with fast single-key hotkeys (Browser, Terminal, Files, Diff)",
-      "Multi-turn streaming transcripts with collapsible thought processes and shell outputs",
-      "Tabbed surface management with clean close buttons and background task persistence",
-      "Automatic recovery and state synchronization across thread lifecycles",
+      "Dashed turn timeline: one tick per prompt; hover shows the prompt, reply, run status, duration, +/− lines and the number of files changed",
+      "A turn shows only its own run (matched by run id) — never details borrowed from another run",
+      "Keyboard: ↑/↓, Home/End and Enter on the timeline",
+      "Surface launcher with letter keys — B Browser, T Terminal, F Files, D Diff, P Plan, E Evidence, K Checks, M Device — also inside the + menu",
+      "Surfaces open as tabs with close buttons",
+      "Thread events and runs are stored locally under `.board/`",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        desc: "Launch web/desktop app with interactive thread surfaces.",
+        desc: "Open the app; each card's thread shows the timeline and surfaces.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
       {
-        cmd: "barkcli run \"implement OAuth2 refresh flow\" --agents 2",
-        desc: "Autonomous thread run with live streaming step timeline.",
+        cmd: 'barkcli run "Add a health check endpoint" --agents 2 --yes',
+        desc: "A run appends its events to the card's thread, which the timeline then shows.",
       },
     ],
     architecture: [
       {
-        title: "Step Timeline Indexer",
-        description: "Captures step indices, source annotations, tool names, and affected file paths in real-time, feeding the interactive hover scrubber.",
+        title: "Turn timeline",
+        description: "Groups thread events into turns at each user message and matches each turn to its run by run id (falling back to position only when events carry no run id).",
       },
       {
-        title: "Floating Surface Dispatcher",
-        description: "Decouples workbench views into persistent tabs with isolated keyboard shortcuts, iframe/terminal shells, and git state bindings.",
-      },
-      {
-        title: "Multi-Turn Context Preservation",
-        description: "Thread memory and session history are saved to disk with zero cloud transmission, ensuring complete privacy and offline reproducibility.",
+        title: "Surfaces panel",
+        description: "One list of surfaces drives the buttons, the + menu and the letter keys, so a key always opens what its label says.",
       },
     ],
     docsHref: "/docs/interfaces",

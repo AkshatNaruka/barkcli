@@ -90,15 +90,15 @@ export const SURFACE_ITEMS: SurfaceItem[] = [
   },
   {
     id: "receipt",
-    label: "Pull request",
-    icon: (s = 14) => <Icon name="branch" size={s} />,
-    letter: "P",
+    label: "Evidence",
+    icon: (s = 14) => <Icon name="checkSquare" size={s} />,
+    letter: "E",
   },
   {
     id: "gate",
-    label: "Linked pull requests",
-    icon: (s = 14) => <Icon name="link" size={s} />,
-    letter: "L",
+    label: "Checks",
+    icon: (s = 14) => <Icon name="check" size={s} />,
+    letter: "K",
   },
   {
     id: "device",
@@ -123,9 +123,9 @@ export const SURFACE_ITEMS: SurfaceItem[] = [
   },
   {
     id: "plan",
-    label: "Side chat",
-    icon: (s = 14) => <Icon name="comment" size={s} />,
-    letter: "S",
+    label: "Plan",
+    icon: (s = 14) => <Icon name="list" size={s} />,
+    letter: "P",
   },
 ];
 
@@ -148,8 +148,8 @@ export function getTabDisplay(id: string) {
       };
     case "receipt":
       return {
-        label: "Pull request",
-        icon: <Icon name="branch" size={12} className="text-muted-strong" />,
+        label: "Evidence",
+        icon: <Icon name="checkSquare" size={12} className="text-muted-strong" />,
       };
     case "browser":
       return {
@@ -1015,7 +1015,7 @@ export function InspectorPane({
           </button>
 
           {surfaceMenuOpen && (
-            <div className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+            <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
               <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
                   <button

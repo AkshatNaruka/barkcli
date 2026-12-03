@@ -291,14 +291,15 @@ describe("InspectorPane", () => {
     await user.click(plusBtn);
 
     // Verify all 8 options in floating menu
-    expect(screen.getByRole("button", { name: /^Browser/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Terminal/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Files/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Diff/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Pull request/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Linked pull requests/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Device/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Side chat/i })).toBeInTheDocument();
+    const menu = within(screen.getByRole("menu", { name: "Surfaces menu" }));
+    expect(menu.getByRole("button", { name: /^Browser/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Terminal/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Files/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Diff/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Evidence/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Checks/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Device/i })).toBeInTheDocument();
+    expect(menu.getByRole("button", { name: /^Plan/i })).toBeInTheDocument();
 
     // Clicking Browser opens Browser surface tab
     await user.click(screen.getByRole("button", { name: /^Browser/i }));
