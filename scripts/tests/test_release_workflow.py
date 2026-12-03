@@ -14,6 +14,8 @@ def needs_of(job):
     m = re.search(rf"\n  {job}:\n(?:    .*\n|\n)*?    needs: \[?([^\]\n]*)\]?\n", wf)
     return {s.strip() for s in m.group(1).split(",")} if m else None
 
+need(re.search(r"\nconcurrency:\n  group: release-\$\{\{[^\n]*\}\}\n  cancel-in-progress: false\n", wf) is not None,
+     "release.yml needs a per-version concurrency group that never cancels a running release")
 need("x86_64-pc-windows-msvc" not in wf, "Windows CLI build must be removed (out of scope v1)")
 need("build-windows-app:" not in wf, "Windows app job must be removed")
 for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"]:

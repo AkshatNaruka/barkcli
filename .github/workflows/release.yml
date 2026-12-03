@@ -11,6 +11,12 @@ on:
         required: false
         type: string
 
+# One run per version: a re-dispatch of the same tag queues behind the running
+# release instead of racing it for the same assets. Never cancel a release.
+concurrency:
+  group: release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
 
