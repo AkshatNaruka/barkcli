@@ -1,0 +1,1144 @@
+//! Server tests (moved verbatim from lib.rs in M4b; pure move).
+
+use super::*;
+use axum::body::to_bytes;
+use tower::ServiceExt;
+
+/// Every `.route(path, methods)` in the production router assembly, one
+/// normalized line each, sorted. Pins paths *and* handler bindings so the
+/// server split (M4b) is provably a pure move.
+fn route_table_from_source(src: &str) -> Vec<String> {
+    let start = src.find("pub async fn run_with_shutdown").expect("router fn");
+    let body = &src[start..];
+    let end = body.find("\n}\n").expect("router fn end");
+    let body = &body[..end];
+    let mut out = Vec::new();
+    let mut rest = body;
+    while let Some(i) = rest.find(".route(") {
+        let after = &rest[i + ".route(".len()..];
+        let mut depth = 1usize;
+        let mut j = 0usize;
+        for (k, c) in after.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        j = k;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let inner: String = after[..j].split_whitespace().collect::<Vec<_>>().join(" ");
+        out.push(inner);
+        rest = &after[j..];
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn route_table_snapshot() {
+    let routes = route_table_from_source(include_str!("lib.rs")).join("\n") + "\n";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/route_table.snapshot");
+    if std::env::var_os("BARK_UPDATE_SNAPSHOT").is_some() {
+        std::fs::write(path, &routes).unwrap();
+    }
+    let expected = std::fs::read_to_string(path).expect("committed snapshot");
+    assert_eq!(routes, expected, "route table changed; if intended, rerun with BARK_UPDATE_SNAPSHOT=1");
+    assert!(routes.lines().count() >= 200, "parser found too few routes");
+}
+
+#[test]
+fn steer_reports_not_delivered() {
+    let body = steer_response_body("sess-x", "focus on tests");
+    assert_eq!(body["delivered"], false);
+    assert!(body["reason"].as_str().unwrap().contains("no live input channel"));
+    assert_eq!(body["guidance"], "focus on tests");
+}
+
+fn test_state(token: Option<&str>) -> Arc<AppState> {
+    let (tx, _) = broadcast::channel(8);
+    let (thread_tx, _) = broadcast::channel(8);
+    Arc::new(AppState {
+        board_name: None,
+        host: "127.0.0.1".into(),
+        token: token.map(str::to_string),
+        tx,
+        thread_tx,
+        code_cache: Arc::new(Mutex::new(None)),
+        chat: Arc::new(StdMutex::new(HashMap::new())),
+        voice_recording: Arc::new(StdMutex::new(None)),
+        started_at: Instant::now(),
+    })
+}
+
+/// The real auth middleware around the ping route plus a protected control
+/// route, so the public-route exemption is exercised, not just the handler.
+fn test_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/ping", get(ping_handler))
+        .route("/api/config", get(|| async { "config" }))
+        // B5.4: representative high-risk surfaces (dummy handlers; auth_layer exercised)
+        .route("/api/exec", post(|| async { "exec-ok" }))
+        .route("/api/repo/file", get(|| async { "repo-ok" }))
+        .route("/api/git/push", post(|| async { "push-ok" }))
+        .route("/ws", get(|| async { "ws-ok" }))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .with_state(state)
+}
+
+fn get_request(uri: &str) -> Request {
+    Request::builder()
+        .uri(uri)
+        .body(axum::body::Body::empty())
+        .unwrap()
+}
+
+#[test]
+fn pending_question_event_prefers_the_newest_unanswered_question() {
+    use barkcli_core::threads::{ThreadEvent, ThreadEventKind};
+
+    let asked = ThreadEvent::new("card-1", ThreadEventKind::Question, "opencode", "first?", None);
+    let mut answer = ThreadEvent::new("card-1", ThreadEventKind::Answer, "you", "yes", None);
+    answer.parent_event_id = Some(asked.id.clone());
+    let newer = ThreadEvent::new("card-1", ThreadEventKind::Question, "opencode", "second?", None);
+
+    let events = vec![asked.clone(), answer, newer.clone()];
+    let pending = pending_question_event(&events, None).expect("a pending question");
+    assert_eq!(pending.id, newer.id);
+
+    // An explicit id wins over "newest", so a retry cannot land elsewhere.
+    let explicit = pending_question_event(&events, Some(&asked.id)).expect("explicit question");
+    assert_eq!(explicit.id, asked.id);
+}
+
+#[test]
+fn pending_question_event_is_none_when_everything_is_answered() {
+    use barkcli_core::threads::{ThreadEvent, ThreadEventKind};
+
+    let asked = ThreadEvent::new("card-1", ThreadEventKind::Question, "opencode", "q?", None);
+    let mut answer = ThreadEvent::new("card-1", ThreadEventKind::Answer, "you", "a", None);
+    answer.parent_event_id = Some(asked.id.clone());
+
+    let events = vec![asked, answer];
+    assert!(pending_question_event(&events, None).is_none());
+}
+
+#[test]
+fn pending_question_event_ignores_a_non_question_reply_and_unknown_ids() {
+    use barkcli_core::threads::{ThreadEvent, ThreadEventKind};
+
+    let asked = ThreadEvent::new("card-1", ThreadEventKind::Question, "opencode", "q?", None);
+    let mut stray = ThreadEvent::new("card-1", ThreadEventKind::Answer, "you", "a", None);
+    stray.parent_event_id = Some("evt_missing".into());
+
+    let events = vec![asked.clone(), stray];
+    assert_eq!(pending_question_event(&events, None).map(|e| e.id.clone()), Some(asked.id));
+    assert!(pending_question_event(&events, Some("evt_nope")).is_none());
+}
+
+#[test]
+fn ping_payload_matches_contract() {
+    let now = DateTime::parse_from_rfc3339("2026-10-26T12:41:07.412900Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let payload = ping_payload(Instant::now(), now);
+
+    assert_eq!(payload.status, "ok");
+    assert_eq!(payload.version, env!("CARGO_PKG_VERSION"));
+    // Exactly millisecond precision, UTC, `Z` suffix.
+    assert_eq!(payload.timestamp, "2026-10-26T12:41:07.412Z");
+    assert!(payload.timestamp.ends_with('Z'));
+
+    let parsed = DateTime::parse_from_rfc3339(&payload.timestamp).unwrap();
+    assert_eq!(parsed.timestamp_millis(), now.timestamp_millis());
+    assert_eq!(payload.uptime_seconds, 0);
+}
+
+#[tokio::test]
+async fn ping_route_is_public_and_uncacheable() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/api/ping")).await.unwrap();
+
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["status"], "ok");
+    assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    assert!(value["uptime_seconds"].is_u64());
+    let timestamp = value["timestamp"].as_str().unwrap();
+    assert!(DateTime::parse_from_rfc3339(timestamp).is_ok());
+    assert!(timestamp.ends_with('Z'));
+}
+
+#[tokio::test]
+async fn ping_exemption_does_not_leak_to_other_api_routes() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/api/config")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn ping_exemption_is_exact_literal_not_a_prefix() {
+    // `/api/ping/...` must stay protected so the public exemption cannot be
+    // widened into a hole for future sub-routes.
+    for uri in ["/api/ping/", "/api/ping/extra", "/api/pingx"] {
+        let app = test_router(test_state(Some("secret")));
+        let res = app.oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{} leaked", uri);
+    }
+}
+
+#[tokio::test]
+async fn ping_ignores_a_bogus_token_query_param() {
+    // Public means public: a stale `?token=` from a browser must not 401.
+    let app = test_router(test_state(Some("secret")));
+    let res = app
+        .oneshot(get_request("/api/ping?token=stale"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ping_timestamp_is_the_current_time() {
+    let app = test_router(test_state(Some("secret")));
+    let before = Utc::now();
+    let res = app.oneshot(get_request("/api/ping")).await.unwrap();
+    let after = Utc::now();
+
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ts = DateTime::parse_from_rfc3339(value["timestamp"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+
+    // Freshly stamped, not a cached/constant value, and not in the future.
+    // The payload truncates to milliseconds, so allow 1 ms of rounding.
+    assert!(
+        ts.timestamp_millis() >= before.timestamp_millis() - 1,
+        "timestamp {} predates the request",
+        ts
+    );
+    assert!(
+        ts.timestamp_millis() <= after.timestamp_millis(),
+        "timestamp {} is in the future",
+        ts
+    );
+    assert!((after - ts).num_seconds() < 1);
+}
+
+#[tokio::test]
+async fn ping_uptime_reflects_process_age() {
+    let started = Instant::now()
+        .checked_sub(std::time::Duration::from_secs(90))
+        .expect("platform clock supports subtraction");
+    let payload = ping_payload(started, Utc::now());
+    assert!(
+        payload.uptime_seconds >= 90,
+        "uptime {} should count from process start",
+        payload.uptime_seconds
+    );
+}
+
+#[tokio::test]
+async fn ping_head_returns_headers_only() {
+    // Uptime monitors often probe with HEAD; axum's `get` route serves it.
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("HEAD")
+        .uri("/api/ping")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    assert!(body.is_empty(), "HEAD must not carry a body");
+}
+
+#[tokio::test]
+async fn cross_origin_csrf_rejected_on_localhost() {
+    let app = test_router(test_state(None));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/config")
+        .header(header::HOST, "localhost:4321")
+        .header(header::ORIGIN, "http://evil.com")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn loopback_origin_accepted_on_localhost() {
+    let app = test_router(test_state(None));
+    let req = Request::builder()
+        .method("GET")
+        .uri("/api/config")
+        .header(header::HOST, "localhost:4321")
+        .header(header::ORIGIN, "http://127.0.0.1:4321")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+/// B5.1 / N5: invalid bearer token must not access protected API when token is configured.
+#[tokio::test]
+async fn protected_route_rejects_invalid_bearer_token() {
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("GET")
+        .uri("/api/config")
+        .header(header::AUTHORIZATION, "Bearer wrong")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// B5.1 / N6: valid bearer token grants access to protected API.
+#[tokio::test]
+async fn protected_route_accepts_valid_bearer_token() {
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("GET")
+        .uri("/api/config")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+/// B5.2 / N7: query token accepted for compatibility (transitional; leaks via URL/logs).
+#[tokio::test]
+async fn protected_route_accepts_valid_query_token_transitional() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app
+        .oneshot(get_request("/api/config?token=secret"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+/// B5.4 / N10: high-risk exec surface requires auth when token is configured.
+#[tokio::test]
+async fn sensitive_exec_rejects_without_token() {
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/exec")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// B5.4: repo read and git mutation surfaces require auth when token is configured.
+#[tokio::test]
+async fn sensitive_repo_and_git_mutation_reject_without_token() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/api/repo/file")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/git/push")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// B5.5 / N9: websocket upgrade path is protected by auth layer when token configured.
+#[tokio::test]
+async fn ws_upgrade_rejects_without_token() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/ws")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[test]
+fn sanitize_name_rejects_path_traversal() {
+    assert!(sanitize_name("..").is_err());
+    assert!(sanitize_name(".").is_err());
+    assert!(sanitize_name("../board").is_err());
+    assert!(sanitize_name("board/child").is_err());
+    assert!(sanitize_name(".hidden").is_err());
+    assert!(sanitize_name("trailing.").is_err());
+    assert_eq!(sanitize_name("main").unwrap(), "main");
+    assert_eq!(sanitize_name("my-board_v1").unwrap(), "my-board_v1");
+}
+
+#[test]
+fn ping_payload_exposes_only_liveness_fields() {
+    // No board, config, or filesystem data may appear on the public route.
+    let value = serde_json::to_value(ping_payload(Instant::now(), Utc::now())).unwrap();
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["status", "timestamp", "uptime_seconds", "version"]);
+    assert_eq!(value["status"], "ok");
+}
+
+#[test]
+fn sanitize_accepts_safe_names() {
+    assert!(sanitize_name("dev").is_ok());
+    assert!(sanitize_name("my-board_2").is_ok());
+    assert!(sanitize_name("a.b-c").is_ok());
+    assert!(sanitize_name(&"x".repeat(64)).is_ok());
+}
+
+#[test]
+fn sanitize_rejects_traversal() {
+    assert!(sanitize_name("").is_err());
+    assert!(sanitize_name("../etc/passwd").is_err());
+    assert!(sanitize_name("../../x").is_err());
+    assert!(sanitize_name("/etc/passwd").is_err());
+    assert!(sanitize_name("a/b").is_err());
+    assert!(sanitize_name("a\\b").is_err());
+    assert!(sanitize_name("x\0y").is_err());
+    assert!(sanitize_name(&"x".repeat(65)).is_err());
+    assert!(sanitize_name("dev board").is_err());
+    assert!(sanitize_name("dev:board").is_err());
+}
+
+#[test]
+fn const_eq_compares_securely() {
+    assert!(const_eq("abc", "abc"));
+    assert!(!const_eq("abc", "abd"));
+    assert!(!const_eq("abc", "ab"));
+    assert!(!const_eq("", "a"));
+    assert!(const_eq("", ""));
+}
+
+#[test]
+fn percent_decode_handles_encoded() {
+    assert_eq!(percent_decode("hello"), "hello");
+    assert_eq!(percent_decode("a%20b"), "a b");
+    assert_eq!(percent_decode("%2Fetc%2Fpasswd"), "/etc/passwd");
+    assert_eq!(percent_decode("100%25"), "100%");
+    assert_eq!(percent_decode("bad%zz"), "bad%zz");
+    assert_eq!(percent_decode("+"), "+");
+}
+
+#[test]
+fn route_scope_classifies_sensitive_surfaces() {
+    assert_eq!(route_scope("GET", "/api/ping"), AuthScope::Public);
+    assert_eq!(route_scope("GET", "/api/board"), AuthScope::Read);
+    assert_eq!(route_scope("GET", "/api/repo/file"), AuthScope::Read);
+    assert_eq!(route_scope("POST", "/api/exec"), AuthScope::Exec);
+    assert_eq!(route_scope("POST", "/api/git/push"), AuthScope::Exec);
+    assert_eq!(route_scope("POST", "/api/runs/abc/merge"), AuthScope::Maintain);
+    assert_eq!(route_scope("POST", "/api/runs/abc/stop"), AuthScope::Operate);
+    assert_eq!(route_scope("POST", "/api/board"), AuthScope::Maintain);
+}
+
+// ── Trust layer routes (SPEC-007) ──
+
+static CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEMP_PROJECT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A throwaway board project for the duration of one test. Restores the
+/// process working directory on drop, before removing the directory.
+struct TempProject {
+    dir: std::path::PathBuf,
+    prev: std::path::PathBuf,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl TempProject {
+    fn root(&self) -> &std::path::Path {
+        &self.dir
+    }
+}
+
+impl Drop for TempProject {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.prev);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn with_temp_project() -> TempProject {
+    let lock = CWD_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = std::env::temp_dir().join(format!(
+        "bark_server_trust_{}_{}_{}",
+        std::process::id(),
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(dir.join(".board")).unwrap();
+    std::fs::write(dir.join(".board").join("config.json"), r#"{"version":1}"#).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    std::fs::write(dir.join("README.md"), "temp\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "init"]);
+
+    let prev = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    TempProject {
+        dir,
+        prev,
+        _lock: lock,
+    }
+}
+
+fn trust_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/receipts", get(list_receipts_handler))
+        .route("/api/receipts/{id}", get(get_receipt_handler))
+        .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
+        .route("/api/guard/scan", post(guard_scan_handler))
+        .route("/api/review/queue", get(review_queue_handler))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .with_state(state)
+}
+
+fn post_json_request(uri: &str, body: serde_json::Value) -> Request {
+    Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn put_json_request(uri: &str, body: serde_json::Value) -> Request {
+    Request::builder()
+        .method("PUT")
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn json_body(res: Response) -> serde_json::Value {
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn receipts_route_is_registered() {
+    let _project = with_temp_project();
+    let app = trust_router(test_state(None));
+    let res = app.oneshot(get_request("/api/receipts")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["receipts"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn receipt_routes_require_auth() {
+    for (method, uri) in [
+        ("GET", "/api/receipts"),
+        ("GET", "/api/receipts/rcpt_deadbeef0000"),
+        ("POST", "/api/receipts/rcpt_deadbeef0000/verify"),
+        ("POST", "/api/guard/scan"),
+        ("GET", "/api/review/queue"),
+    ] {
+        let app = trust_router(test_state(Some("secret")));
+        let request = if method == "POST" {
+            post_json_request(uri, serde_json::json!({}))
+        } else {
+            get_request(uri)
+        };
+        let res = app.oneshot(request).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri} leaked");
+    }
+}
+
+#[tokio::test]
+async fn guard_scan_rejects_both_range_and_staged() {
+    let _project = with_temp_project();
+    let app = trust_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/guard/scan",
+            serde_json::json!({ "range": "main...HEAD", "staged": true }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let value = json_body(res).await;
+    assert!(value["error"].as_str().unwrap().contains("either"));
+}
+
+#[tokio::test]
+async fn guard_scan_returns_a_report() {
+    let project = with_temp_project();
+    std::fs::write(project.root().join("src.rs"), "fn main() {}\n").unwrap();
+    let app = trust_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/guard/scan",
+            serde_json::json!({}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["version"], 1);
+    assert!(value["findings"].is_array());
+}
+
+#[tokio::test]
+async fn review_queue_returns_json_array() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        r#"title: work
+columns:
+- id: todo
+  name: Todo
+- id: review
+  name: Review
+cards:
+- id: card-1
+  title: Ship the trust layer
+  column: review
+"#,
+    )
+    .unwrap();
+    let app = trust_router(test_state(None));
+    let res = app
+        .oneshot(get_request("/api/review/queue?board=work"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    let items = value["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["card_id"], "card-1");
+    assert_eq!(items[0]["column"], "review");
+}
+
+fn project_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/project", get(project_handler))
+        .route("/api/projects", get(projects_handler))
+        .route("/api/project/onboard", post(onboard_project_handler))
+        .route("/api/project/init-git", post(init_git_handler))
+        .route("/api/hooks", get(hooks_status_handler))
+        .route("/api/hooks/install", post(install_hooks_handler))
+        .route("/api/providers/{id}/models", get(provider_models_handler))
+        .route("/api/models/sync-status", get(model_sync_status_handler))
+        .route("/api/models/sync", post(model_sync_handler))
+        .route("/api/models/custom", post(model_custom_handler))
+        .route("/api/models/settings", put(model_settings_handler))
+        .route("/api/threads/{id}/chat", post(chat_thread_handler))
+        .route("/api/threads/{id}/chat/stop", post(stop_chat_handler))
+        .route("/api/threads", post(create_thread_handler))
+        .route("/api/exec", post(exec_handler))
+    .route("/api/rules", get(list_rules_handler).post(add_rule_handler))
+    .route("/api/rules/{title}", delete(delete_rule_handler))
+    .route(
+        "/api/schedules",
+        get(list_schedules_handler).post(add_schedule_handler),
+    )
+    .route("/api/schedules/{id}", delete(delete_schedule_handler))
+    .route("/api/schedules-run-due", post(run_schedules_handler))
+        .route(
+            "/api/contributions",
+            get(contributions_handler).post(create_contribution_handler),
+        )
+        .route("/api/contributions/duplicates", get(contribution_duplicates_handler))
+        .route("/api/runs/{id}/ancestry", get(run_ancestry_handler))
+        .route("/api/runs/{id}/link", post(link_run_handler))
+        .route("/api/runs/{id}/verify", post(verify_run_handler))
+        .route("/api/usage", get(usage_handler))
+        .with_state(state)
+}
+
+#[tokio::test]
+async fn project_snapshot_reports_the_real_temp_root() {
+    let project = with_temp_project();
+    let app = project_router(test_state(None));
+    let res = app.oneshot(get_request("/api/project")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(
+        std::fs::canonicalize(value["root"].as_str().unwrap()).unwrap(),
+        std::fs::canonicalize(project.root()).unwrap()
+    );
+    assert_eq!(value["is_git"], true);
+    assert!(value["setup"]["board"].is_boolean());
+    assert!(value["counts"]["cards"].is_number());
+}
+
+#[tokio::test]
+async fn onboarding_is_deterministic_and_idempotent() {
+    let project = with_temp_project();
+    let app = project_router(test_state(None));
+
+    let first = app
+        .clone()
+        .oneshot(post_json_request("/api/project/onboard", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let first = json_body(first).await;
+    assert_eq!(first["ok"], true);
+    let steps = first["steps"].as_array().unwrap();
+    for id in ["board", "context", "team", "hooks", "providers"] {
+        assert!(
+            steps.iter().any(|step| step["id"] == id),
+            "missing setup step {id}"
+        );
+    }
+    assert!(project.root().join("project_context.md").exists());
+    assert!(!first["project"]["boards"].as_array().unwrap().is_empty());
+
+    let boards_after_first = first["project"]["boards"].as_array().unwrap().len();
+    let agents_after_first = first["project"]["counts"]["agents"].as_u64().unwrap();
+
+    let second = app
+        .oneshot(post_json_request("/api/project/onboard", serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::OK);
+    let second = json_body(second).await;
+    assert_eq!(
+        second["project"]["boards"].as_array().unwrap().len(),
+        boards_after_first
+    );
+    assert_eq!(
+        second["project"]["counts"]["agents"].as_u64().unwrap(),
+        agents_after_first
+    );
+    assert_eq!(second["project"]["setup"]["complete"], true);
+}
+
+#[tokio::test]
+async fn hooks_endpoints_install_and_report_real_files() {
+    let project = with_temp_project();
+    let app = project_router(test_state(None));
+    let before = app
+        .clone()
+        .oneshot(get_request("/api/hooks"))
+        .await
+        .unwrap();
+    assert_eq!(before.status(), StatusCode::OK);
+    let before = json_body(before).await;
+    assert_eq!(before["opencode"], false);
+
+    let installed = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/hooks/install",
+            serde_json::json!({ "agents": ["opencode", "claude-code"] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(installed.status(), StatusCode::OK);
+
+    let after = app
+        .oneshot(get_request("/api/hooks"))
+        .await
+        .unwrap();
+    assert_eq!(after.status(), StatusCode::OK);
+    let after = json_body(after).await;
+    assert_eq!(after["opencode"], true);
+    assert_eq!(after["claude_code"], true);
+    assert!(project.root().join(".opencode/plugins/barkcli.ts").exists());
+    assert!(project.root().join(".claude/settings.json").exists());
+}
+
+#[tokio::test]
+async fn provider_model_endpoint_rejects_unknown_providers() {
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(get_request("/api/providers/not-a-provider/models"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let value = json_body(res).await;
+    assert!(value["error"].as_str().unwrap().contains("unknown provider"));
+}
+
+#[tokio::test]
+async fn model_sync_endpoints_work() {
+    let app = project_router(test_state(None));
+
+    // 1. Status endpoint
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/models/sync-status"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["success"], true);
+    assert!(value["totalModels"].as_u64().unwrap() > 0);
+    assert!(value["providers"].is_array());
+
+    // 2. Add custom model
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/models/custom",
+            serde_json::json!({
+                "provider": "claude-code",
+                "model": "claude-test-model-frontier",
+                "action": "add"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["ok"], true);
+    let models = value["models"].as_array().unwrap();
+    assert!(models.iter().any(|m| m == "claude-test-model-frontier"));
+
+    // 3. Remove custom model
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/models/custom",
+            serde_json::json!({
+                "provider": "claude-code",
+                "model": "claude-test-model-frontier",
+                "action": "remove"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // 4. Update auto_sync setting
+    let res = app
+        .oneshot(put_json_request(
+            "/api/models/settings",
+            serde_json::json!({ "auto_sync": true }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn project_snapshot_discovers_real_commands() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("package.json"),
+        r#"{"scripts":{"test":"vitest","build":"vite build"}}"#,
+    )
+    .unwrap();
+    let app = project_router(test_state(None));
+    let res = app.oneshot(get_request("/api/project")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    let commands = value["commands"].as_array().unwrap();
+    assert!(commands
+        .iter()
+        .any(|item| item["command"] == "npm run test"));
+    assert!(commands
+        .iter()
+        .any(|item| item["command"] == "git status --short"));
+}
+
+#[tokio::test]
+async fn exec_endpoint_runs_in_the_project_root() {
+    let project = with_temp_project();
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/exec",
+            serde_json::json!({ "command": "printf bark && pwd" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["exit_code"], 0);
+    assert!(value["stdout"].as_str().unwrap().contains("bark"));
+    assert_eq!(
+        std::fs::canonicalize(value["cwd"].as_str().unwrap()).unwrap(),
+        std::fs::canonicalize(project.root()).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn chat_rejects_unknown_providers_before_starting_a_process() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        "title: work\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/threads/any-card/chat",
+            serde_json::json!({ "text": "hello", "provider": "not-a-provider" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let value = json_body(res).await;
+    assert!(value["error"].as_str().unwrap().contains("unknown provider"));
+}
+
+#[tokio::test]
+async fn conversation_and_direct_build_threads_do_not_auto_propose_a_plan() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        "title: work\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let app = project_router(test_state(None));
+    for mode in ["chat", "build"] {
+    let res = app.clone()
+        .oneshot(post_json_request(
+            "/api/threads",
+            serde_json::json!({
+                "text": "Where is the auth middleware?",
+                "backend": "opencode",
+                "mode": mode
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    let thread_id = value["thread_id"].as_str().unwrap();
+    let events = barkcli_core::threads::read_events(thread_id).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, barkcli_core::threads::ThreadEventKind::User);
+    }
+}
+
+#[tokio::test]
+async fn thread_actions_resolve_cards_in_other_boards_of_the_same_project() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("main.board"),
+        "title: main\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.root().join("tasks.board"),
+        "title: tasks\ncolumns:\n- id: todo\n  name: Todo\ncards:\n- id: add-login-feature\n  title: Add login feature\n  column: todo\n",
+    )
+    .unwrap();
+
+    // The navigator renders global rows while the currently-open board is
+    // `main`; the card actually lives in `tasks`. Mutations must locate it
+    // instead of returning a spurious "thread not found".
+    let app = Router::new()
+        .route(
+            "/api/threads/{id}",
+            axum::routing::patch(update_thread_handler).delete(delete_thread_handler),
+        )
+        .with_state(test_state(None));
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/threads/add-login-feature?name=main")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK, "delete should resolve the card's real board");
+    let board =
+        barkcli_core::storage::board_file::read_board_at(project.root(), "tasks").unwrap();
+    assert!(!board.cards.iter().any(|c| c.id == "add-login-feature"));
+}
+
+#[tokio::test]
+async fn contributions_link_and_ancestry_are_real() {
+    let _project = with_temp_project();
+    let store = barkcli_core::runtime::RuntimeStore::from_project().unwrap();
+    let make = |id: &str, author: &str| {
+        let mut start = sm_test_start(id);
+        start.agent_id = Some(author.into());
+        store.create_run(&start).unwrap();
+    };
+    make("run_root", "agent-a");
+    make("run_child", "agent-b");
+    let app = project_router(test_state(None));
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/runs/run_child/link",
+            serde_json::json!({ "parent_id": "run_root" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let res = app
+        .oneshot(get_request("/api/runs/run_child/ancestry"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["lineage"].as_array().unwrap().len(), 2);
+    let contributions = project_router(test_state(None))
+        .oneshot(get_request("/api/contributions"))
+        .await
+        .unwrap();
+    assert_eq!(contributions.status(), StatusCode::OK);
+    let value = json_body(contributions).await;
+    assert_eq!(value["metrics"]["total_nodes"], 2);
+    assert_eq!(value["metrics"]["edges"], 1);
+}
+
+#[tokio::test]
+async fn manual_contributions_are_created_and_indexed() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        "title: work\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let app = project_router(test_state(None));
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/contributions",
+            serde_json::json!({
+                "title": "A manual insight",
+                "kind": "hypothesis",
+                "text": "The cache is cold"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["kind"], "hypothesis");
+    assert!(value["id"].as_str().unwrap().starts_with("run_"));
+
+    let res = app.oneshot(get_request("/api/contributions")).await.unwrap();
+    let value = json_body(res).await;
+    assert_eq!(value["metrics"]["total_nodes"], 1);
+    assert_eq!(value["open_hypotheses"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn self_verification_is_rejected_by_the_http_layer() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        "title: work\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let store = barkcli_core::runtime::RuntimeStore::from_project().unwrap();
+    let start = sm_test_start("run_self");
+    let mut run = store.create_run(&start).unwrap();
+    run.status = barkcli_core::runtime::RunStatus::Passed;
+    store.save_run(&run).unwrap();
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/runs/run_self/verify",
+            serde_json::json!({ "verifier": "builder-1" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let value = json_body(res).await;
+    assert!(value["error"]
+        .as_str()
+        .unwrap()
+        .contains("self-verification"));
+}
+
+fn sm_test_start(id: &str) -> barkcli_core::runtime::StartRun {
+    barkcli_core::runtime::StartRun {
+        run_id: id.into(),
+        thread_id: "card-1".into(),
+        card_id: "card-1".into(),
+        prompt: String::new(),
+        cwd: std::env::current_dir().unwrap().to_string_lossy().to_string(),
+        provider: "fake".into(),
+        model: None,
+        role: Some("builder".into()),
+        agent_id: Some("builder-1".into()),
+        permission_mode: "auto".into(),
+        provider_session_id: None,
+        raw_log_path: None,
+    }
+}
+
+#[tokio::test]
+async fn stopping_an_idle_chat_is_an_explicit_error() {
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(post_json_request(
+            "/api/threads/any-card/chat/stop",
+            serde_json::json!({}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let value = json_body(res).await;
+    assert!(value["error"].as_str().unwrap().contains("no active chat"));
+}
+
+#[tokio::test]
+async fn usage_endpoint_reports_token_consumption_and_limits() {
+    let _project = with_temp_project();
+    let app = project_router(test_state(None));
+    let res = app
+        .oneshot(get_request("/api/usage"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert!(value["summary"].is_object());
+    assert!(value["summary"]["total_tokens"].is_number());
+    assert!(value["summary"]["cache_hit_rate"].is_number());
+    assert!(value["summary"]["total_cost_usd"].is_number());
+    assert!(value["models"].is_array());
+    assert!(value["providers"].is_array());
+    assert!(value["daily"].is_array());
+    assert!(value["limits"].is_array());
+}
