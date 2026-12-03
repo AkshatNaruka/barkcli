@@ -275,24 +275,52 @@
     ]
   },
   "codebase-brain": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/brain/analyzer.rs",
       "barkcli-core/src/brain/graph.rs",
+      "barkcli-core/src/commands/brain.rs",
       "barkcli-core/src/context/pack.rs",
       "web/src/components/BrainView.tsx"
     ],
     "tests": [
       {
+        "file": "barkcli-core/src/brain/analyzer.rs",
+        "name": "analyzer_on_foreign_repo_emits_no_barkcli_nodes"
+      },
+      {
+        "file": "barkcli-core/src/brain/analyzer.rs",
+        "name": "analyzer_discovers_js_workspaces_and_python_packages"
+      },
+      {
+        "file": "barkcli-core/src/brain/analyzer.rs",
+        "name": "discovered_nodes_carry_commit_sha"
+      },
+      {
+        "file": "barkcli-core/src/brain/analyzer.rs",
+        "name": "barkcli_repository_keeps_its_curated_graph"
+      },
+      {
+        "file": "barkcli-core/src/context/pack.rs",
+        "name": "brain_graph_is_read_from_the_engines_own_board"
+      },
+      {
+        "file": "web/src/components/BrainView.test.tsx",
+        "name": "renders 3D Orbit, 2D Flow, and Contributions in fixed left-aligned position"
+      },
+      {
         "file": "web/src/components/BrainView.test.tsx",
         "name": "opens on a small anchor map instead of the whole graph"
       },
       {
-        "file": "barkcli-core/src/brain/relations.rs",
-        "name": "shared_tags_create_related_edge"
+        "file": "web/src/components/BrainView.test.tsx",
+        "name": "only shows the full map when asked, and only then shows the minimap"
+      },
+      {
+        "file": "barkcli-core/src/brain/analyzer.rs",
+        "name": "graph_is_stale_when_head_moves"
       }
-    ],
-    "gap": "Only subsystems are discovered (Cargo workspace members, web/, desktop/). Services, models, APIs, invariants and conventions are hardcoded barkcli entries in analyzer.rs, emitted for any repo: a one-file scratch repo got 'HTTP REST & WebSocket Gateway'. Not self-improving. No commit-SHA evidence. Antigravity is probe-only. Invariants do reach context packs (pack.rs:637)."
+    ]
   },
   "continuous-releases": {
     "status": "partial",

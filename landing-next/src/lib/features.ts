@@ -414,43 +414,51 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Codebase Brain (3D)",
     category: "Architecture & Invariants",
     description:
-      "Repository knowledge graph: subsystems discovered from Cargo workspace/web/desktop, plus curated services, models and invariants. Rendered in glowing 2D & 3D with evidence inspectors.",
+      "A knowledge graph of your repository: packages discovered from Cargo workspaces, npm/pnpm workspaces and Python packages, with the commit they were found at. Browse it in 2D and 3D.",
     code: "$ barkcli brain stats && barkcli serve --open",
     gradient: "from-cyan-500/20 to-blue-500/20",
     iconName: "Brain",
     overview:
-      "The Codebase Brain gives developers and agents an architectural map of the repository: subsystems discovered from the Cargo workspace, web/ and desktop/, plus curated services, models and invariants with evidence file paths. Planned (M4): a structural analyzer that discovers services, APIs and models in any repository.",
+      "The Codebase Brain maps what is in your repository from its manifests — Cargo workspace members, npm and pnpm workspaces, Python packages and top-level packages — with evidence file paths and the commit they were discovered at. In the barkcli repository itself it also carries curated services and architectural invariants; other repositories get discovered facts only.",
     capabilities: [
-      "Subsystem discovery from Cargo workspace members, web/ and desktop/. Planned (M4): service/API/model discovery",
-      "Governing architectural invariants (e.g. isolated worktree execution, local-first data ownership, gate-driven merge trains)",
-      "Strict separation of persistent architecture knowledge from transient session activity logs",
-      "Interactive 2D & 3D knowledge graph with glowing palettes and Lucide entity kind icons",
-      "Progressive 2D flow: a 15-node anchor map that expands one neighbourhood at a time, with a one-click full map",
-      "Source evidence inspector tracking files, symbols, commit SHAs, and verification gates",
-      "Invariants and conventions injected into context packs for Claude Code, OpenCode, and Codex",
+      "Package discovery from Cargo workspaces, npm/pnpm workspaces, Python packages and top-level manifests",
+      "Each discovered node records its manifest file and the commit SHA it was found at",
+      "No invented architecture: curated services and invariants appear only in the barkcli repository",
+      "Persistent architecture knowledge kept separate from transient session activity",
+      "Interactive 2D and 3D graph with entity-kind icons",
+      "Progressive 2D flow: a small anchor map that expands one neighbourhood at a time, with a full map on request",
+      "Graph invariants and conventions are added to the context packs agents start from",
     ],
     cliExamples: [
       {
         cmd: "barkcli brain stats",
-        desc: "Inspect architectural graph nodes, kinds, and connectivity stats.",
+        desc: "Node and edge counts by kind and layer, plus the most connected nodes.",
+        setup: [
+          "mkdir -p packages/ui packages/api && echo '{}' > packages/ui/package.json && echo '{}' > packages/api/package.json",
+          "printf '{\\n  \"name\": \"demo\",\\n  \"workspaces\": [\"packages/*\"]\\n}\\n' > package.json && git add -A && git commit -qm workspaces",
+        ],
       },
       {
         cmd: "barkcli brain graph",
-        desc: "Query repository architecture hierarchy and constraints.",
+        desc: "List every node and edge (use --json for machine output).",
+        setup: [
+          "mkdir -p packages/ui packages/api && echo '{}' > packages/ui/package.json && echo '{}' > packages/api/package.json",
+          "printf '{\\n  \"name\": \"demo\",\\n  \"workspaces\": [\"packages/*\"]\\n}\\n' > package.json && git add -A && git commit -qm workspaces",
+        ],
       },
     ],
     architecture: [
       {
-        title: "Structural Codebase Analyzer",
-        description: "Planned (M4): structural analyzer. Today: workspace-member scan plus a curated barkcli architecture.",
+        title: "Manifest-based analyzer",
+        description: "Reads Cargo.toml workspace members, package.json workspaces, pnpm-workspace.yaml, Python package directories and top-level manifests; no fallback guesses.",
       },
       {
-        title: "Architectural Invariant Enforcement",
-        description: "Governing invariants and pitfalls are automatically injected into agent context packs, preventing agents from violating design rules.",
+        title: "Invariants in context",
+        description: "Invariant and convention nodes from the graph are added to agent context packs (in the barkcli repository these are curated design rules).",
       },
       {
-        title: "Source Evidence Tracing",
-        description: "Nodes carry evidence file paths and symbol names.",
+        title: "Source evidence",
+        description: "Nodes carry evidence file paths and the commit SHA; the 3D inspector shows them.",
       },
     ],
     docsHref: "/docs/code-context",

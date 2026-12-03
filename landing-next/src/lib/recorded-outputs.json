@@ -3,6 +3,14 @@
     "output": "Contributions: 2 nodes · 0 edges · 0 verified (0%) · 0 neglected · 0 contested\n  largest lineage 50% · reuse 0% · last 7d 2 · authors 2\n\nOpen hypotheses:\n  run_918cf32cf7184a93be4ad63d9aa10661 unverified · Cache the token between requests · evidence 0.00 · children 0 · hypothesis\n\nNext experiments:\n  run_918cf32cf7184a93be4ad63d9aa10661 [open_hypothesis · score 1.33] Cache the token between requests — A hypothesis with no independent verification yet.",
     "recordedAt": "2026-12-03"
   },
+  "barkcli brain graph": {
+    "output": "  [subsystem] codebase:root — demo Codebase (importance 1.00)\n  [subsystem] subsystem:api — api (importance 0.90)\n  [subsystem] subsystem:ui — ui (importance 0.90)\n\n  codebase:root --(Contains, 1.00)--> subsystem:api\n  codebase:root --(Contains, 1.00)--> subsystem:ui",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli brain stats": {
+    "output": "Brain: Brain graph for 'tasks':\n  Nodes: 3   Edges: 2\n  By kind:\n    subsystem: 3\n  By layer (tier):\n    long_term: 3\n  Most connected nodes:\n    codebase:root (2 links)\n    subsystem:api (1 links)\n    subsystem:ui (1 links)",
+    "recordedAt": "2026-12-03"
+  },
   "barkcli context digest --polish": {
     "output": "note: --polish needs an LLM provider (see `barkcli ai config`); passing any previous brief through\nContext: <repo>/project_context.md\n  ~324 tokens · 0 added · 2 rewritten · 0 evicted · 0 manual\n  Tip: run `barkcli context wire` so agents auto-read this file (CLAUDE.md / AGENTS.md)",
     "recordedAt": "2026-12-03"

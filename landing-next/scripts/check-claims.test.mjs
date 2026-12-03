@@ -119,3 +119,9 @@ test("single-quoted examples are checked and parsed too", async () => {
   const { examplesBySlug } = await import("./record-feature-outputs.mjs");
   assert.deepEqual(examplesBySlug(src).memory, [{ cmd: 'barkcli memory search "auth"', setup: ['barkcli memory add "x"'], live: false }]);
 });
+
+test("recorder decodes JS escapes in setup commands", async () => {
+  const { examplesBySlug } = await import("./record-feature-outputs.mjs");
+  const src = `export const FEATURES_DATA = [ { slug: "b", cliExamples: [ { cmd: "barkcli brain stats", desc: "d", setup: ["printf '{\\\\n  \\"w\\": 1\\\\n}\\\\n' > p.json"] } ] } ];`;
+  assert.deepEqual(examplesBySlug(src).b[0].setup, [`printf '{\\n  "w": 1\\n}\\n' > p.json`]);
+});

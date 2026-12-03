@@ -10,7 +10,7 @@
 // `setup: [...]` shell commands to prepare state and `live: true` for
 // long-running commands (their startup output is captured, then they stop).
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,7 +57,14 @@ function topObjects(arrayText) {
   return objs;
 }
 
-const unquote = (s) => s.replace(/\\(["'])/g, "$1");
+/** Decode the inside of a JS string literal (escapes like \\n, \\", \\\\). */
+const unquote = (s) => {
+  try {
+    return JSON.parse('"' + s.replace(/\\'/g, "'").replace(/(^|[^\\])"/g, '$1\\"') + '"');
+  } catch {
+    return s.replace(/\\(["'\\])/g, "$1");
+  }
+};
 // A JS string literal in either quote style: group 1 (double) or 2 (single).
 const STR = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/;
 const strValue = (m) => unquote(m[1] ?? m[2]);
@@ -100,7 +107,9 @@ function sanitize(text, work) {
 }
 
 function freshRepo() {
-  const work = mkdtempSync(join(tmpdir(), "bark-rec-"));
+  // A stable folder name ("demo") so outputs never show a random temp name.
+  const work = join(mkdtempSync(join(tmpdir(), "bark-rec-")), "demo");
+  mkdirSync(work);
   const sh = (cmd) => execFileSync("sh", ["-c", cmd], { cwd: work, stdio: "pipe" });
   sh("git init -q -b main && git config user.email demo@example.com && git config user.name demo");
   writeFileSync(join(work, "README.md"), "# demo\n");
