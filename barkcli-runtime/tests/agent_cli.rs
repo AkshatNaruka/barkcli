@@ -105,3 +105,20 @@ async fn handoff_seeds_new_session_with_summary_and_task() {
     assert!(seeded.contains("write the file") && seeded.contains("SUMMARY-OF-OLD-SESSION") && seeded.contains("finish the remaining work"), "{seeded}");
     assert!(!bodies[3]["messages"].to_string().contains("verified part 1"), "fresh thread: old messages not replayed");
 }
+
+#[tokio::test]
+async fn ollama_provider_runs_without_api_key_and_requires_model() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let chunk = |t: &str| json!({"id":"c","choices":[{"index":0,"delta":{"content":t},"finish_reason":"stop"}]});
+    let (url, _) = serve(vec![oai(&[chunk("answer")]), oai(&[chunk("verified")])]).await;
+    let mut a = args(&url, dir.path());
+    a.provider = Some("ollama".into());
+    a.api_key = None;
+    let err = run_agent(a.clone()).await.unwrap_err();
+    assert!(err.contains("--model"), "{err}");
+    a.model = Some("qwen3-coder".into());
+    let s = run_agent(a).await.unwrap();
+    assert_eq!(s.reason, "completed");
+    assert_eq!(s.final_text, "verified");
+}

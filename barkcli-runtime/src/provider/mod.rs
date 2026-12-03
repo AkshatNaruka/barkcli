@@ -2,6 +2,7 @@
 //! kernel `RetryPolicy` (spec §3.6).
 
 pub mod anthropic;
+pub mod openai;
 pub mod sse;
 
 use barkcli_kernel::retry::LlmFailure;

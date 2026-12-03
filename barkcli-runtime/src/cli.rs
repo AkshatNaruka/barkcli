@@ -16,10 +16,12 @@ use barkcli_kernel::writer::LogWriter;
 
 use crate::model::Effort;
 use crate::provider::anthropic::{AnthropicProvider, Dialect};
+use crate::provider::openai::{Flavor, OpenAiProvider};
 use crate::sandbox::{OsSandbox, SandboxPolicy};
 use crate::session::{NativeSession, SessionConfig, Toolset};
 
-const USAGE: &str = "usage: barkcli agent run [--cwd DIR] [--model M] [--effort off|low|high|max] [--provider deepseek|anthropic]
+const USAGE: &str = "usage: barkcli agent run [--cwd DIR] [--model M] [--effort off|low|high|max]
+                         [--provider deepseek|anthropic|deepseek-chat|openai|openrouter|ollama]
                          [--base-url URL] [--api-key-env VAR] [--max-usd N] [--max-tokens N] [--db PATH]
                          [--writable DIR]... [--network] [--no-sandbox] [--headless]
                          [--continue SESSION | --handoff SESSION] \"<task>\"
@@ -151,18 +153,37 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     let cfg = barkcli_kernel::config::load(&cwd, home.as_deref(), std::env::vars(), &[]).map_err(|e| e.to_string())?;
     let cfg_str = |k: &str| cfg.get(k).and_then(|v| v.as_str()).map(str::to_string);
     let provider_name = a.provider.clone().or_else(|| cfg_str("provider.name")).unwrap_or_else(|| "deepseek".into());
-    let (dialect, default_url, default_key_env, default_model) = match provider_name.as_str() {
-        "anthropic" => (Dialect::Anthropic, "https://api.anthropic.com", "ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
-        "deepseek" => (Dialect::DeepSeek, "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY", "deepseek-v4-flash"),
-        other => return Err(format!("unknown provider '{other}' (deepseek|anthropic)")),
+    // (kind, default base URL, API key env (None = optional), default model (None = --model required))
+    enum Kind {
+        Messages(Dialect),
+        Chat(Flavor),
+    }
+    let (kind, default_url, key_env_default, default_model): (Kind, &str, Option<&str>, Option<&str>) = match provider_name.as_str() {
+        "deepseek" => (Kind::Messages(Dialect::DeepSeek), "https://api.deepseek.com/anthropic", Some("DEEPSEEK_API_KEY"), Some("deepseek-v4-flash")),
+        "anthropic" => (Kind::Messages(Dialect::Anthropic), "https://api.anthropic.com", Some("ANTHROPIC_API_KEY"), Some("claude-sonnet-5-5")),
+        "deepseek-chat" => (Kind::Chat(Flavor::Plain), "https://api.deepseek.com", Some("DEEPSEEK_API_KEY"), Some("deepseek-v4-flash")),
+        "openai" => (Kind::Chat(Flavor::OpenAi), "https://api.openai.com/v1", Some("OPENAI_API_KEY"), None),
+        "openrouter" => (Kind::Chat(Flavor::OpenRouter), "https://openrouter.ai/api/v1", Some("OPENROUTER_API_KEY"), None),
+        "ollama" => (Kind::Chat(Flavor::Plain), "http://localhost:11434/v1", None, None),
+        other => return Err(format!("unknown provider '{other}' (deepseek|anthropic|deepseek-chat|openai|openrouter|ollama)")),
     };
     let base_url = a.base_url.clone().or_else(|| cfg_str("provider.base_url")).unwrap_or_else(|| default_url.into());
-    let key_env = a.api_key_env.clone().or_else(|| cfg_str("provider.api_key_env")).unwrap_or_else(|| default_key_env.into());
-    let api_key = match a.api_key.clone() {
-        Some(k) => k,
-        None => std::env::var(&key_env).map_err(|_| format!("no API key: set {key_env} (or --api-key-env VAR)"))?,
+    let key_env = a.api_key_env.clone().or_else(|| cfg_str("provider.api_key_env")).or_else(|| key_env_default.map(str::to_string));
+    let api_key: Option<String> = match (a.api_key.clone(), &key_env) {
+        (Some(k), _) => Some(k),
+        (None, Some(var)) => match std::env::var(var) {
+            Ok(k) => Some(k),
+            Err(_) if key_env_default.is_none() && a.api_key_env.is_none() => None,
+            Err(_) => return Err(format!("no API key: set {var} (or --api-key-env VAR)")),
+        },
+        (None, None) => None,
     };
-    let model = a.model.clone().or_else(|| cfg_str("model.name")).unwrap_or_else(|| default_model.into());
+    let model = a
+        .model
+        .clone()
+        .or_else(|| cfg_str("model.name"))
+        .or_else(|| default_model.map(str::to_string))
+        .ok_or_else(|| format!("provider '{provider_name}' needs --model (no default model is assumed)"))?;
     let effort = a.effort.clone().or_else(|| cfg_str("model.effort")).and_then(|e| Effort::parse(&e)).unwrap_or(Effort::Max);
 
     let db = a.db.clone().unwrap_or_else(default_db);
@@ -196,7 +217,10 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
         system_prompt: crate::prompt::system_prompt(&cwd.display().to_string(), std::env::consts::OS),
         context: context_config(&cfg),
     };
-    let provider = Arc::new(AnthropicProvider::new(base_url, api_key, dialect));
+    let provider: Arc<dyn crate::provider::Provider> = match kind {
+        Kind::Messages(dialect) => Arc::new(AnthropicProvider::new(base_url, api_key.unwrap_or_default(), dialect)),
+        Kind::Chat(flavor) => Arc::new(OpenAiProvider::new(base_url, api_key, flavor)),
+    };
     let mut session = NativeSession::new(config, provider, writer, db, tools);
     if let Some(p) = price_for(&model) {
         session = session.with_price(p);

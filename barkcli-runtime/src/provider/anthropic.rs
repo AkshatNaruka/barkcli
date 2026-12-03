@@ -138,7 +138,7 @@ impl AnthropicProvider {
     }
 }
 
-fn map_status(status: u16, body: &str) -> LlmFailure {
+pub(crate) fn map_status(status: u16, body: &str) -> LlmFailure {
     let message = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
@@ -149,7 +149,7 @@ fn map_status(status: u16, body: &str) -> LlmFailure {
         500 | 502 | 503 | 529 => FailureCode::Overloaded,
         408 | 504 => FailureCode::Timeout,
         401 | 403 => FailureCode::Auth,
-        400 | 413 if lower.contains("too long") || lower.contains("context length") || lower.contains("context window") => {
+        400 | 413 if lower.contains("too long") || lower.contains("context length") || lower.contains("context window") || lower.contains("maximum context") => {
             FailureCode::ContextOverflow
         }
         400 | 404 | 413 | 422 => FailureCode::InvalidRequest,

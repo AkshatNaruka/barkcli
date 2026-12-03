@@ -46,7 +46,11 @@ async fn handler(State(st): State<AppState>, headers: HeaderMap, body: String) -
 pub async fn serve(script: Vec<Scripted>) -> (String, Captured) {
     let captured = Captured::default();
     let state = AppState { script: Arc::new(Mutex::new(script)), captured: captured.clone() };
-    let app = Router::new().route("/v1/messages", post(handler)).with_state(state);
+    let app = Router::new()
+        .route("/v1/messages", post(handler))
+        .route("/chat/completions", post(handler))
+        .route("/v1/chat/completions", post(handler))
+        .with_state(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -88,4 +92,14 @@ pub fn tool_response(id: &str, tool_id: &str, name: &str, input: serde_json::Val
         ("message_delta", json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}})),
         ("message_stop", json!({"type":"message_stop"})),
     ])
+}
+
+/// OpenAI-style data-only SSE stream ending with [DONE].
+pub fn oai(chunks: &[serde_json::Value]) -> Scripted {
+    let mut body = String::new();
+    for c in chunks {
+        body.push_str(&format!("data: {c}\n\n"));
+    }
+    body.push_str("data: [DONE]\n\n");
+    Scripted { status: 200, headers: vec![], body }
 }
