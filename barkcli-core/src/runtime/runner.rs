@@ -1183,27 +1183,36 @@ fn run_gate(
 }
 
 fn run_gate_command(command: &str, worktree: &Path) -> Result<(Option<i32>, String)> {
-    let timeout_secs = crate::agent::gate::load_gate_config().timeout_secs.max(1);
-    let res = crate::util::exec::exec_shell_with_deadline(
-        command,
-        worktree,
-        std::time::Duration::from_secs(timeout_secs),
-    );
-    match res.outcome {
-        crate::util::exec::ExecOutcome::Exited { code, .. } => Ok((code, res.combined_output())),
-        crate::util::exec::ExecOutcome::TimedOut => {
-            let mut combined = res.combined_output();
-            if !combined.is_empty() && !combined.ends_with('\n') {
-                combined.push('\n');
-            }
-            combined.push_str(&format!("gate command timed out after {}s", timeout_secs));
-            Ok((Some(124), combined))
-        }
-        crate::util::exec::ExecOutcome::ToolMissing(msg)
-        | crate::util::exec::ExecOutcome::SpawnError(msg) => {
-            anyhow::bail!("gate command failed to start: {command}: {msg}")
-        }
+    run_gate_command_with(command, worktree, crate::agent::gate::load_gate_config().timeout_secs)
+}
+
+/// Adapter over gate v2 (`run_command_gate`): same `(exit code, output)`
+/// contract as before — timeout ⇒ 124 plus a note, start failure ⇒ error —
+/// with v2's zero-tests finding appended as a note (verdict unchanged).
+fn run_gate_command_with(command: &str, worktree: &Path, timeout_secs: u64) -> Result<(Option<i32>, String)> {
+    let timeout_secs = timeout_secs.max(1);
+    let verdict = crate::agent::gate::run_command_gate(command, worktree, timeout_secs);
+    let Some(step) = verdict.steps.into_iter().next() else {
+        anyhow::bail!("gate command failed to start: {command}: {}", verdict.summary);
+    };
+    if let Some(msg) = step.start_error {
+        anyhow::bail!("gate command failed to start: {command}: {msg}");
     }
+    let mut combined = step.output;
+    if step.timed_out {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&format!("gate command timed out after {}s", timeout_secs));
+        return Ok((Some(124), combined));
+    }
+    if step.exit_code == Some(0) && step.zero_tests_ran {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str("note (gate v2): zero tests ran — verification level V1; the verdict follows the exit code\n");
+    }
+    Ok((step.exit_code, combined))
 }
 
 pub fn detect_test_cmd(dir: &Path) -> Option<String> {
@@ -1343,6 +1352,59 @@ pub fn gate_summary(run: &RunRecord) -> Option<GateSummary> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Temp dir removed on drop (barkcli-core has no tempfile dev-dep).
+    struct GateTmp(std::path::PathBuf);
+    impl GateTmp {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("bark_gate_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+    impl Drop for GateTmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // ── gate parity (M4b Task 3): same command, same exit code ⇒ same result ──
+    #[test]
+    fn gate_command_parity_pass_and_fail() {
+        let dir = GateTmp::new();
+        let (code, out) = run_gate_command_with("echo hello", dir.path(), 30).unwrap();
+        assert_eq!((code, out.trim()), (Some(0), "hello"));
+        let (code, out) = run_gate_command_with("echo boom >&2; exit 3", dir.path(), 30).unwrap();
+        assert_eq!(code, Some(3));
+        assert!(out.contains("boom"), "{out}");
+    }
+
+    #[test]
+    fn gate_command_parity_timeout_is_exit_124_with_note() {
+        let dir = GateTmp::new();
+        let (code, out) = run_gate_command_with("echo started; sleep 5", dir.path(), 1).unwrap();
+        assert_eq!(code, Some(124));
+        assert!(out.contains("started"), "{out}");
+        assert!(out.trim_end().ends_with("gate command timed out after 1s"), "{out}");
+    }
+
+    #[test]
+    fn gate_command_zero_tests_keeps_exit_code_and_adds_v2_note() {
+        let dir = GateTmp::new();
+        let (code, out) = run_gate_command_with("echo 'collected 0 items'", dir.path(), 30).unwrap();
+        assert_eq!(code, Some(0));
+        assert!(out.contains("zero tests ran"), "{out}");
+    }
+
+    #[test]
+    fn gate_command_parity_start_failure_is_an_error() {
+        let missing = std::path::Path::new("/nonexistent/barkcli-gate-cwd");
+        let err = run_gate_command_with("true", missing, 5).unwrap_err().to_string();
+        assert!(err.starts_with("gate command failed to start: true:"), "{err}");
+    }
 
     #[test]
     fn long_thread_titles_keep_distinct_attempt_worktrees() {

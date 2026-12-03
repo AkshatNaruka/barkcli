@@ -88,6 +88,16 @@ pub struct StepEvidence {
     pub timed_out: bool,
     #[serde(default)]
     pub zero_tests_ran: bool,
+    /// Exit code of the final attempt, when the process exited.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    /// Full (bounded) combined output of the final attempt. In-memory only:
+    /// callers write it to their own logs; never serialized into evidence.
+    #[serde(skip)]
+    pub output: String,
+    /// Why the command could not be started (missing tool, spawn error).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_error: Option<String>,
 }
 
 /// Gate configuration (stored at `.board/gate.json`).
@@ -221,6 +231,9 @@ pub fn run_gate_v2(
                         tool_missing: false,
                         timed_out: false,
                         zero_tests_ran: false,
+                        exit_code: None,
+                        output: String::new(),
+                        start_error: None,
                     }],
                     head_sha: head_sha.to_string(),
                     target_head: target_head.to_string(),
@@ -357,6 +370,9 @@ fn cache_key(head: &str, target: &str, profile: &VerifyProfile) -> String {
 fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
     let max_attempts = 1 + cfg.retry_flaky;
     let mut last_tail: Vec<String> = Vec::new();
+    let mut last_output = String::new();
+    let mut last_code: Option<i32> = None;
+    let mut last_start_error: Option<String> = None;
     let mut attempts = 0u32;
     let start = Instant::now();
     let timeout_secs = step.timeout_secs.unwrap_or(cfg.timeout_secs).max(1);
@@ -377,6 +393,9 @@ fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
                 tool_missing: false,
                 timed_out: false,
                 zero_tests_ran: false,
+                exit_code: None,
+                output: String::new(),
+                start_error: None,
             };
         };
 
@@ -401,6 +420,9 @@ fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
                     tool_missing: true,
                     timed_out: false,
                     zero_tests_ran: false,
+                    exit_code: None,
+                    output: String::new(),
+                    start_error: Some(msg),
                 };
             }
             ExecOutcome::TimedOut => {
@@ -418,15 +440,24 @@ fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
                     tool_missing: false,
                     timed_out: true,
                     zero_tests_ran: false,
+                    exit_code: None,
+                    output: res.combined_output(),
+                    start_error: None,
                 };
             }
             ExecOutcome::SpawnError(msg) => {
                 last_tail = vec![format!("spawn error: {}", msg)];
+                last_output = String::new();
+                last_code = None;
+                last_start_error = Some(msg);
             }
-            ExecOutcome::Exited { success, .. } => {
+            ExecOutcome::Exited { success, code } => {
                 last_tail = res.combined_tail(30);
+                last_output = res.combined_output();
+                last_code = code;
+                last_start_error = None;
                 if success {
-                    let zero_tests_ran = detect_zero_tests_ran(&res.combined_output());
+                    let zero_tests_ran = detect_zero_tests_ran(&last_output);
                     return StepEvidence {
                         name: step.name.clone(),
                         cmd: step.cmd.clone(),
@@ -439,6 +470,9 @@ fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
                         tool_missing: false,
                         timed_out: false,
                         zero_tests_ran,
+                        exit_code: code,
+                        output: last_output,
+                        start_error: None,
                     };
                 }
             }
@@ -457,7 +491,23 @@ fn run_step(step: &VerifyStep, cwd: &Path, cfg: &GateConfig) -> StepEvidence {
         tool_missing: false,
         timed_out: false,
         zero_tests_ran: false,
+        exit_code: last_code,
+        output: last_output,
+        start_error: last_start_error,
     }
+}
+
+/// One shell command through the gate v2 step runner, for the `barkcli run`
+/// gates (runner and run_cmd). Single `sh -c` step named "gate", no retry,
+/// no cache, `timeout_secs` deadline. Callers keep legacy verdict semantics
+/// (same exit code ⇒ same verdict) and read v2's own findings — level,
+/// reason, `zero_tests_ran` — from the returned verdict as extra evidence.
+pub fn run_command_gate(cmd: &str, cwd: &Path, timeout_secs: u64) -> GateVerdict {
+    let profile = VerifyProfile {
+        steps: vec![VerifyStep::new("gate", vec!["sh".into(), "-c".into(), cmd.to_string()])],
+    };
+    let cfg = GateConfig { retry_flaky: 0, cache_enabled: false, timeout_secs: timeout_secs.max(1) };
+    run_gate_v2(&profile, cwd, "", "", None, &cfg)
 }
 
 /// Integration helper for `RunService::check`: derive head/target and run v2.
@@ -487,6 +537,68 @@ use crate::util::git::git_out;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gate_tmp() -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("bark_cmdgate_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn command_gate_records_exit_code_and_full_output() {
+        let dir = gate_tmp();
+        let script = "for i in $(seq 1 100); do echo line$i; done; exit 7";
+        let v = run_command_gate(script, &dir, 30);
+        let step = &v.steps[0];
+        assert!(!v.passed);
+        assert_eq!(step.exit_code, Some(7));
+        assert!(step.output.contains("line1\n") && step.output.contains("line100"), "full output, not a tail");
+        assert_eq!(step.start_error, None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn command_gate_never_retries_or_caches() {
+        let dir = gate_tmp();
+        let v = run_command_gate("echo x >> runs.txt; exit 1", &dir, 30);
+        assert_eq!(v.steps[0].attempts, 1);
+        assert_eq!(std::fs::read_to_string(dir.join("runs.txt")).unwrap(), "x\n", "a failing gate runs once");
+        assert!(!v.cached);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn command_gate_reports_zero_tests_but_keeps_exit_code_success() {
+        let dir = gate_tmp();
+        let v = run_command_gate("echo 'collected 0 items'", &dir, 30);
+        let step = &v.steps[0];
+        assert_eq!(step.exit_code, Some(0));
+        assert!(step.zero_tests_ran);
+        assert_eq!(v.reason, GateReasonCode::NoTestsRan);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn command_gate_timeout_and_start_error_are_flagged() {
+        let dir = gate_tmp();
+        let v = run_command_gate("echo started; sleep 5", &dir, 1);
+        assert!(v.steps[0].timed_out);
+        assert!(v.steps[0].output.contains("started"));
+        let v = run_command_gate("true", std::path::Path::new("/nonexistent/bark-cwd"), 5);
+        assert!(v.steps[0].start_error.is_some(), "{:?}", v.steps[0]);
+        assert_eq!(v.steps[0].exit_code, None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn step_evidence_output_is_never_serialized() {
+        let dir = gate_tmp();
+        let v = run_command_gate("echo secret-ish-output", &dir, 30);
+        let json = serde_json::to_string(&v).unwrap();
+        assert!(!json.contains("\"output\""), "{json}");
+        assert!(json.contains("\"exit_code\":0"), "{json}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn cache_key_stable() {

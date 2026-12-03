@@ -2474,42 +2474,40 @@ fn gate_failure_tail(output: &str, max_lines: usize) -> String {
 /// Run the gate in the worktree. Output is teed to `<session>/gate.log`; its
 /// tail becomes the re-dispatch verdict on failure.
 fn run_gate(dir: &Path, cmd: &str, sess_dir: &Path) -> GateResult {
-    let started = Instant::now();
-    let result = match Command::new("sh")
-        .args(["-c", cmd])
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .output()
-    {
-        Ok(o) => {
-            let combined = format!(
-                "{}{}",
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
-            );
-            let _ = std::fs::write(sess_dir.join("gate.log"), &combined);
-            let ok = o.status.success();
-            GateResult {
-                cmd: Some(cmd.to_string()),
-                ok,
-                skipped: false,
-                tail: if ok {
-                    last_lines(&combined, 40)
-                } else {
-                    gate_failure_tail(&combined, 120)
-                },
-                duration_ms: started.elapsed().as_millis() as u64,
-            }
-        }
-        Err(e) => GateResult {
+    run_gate_with(dir, cmd, sess_dir, crate::agent::gate::load_gate_config().timeout_secs)
+}
+
+/// Adapter over gate v2 (`run_command_gate`): verdict = exit code 0, exactly
+/// as before; v2 adds a deadline and a zero-tests note.
+fn run_gate_with(dir: &Path, cmd: &str, sess_dir: &Path, timeout_secs: u64) -> GateResult {
+    let verdict = crate::agent::gate::run_command_gate(cmd, dir, timeout_secs);
+    let duration_ms = verdict.duration_ms;
+    let Some(step) = verdict.steps.into_iter().next() else {
+        return GateResult { cmd: Some(cmd.to_string()), ok: false, skipped: false, tail: verdict.summary, duration_ms };
+    };
+    if let Some(msg) = &step.start_error {
+        return GateResult {
             cmd: Some(cmd.to_string()),
             ok: false,
             skipped: false,
-            tail: format!("gate command failed to start: {}", e),
-            duration_ms: started.elapsed().as_millis() as u64,
-        },
-    };
-    result
+            tail: format!("gate command failed to start: {}", msg),
+            duration_ms,
+        };
+    }
+    let mut combined = step.output;
+    if step.timed_out {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&format!("gate command timed out after {}s\n", timeout_secs.max(1)));
+    }
+    let _ = std::fs::write(sess_dir.join("gate.log"), &combined);
+    let ok = step.exit_code == Some(0) && !step.timed_out;
+    let mut tail = if ok { last_lines(&combined, 40) } else { gate_failure_tail(&combined, 120) };
+    if ok && step.zero_tests_ran {
+        tail.push_str("\nnote (gate v2): zero tests ran — verification level V1; the verdict follows the exit code");
+    }
+    GateResult { cmd: Some(cmd.to_string()), ok, skipped: false, tail, duration_ms }
 }
 
 fn commit_worktree(wt: &Path, task: &TaskRequest) -> Result<bool> {
@@ -2640,6 +2638,62 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Temp dir removed on drop (barkcli-core has no tempfile dev-dep).
+    struct GateTmp(std::path::PathBuf);
+    impl GateTmp {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("bark_gate_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+    impl Drop for GateTmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // ── gate parity (M4b Task 3): same command, same exit code ⇒ same result ──
+    #[test]
+    fn gate_parity_pass_writes_log_and_tail() {
+        let dir = GateTmp::new();
+        let g = run_gate(dir.path(), "echo line1; echo line2", dir.path());
+        assert!(g.ok && !g.skipped, "{g:?}");
+        assert_eq!(g.cmd.as_deref(), Some("echo line1; echo line2"));
+        assert_eq!(g.tail, "line1\nline2");
+        assert_eq!(std::fs::read_to_string(dir.path().join("gate.log")).unwrap(), "line1\nline2\n");
+    }
+
+    #[test]
+    fn gate_parity_fail_focuses_the_failure_tail() {
+        let dir = GateTmp::new();
+        let script = "for i in $(seq 1 200); do echo noise$i; done; echo 'failures:'; echo '    my_test panicked'; exit 101";
+        let g = run_gate(dir.path(), script, dir.path());
+        assert!(!g.ok && !g.skipped, "{g:?}");
+        assert!(g.tail.starts_with("failures:"), "{}", g.tail);
+        assert!(g.tail.contains("my_test panicked"));
+    }
+
+    #[test]
+    fn gate_times_out_instead_of_hanging() {
+        let dir = GateTmp::new();
+        let g = run_gate_with(dir.path(), "echo started; sleep 30", dir.path(), 1);
+        assert!(!g.ok && !g.skipped, "{g:?}");
+        assert!(g.tail.contains("started") && g.tail.contains("gate command timed out after 1s"), "{}", g.tail);
+        assert!(g.duration_ms < 20_000);
+    }
+
+    #[test]
+    fn gate_zero_tests_passes_on_exit_code_with_a_v2_note() {
+        let dir = GateTmp::new();
+        let g = run_gate(dir.path(), "echo 'collected 0 items'", dir.path());
+        assert!(g.ok, "verdict follows the exit code: {g:?}");
+        assert!(g.tail.contains("zero tests ran"), "{}", g.tail);
+    }
 
     #[test]
     fn run_options_default_has_none_card_id() {

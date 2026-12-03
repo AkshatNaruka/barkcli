@@ -159,33 +159,50 @@ impl Drop for ChildGuard {
     }
 }
 
+/// Read `reader` to EOF keeping at most `limit` bytes: the first half and the
+/// most recent half (a gate's verdict and failures live at the end), joined by
+/// a gap marker. Everything is drained so the child never blocks.
 fn spawn_bounded_reader<R: Read + Send + 'static>(
     mut reader: R,
     limit: usize,
 ) -> thread::JoinHandle<(Vec<u8>, bool)> {
     thread::spawn(move || {
-        let mut buf = Vec::new();
+        // Room for the gap marker (≤ 64 bytes) comes out of the limit itself,
+        // so the result never exceeds `limit`; tiny limits get no marker.
+        let marker_room = if limit >= 256 { 64 } else { 0 };
+        let head_cap = (limit - marker_room) / 2;
+        let tail_cap = limit - marker_room - head_cap;
+        let mut head = Vec::new();
+        let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
+        let mut dropped: u64 = 0;
         let mut chunk = [0u8; 8192];
-        let mut truncated = false;
         loop {
             match reader.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if buf.len() < limit {
-                        let remaining = limit - buf.len();
-                        let take = remaining.min(n);
-                        buf.extend_from_slice(&chunk[..take]);
-                        if take < n {
-                            truncated = true;
-                        }
-                    } else {
-                        truncated = true;
+                    let mut data = &chunk[..n];
+                    if head.len() < head_cap {
+                        let take = (head_cap - head.len()).min(data.len());
+                        head.extend_from_slice(&data[..take]);
+                        data = &data[take..];
+                    }
+                    tail.extend(data.iter().copied());
+                    while tail.len() > tail_cap {
+                        let excess = tail.len() - tail_cap;
+                        tail.drain(..excess);
+                        dropped += excess as u64;
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             }
         }
+        let truncated = dropped > 0;
+        let mut buf = head;
+        if truncated && marker_room > 0 {
+            buf.extend_from_slice(format!("\n…[{dropped} bytes truncated]…\n").as_bytes());
+        }
+        buf.extend(tail);
         (buf, truncated)
     })
 }
@@ -317,6 +334,19 @@ pub fn exec_shell_with_deadline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_capture_keeps_head_and_tail() {
+        let mut opts = ExecOptions::new(std::env::temp_dir(), Duration::from_secs(10));
+        opts.max_output_bytes = 4096;
+        let script = "echo FIRST; for i in $(seq 1 2000); do echo filler-line-$i; done; echo LAST-LINE".to_string();
+        let res = exec_with_deadline("sh", &["-c".into(), script], &opts);
+        assert!(res.truncated);
+        assert!(res.stdout.starts_with("FIRST"), "head kept");
+        assert!(res.stdout.trim_end().ends_with("LAST-LINE"), "tail kept: ...{}", &res.stdout[res.stdout.len().saturating_sub(200)..]);
+        assert!(res.stdout.contains("bytes truncated"), "gap is marked");
+        assert!(res.stdout.len() <= 4096, "{}", res.stdout.len());
+    }
 
     #[test]
     fn runs_command_and_captures_output() {
