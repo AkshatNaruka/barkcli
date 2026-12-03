@@ -4,8 +4,10 @@
 //! streams and crash recovery are all derived from it.
 
 pub mod error;
+pub mod event;
 
 pub use error::{KernelError, Result};
+pub use event::{CancelCause, CoreEvent, Event, NewEvent, Seq, SessionId, ToolStatus, TurnEndReason, Usage};
 
 #[cfg(test)]
 mod tests {
