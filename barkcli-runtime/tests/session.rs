@@ -355,7 +355,7 @@ async fn mask_hides_old_results_keeps_recent_and_is_epoch_logged() {
     let out = s.run_turn("run many commands", &CancelScope::root()).await.unwrap();
     assert_eq!(out.reason, TurnEndReason::Completed);
     let masks = count(&h, "context/mask");
-    assert!(masks >= 1 && masks <= 4, "masks logged in epochs, got {masks}");
+    assert!((1..=4).contains(&masks), "masks logged in epochs, got {masks}");
     let last = p.requests.lock().unwrap().last().unwrap().clone();
     let r = results(&last);
     assert!(r.first().unwrap().starts_with("[tool output hidden"), "{}", r[0]);
