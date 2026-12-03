@@ -125,6 +125,11 @@ fn run_search(args: &[String]) -> Result<()> {
     let board_name = find_board()?;
     let mut store = MemoryStore::open(&board_name)?;
 
+    let scores: std::collections::HashMap<String, f32> =
+        crate::memory::search::search_memories_scored(&store.memory.entries, &query, top)
+            .into_iter()
+            .map(|(e, s)| (e.id.clone(), s))
+            .collect();
     let results = store.search_touch(&query, top);
     let _ = store.save();
 
@@ -142,12 +147,7 @@ fn run_search(args: &[String]) -> Result<()> {
     println!();
 
     for (i, entry) in results.iter().enumerate() {
-        println!(
-            "  {}. [{}] {}",
-            i + 1,
-            style::column(entry.tier.display_name()),
-            truncate(&entry.content, 100),
-        );
+        println!("{}", format_search_hit(i + 1, entry, scores.get(&entry.id).copied()));
         if !entry.tags.is_empty() {
             println!("     Tags: {}", entry.tags.join(", "));
         }
@@ -518,10 +518,75 @@ fn find_board() -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("No boards found. Run barkcli create <name> first."))
 }
 
+/// Shorten to at most `max` characters (char-safe: multibyte text never
+/// splits mid-character).
 fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
+    if s.chars().count() <= max {
         s.to_string()
     } else {
-        format!("{}…", &s[..max - 1])
+        let head: String = s.chars().take(max.saturating_sub(1)).collect();
+        format!("{head}…")
+    }
+}
+
+/// One search hit: rank, tier and hybrid score (`related` for graph
+/// neighbours added without a query score), then the text.
+fn format_search_hit(rank: usize, entry: &crate::memory::store::MemoryEntry, score: Option<f32>) -> String {
+    let score = score.map(|s| format!("{s:.2}")).unwrap_or_else(|| "related".to_string());
+    format!(
+        "  {}. [{} · {}] {}",
+        rank,
+        style::column(entry.tier.display_name()),
+        score,
+        truncate(&entry.content, 100)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_search_truncates_unicode_without_panic() {
+        // Byte slicing panicked on multibyte text (é, emoji, CJK).
+        let text = "Le déploiement échoue quand le jeton expire — 再試行 🚀 avant la fin";
+        let out = truncate(text, 20);
+        assert!(out.chars().count() <= 20, "{out}");
+        assert!(out.ends_with('…'));
+        assert_eq!(truncate("short", 20), "short");
+    }
+
+    #[test]
+    fn decision_facts_are_recorded_with_category() {
+        // Backs "decisions recorded as project facts (--category decision)".
+        let dir = std::env::temp_dir().join(format!("bark-facts-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = MemoryStore::open_at("tasks", &dir).unwrap();
+        store.add_fact(crate::memory::store::ProjectFact {
+            fact: "Use Postgres advisory locks for the merge train".into(),
+            category: "decision".into(),
+            confidence: 0.8,
+            sources: Vec::new(),
+            created_at: chrono::Utc::now(),
+        });
+        store.save().unwrap();
+        let reopened = MemoryStore::open_at("tasks", &dir).unwrap();
+        let decisions = reopened.facts_by_category("decision");
+        assert_eq!(decisions.len(), 1);
+        assert!(decisions[0].fact.contains("advisory locks"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn memory_search_prints_scores() {
+        let entry = crate::memory::store::MemoryEntry::new(
+            "OAuth refresh must happen before expiry",
+            crate::memory::store::MemoryTier::LongTerm,
+        );
+        let line = format_search_hit(1, &entry, Some(0.8423));
+        assert!(line.contains("0.84"), "{line}");
+        assert!(line.contains("Long"), "{line}");
+        let related = format_search_hit(2, &entry, None);
+        assert!(related.contains("related"), "{related}");
     }
 }

@@ -230,10 +230,26 @@ fn extract(session: &SessionEntry) -> Vec<Candidate> {
     out
 }
 
-/// If an LLM provider is configured, ask it to rewrite candidates as concise
-/// bullet facts. Falls back to the heuristic text on any failure.
+/// Refinement through a model provider is opt-in: `runtime.memory_llm_refine`
+/// in `.board/config.json`, or `BARKCLI_MEMORY_LLM_REFINE=1`.
+fn llm_refine_allowed(config_flag: bool, env: Option<&str>) -> bool {
+    config_flag || env.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+fn llm_refine_enabled() -> bool {
+    let flag = crate::storage::board_dir::find_board_dir()
+        .ok()
+        .and_then(|d| crate::storage::config_store::read_config(&d).ok())
+        .map(|c| c.runtime.memory_llm_refine)
+        .unwrap_or(false);
+    llm_refine_allowed(flag, std::env::var("BARKCLI_MEMORY_LLM_REFINE").ok().as_deref())
+}
+
+/// When enabled (opt-in) and a provider is configured, ask it to rewrite
+/// candidates as concise bullet facts. Falls back to the heuristic text on
+/// any failure. Off by default: nothing leaves the machine.
 fn maybe_refine_with_llm(candidates: Vec<Candidate>) -> Vec<Candidate> {
-    if candidates.is_empty() {
+    if candidates.is_empty() || !llm_refine_enabled() {
         return candidates;
     }
     let cfg = match crate::ai::provider::resolve_config() {
@@ -304,6 +320,17 @@ fn truncate(s: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ingest_makes_no_llm_call_by_default() {
+        // "Local and offline by default": refinement through a model provider
+        // is opt-in, even when an API key is configured.
+        assert!(!crate::models::config::Config::default().runtime.memory_llm_refine);
+        assert!(!llm_refine_allowed(false, None));
+        assert!(!llm_refine_allowed(false, Some("0")));
+        assert!(llm_refine_allowed(true, None));
+        assert!(llm_refine_allowed(false, Some("1")));
+    }
+
     use super::*;
 
     #[test]

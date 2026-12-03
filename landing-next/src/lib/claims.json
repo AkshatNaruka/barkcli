@@ -196,23 +196,65 @@
     "gap": "Cursor cannot be dispatched (ProbeOnlyProvider; agent/backend.rs only knows opencode/claude/codex/fx/human). `dispatch --role builder` ignores --role and runs one ScrumMaster cycle. Roles are builder/reviewer/qa/etc.; there is no Tester/Verifier. There is no failure-mode classification, only a retry prompt with diagnostics. Sample outputs are invented."
   },
   "memory": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
-      "barkcli-core/src/memory/search.rs",
       "barkcli-core/src/memory/store.rs",
-      "barkcli-core/src/memory/tiers.rs"
+      "barkcli-core/src/memory/search.rs",
+      "barkcli-core/src/memory/tiers.rs",
+      "barkcli-core/src/memory/ingest.rs",
+      "barkcli-core/src/commands/memory.rs",
+      "barkcli-runtime/src/memory.rs"
     ],
     "tests": [
+      {
+        "file": "barkcli-core/src/memory/tiers.rs",
+        "name": "test_should_promote_frequent"
+      },
+      {
+        "file": "barkcli-core/src/memory/tiers.rs",
+        "name": "test_tier_weights"
+      },
       {
         "file": "barkcli-core/src/memory/search.rs",
         "name": "test_hybrid_search"
       },
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_9_memory_4tier_hybrid_search"
+        "file": "barkcli-core/src/commands/memory.rs",
+        "name": "memory_search_prints_scores"
+      },
+      {
+        "file": "barkcli-core/src/commands/memory.rs",
+        "name": "memory_search_truncates_unicode_without_panic"
+      },
+      {
+        "file": "barkcli-core/src/commands/memory.rs",
+        "name": "decision_facts_are_recorded_with_category"
+      },
+      {
+        "file": "barkcli-core/src/memory/ingest.rs",
+        "name": "ingest_makes_no_llm_call_by_default"
+      },
+      {
+        "file": "barkcli-runtime/tests/memory.rs",
+        "name": "cap_rejects_overflow_with_guidance"
+      },
+      {
+        "file": "barkcli-runtime/tests/memory.rs",
+        "name": "add_patch_retire_round_trip_via_log"
+      },
+      {
+        "file": "barkcli-runtime/tests/memory.rs",
+        "name": "injection_patterns_rejected"
+      },
+      {
+        "file": "barkcli-runtime/tests/memory.rs",
+        "name": "stale_anchors_excluded_from_snapshot"
+      },
+      {
+        "file": "barkcli-runtime/tests/agent_cli.rs",
+        "name": "memory_search_finds_past_session_and_not_other_projects"
       }
-    ],
-    "gap": "Tiers are Working / Short-term / Long-term / External (no Ephemeral or Session). No failure memory for disproven hypotheses. Promotion uses access count and age, not verification. Data lives in .board/memory/<board>.json (not facts.json). Search output shows no BM25/TF-IDF scores."
+    ]
   },
   "codebase-brain": {
     "status": "partial",

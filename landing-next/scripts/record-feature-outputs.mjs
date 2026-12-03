@@ -57,7 +57,10 @@ function topObjects(arrayText) {
   return objs;
 }
 
-const unquote = (s) => s.replace(/\\"/g, '"');
+const unquote = (s) => s.replace(/\\(["'])/g, "$1");
+// A JS string literal in either quote style: group 1 (double) or 2 (single).
+const STR = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/;
+const strValue = (m) => unquote(m[1] ?? m[2]);
 
 /** Parse `{ slug: [ {cmd, setup?, live?} ] }` out of features.ts. */
 export function examplesBySlug(source) {
@@ -70,15 +73,16 @@ export function examplesBySlug(source) {
     if (at >= 0) {
       const open = part.indexOf("[", at);
       for (const obj of topObjects(part.slice(open, closeBracket(part, open)))) {
-        const cmd = obj.match(/cmd:\s*"((?:[^"\\]|\\.)*)"/)?.[1];
-        if (!cmd) continue;
+        const cm = obj.match(new RegExp("cmd:\\s*(?:" + STR.source + ")"));
+        if (!cm) continue;
+        const cmd = strValue(cm);
         const setupAt = obj.search(/setup:\s*\[/);
         let setup = [];
         if (setupAt >= 0) {
           const so = obj.indexOf("[", setupAt);
-          setup = [...obj.slice(so, closeBracket(obj, so)).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => unquote(m[1]));
+          setup = [...obj.slice(so, closeBracket(obj, so)).matchAll(new RegExp(STR.source, "g"))].map(strValue);
         }
-        list.push({ cmd: unquote(cmd), setup, live: /live:\s*true/.test(obj) });
+        list.push({ cmd, setup, live: /live:\s*true/.test(obj) });
       }
     }
     out[slug] = list;

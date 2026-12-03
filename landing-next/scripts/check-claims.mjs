@@ -104,8 +104,8 @@ export function checkRecordedOutputs(featuresSource, claims, recorded) {
       errors.push(`${slug}: hand-written output in cliExamples — record it instead (scripts/record-feature-outputs.mjs ${slug})`);
     }
     if (claims[slug]?.status !== "shipped") continue;
-    for (const m of block.matchAll(/cmd:\s*"((?:[^"\\]|\\.)*)"/g)) {
-      const cmd = m[1].replace(/\\"/g, '"');
+    for (const m of block.matchAll(/cmd:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/g)) {
+      const cmd = (m[1] ?? m[2]).replace(/\\(["'])/g, "$1");
       if (cmd.startsWith("barkcli ") && !recorded[cmd]) {
         errors.push(`${slug}: no recorded output for \`${cmd}\` (run scripts/record-feature-outputs.mjs ${slug})`);
       }

@@ -16,6 +16,15 @@ pub fn search_memories<'a>(
     query: &str,
     top: usize,
 ) -> Vec<&'a MemoryEntry> {
+    search_memories_scored(entries, query, top).into_iter().map(|(e, _)| e).collect()
+}
+
+/// [`search_memories`] with each hit's final score (best first).
+pub fn search_memories_scored<'a>(
+    entries: &'a [MemoryEntry],
+    query: &str,
+    top: usize,
+) -> Vec<(&'a MemoryEntry, f32)> {
     if query.is_empty() || entries.is_empty() {
         return Vec::new();
     }
@@ -63,7 +72,8 @@ pub fn search_memories<'a>(
         .collect();
 
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    scored.into_iter().take(top).map(|(e, _)| e).collect()
+    scored.truncate(top);
+    scored
 }
 
 /// Pure BM25 search (for when you want keyword-only matching).

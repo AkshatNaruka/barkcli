@@ -6,5 +6,13 @@
   "barkcli contribute --title \"Batching cuts API calls by half\" --kind hypothesis": {
     "output": "Contribution: run_aafff8ae553d402ab1c8fabfedb394f9 · hypothesis · Batching cuts API calls by half",
     "recordedAt": "2026-12-03"
+  },
+  "barkcli memory add \"Use sha256 for skill checksums\" --tier long-term": {
+    "output": "OK Memory added (Long-term)\n  ID:   mem-79a84d9a-07b5-4b6f-8ca9-7477fe6e973c\n  Text: Use sha256 for skill checksums",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli memory search \"auth\"": {
+    "output": "Search: Found 1 memories for 'auth':\n\n  1. [Short-term · 2.43] Auth errors from the proxy are retried twice",
+    "recordedAt": "2026-12-03"
   }
 }

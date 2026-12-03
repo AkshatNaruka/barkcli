@@ -111,3 +111,11 @@ test("recorder parses examples with setup and live flags", async () => {
   assert.deepEqual(ex[0], { cmd: 'barkcli runs show "x"', setup: ['barkcli add "t"'], live: false });
   assert.deepEqual(ex[1], { cmd: "barkcli serve --open", setup: [], live: true });
 });
+
+test("single-quoted examples are checked and parsed too", async () => {
+  const src = `export const FEATURES_DATA = [ { slug: "memory", cliExamples: [ { cmd: 'barkcli memory search "auth"', desc: "d", setup: ['barkcli memory add "x"'] } ] } ];`;
+  const errors = checkRecordedOutputs(src, { memory: { status: "shipped" } }, {});
+  assert.deepEqual(errors, ['memory: no recorded output for `barkcli memory search "auth"` (run scripts/record-feature-outputs.mjs memory)']);
+  const { examplesBySlug } = await import("./record-feature-outputs.mjs");
+  assert.deepEqual(examplesBySlug(src).memory, [{ cmd: 'barkcli memory search "auth"', setup: ['barkcli memory add "x"'], live: false }]);
+});

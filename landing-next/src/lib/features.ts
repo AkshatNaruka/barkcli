@@ -369,37 +369,41 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Memory",
     category: "4-Tier Architecture",
     description:
-      "Four-tier local memory with hybrid BM25 + TF-IDF search. Decisions and patterns survive across sessions — offline.",
+      "Four-tier local project memory with hybrid BM25 + TF-IDF search, plus a capped, provenance-tracked core memory for the native agent. Local by default.",
     code: '$ barkcli memory search "auth errors"',
     gradient: "from-teal-500/20 to-cyan-500/20",
     iconName: "Database",
     overview:
-      "Never repeat solved bugs or lost architectural decisions. barkcli provides a hierarchical four-tier local memory system combining BM25 exact term matching with TF-IDF semantic scoring, operating completely offline.",
+      "Project memory keeps lessons, conventions and decisions across agent sessions in .board/memory, searched with BM25 keyword matching plus TF-IDF similarity. The native agent (`barkcli agent run`) adds a small core memory that records where each entry came from and drops entries whose files are gone. Nothing leaves your machine unless you opt in to model-assisted refinement.",
     capabilities: [
-      "Four memory tiers: Working, Short-term, Long-term, External",
-      "Native agent memory (`barkcli agent run`): capped core memory with provenance and path anchors, delta-only writes, injection filtering, and full-text search over past sessions",
-      "Hybrid BM25 + TF-IDF ranking for high precision retrieval without vector embeddings",
-      "Decision preservation: records why architectural trade-offs were made",
-            "100% private and offline: zero external API calls or vector databases needed",
+      "Four memory tiers: Working, Short-term, Long-term, External; entries promote by access count and age (`barkcli memory consolidate`)",
+      "Hybrid ranking: 0.6 × BM25 + 0.4 × TF-IDF cosine, boosted by tier and recency; search prints each hit's score",
+      "Native agent memory: capped core memory (6,000 characters) with provenance and file anchors, delta-only writes, injection filtering, and full-text search over this project's past sessions",
+      "Decisions recorded as project facts (`barkcli memory fact add \"…\" --category decision`) and as tagged long-term memories",
+      "Local by default: memory ingest sends nothing to a model provider unless you set runtime.memory_llm_refine (or BARKCLI_MEMORY_LLM_REFINE=1)",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli memory search "auth errors"',
-        desc: "Search project memory across all historical agent sessions.",
+        cmd: 'barkcli memory search "auth"',
+        desc: "Search project memory; each hit shows its tier and hybrid score.",
+        setup: [
+          'barkcli memory add "OAuth refresh must happen before the token expires" --tier long-term',
+          'barkcli memory add "Auth errors from the proxy are retried twice" --tier short-term',
+        ],
       },
       {
         cmd: 'barkcli memory add "Use sha256 for skill checksums" --tier long-term',
-        desc: "Persist architectural rule into long-term project memory.",
+        desc: "Store a rule in long-term project memory.",
       },
     ],
     architecture: [
       {
-        title: "Hierarchical Tiering",
-        description: "Entries promote between tiers based on access count and age (`memory consolidate`).",
+        title: "Hierarchical tiering",
+        description: "Entries promote between tiers based on access count and age (`memory consolidate`); searches bump access counts, so useful memories rise.",
       },
       {
-        title: "Hybrid Search Pipeline",
-        description: "Combines Okapi BM25 keyword relevance with document-frequency vector scoring for instant offline search.",
+        title: "Hybrid search pipeline",
+        description: "Okapi BM25 keyword relevance combined with TF-IDF cosine similarity, computed locally with no vector database.",
       },
     ],
     docsHref: "/docs/commands/memory",
