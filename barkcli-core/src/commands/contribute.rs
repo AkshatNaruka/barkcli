@@ -62,9 +62,10 @@ pub fn run_analyze(args: &[String]) -> Result<()> {
         println!("\n{}", style::accent("Next experiments:"));
         for recommendation in &analysis.recommendations {
             println!(
-                "  {} [{}] {} — {}",
+                "  {} [{} · score {:.2}] {} — {}",
                 style::strong(&recommendation.run_id),
                 recommendation.lane,
+                recommendation.score,
                 recommendation.title,
                 style::muted(&recommendation.reason)
             );
@@ -98,75 +99,36 @@ fn print_nodes(label: &str, nodes: &[crate::runtime::ContributionNode]) {
 
 /// `barkcli contribute --title ... [--kind insight] [--parent RUN] [--text ...]`
 pub fn run_contribute(args: &[String]) -> Result<()> {
+    let store = RuntimeStore::from_project()?;
+    let run = contribute_from_args(&store, args)?;
+    println!(
+        "{} {} · {} · {}",
+        style::ok("Contribution:"),
+        run.id,
+        run.kind.as_str(),
+        style::muted(run.title.as_deref().unwrap_or_default()),
+    );
+    Ok(())
+}
+
+/// Parse `barkcli contribute` flags and record the contribution through the
+/// one shared path. A manual contribution has no gate: it stays unverified
+/// (and earns no gate bonus) until another identity runs `verify-run`.
+pub fn contribute_from_args(store: &RuntimeStore, args: &[String]) -> Result<RunRecord> {
     let title = flag_value(args, "--title")
         .or_else(|| flag_value(args, "-t"))
         .ok_or_else(|| anyhow::anyhow!("usage: barkcli contribute --title <text> [--kind insight] [--parent RUN]"))?;
     let text = flag_value(args, "--text").unwrap_or_default();
-    let kind = ContributionKind::parse(
-        &flag_value(args, "--kind").unwrap_or_else(|| "insight".into()),
-    );
+    let kind = ContributionKind::parse(&flag_value(args, "--kind").unwrap_or_else(|| "insight".into()));
     let parent = flag_value(args, "--parent");
     let author = flag_value(args, "--author")
         .or_else(|| std::env::var("USER").ok())
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "human".into());
     let files: Vec<String> = flag_value(args, "--files")
-        .map(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .filter(|path| !path.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
+        .map(|value| value.split(',').map(str::trim).filter(|path| !path.is_empty()).map(str::to_string).collect())
         .unwrap_or_default();
-
-    let store = RuntimeStore::from_project()?;
-    let project_root = crate::storage::board_dir::find_project_root()?;
-    let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
-    let thread_id = format!("contribution_{}", &run_id[4..12]);
-    let start = StartRun {
-        run_id: run_id.clone(),
-        thread_id: thread_id.clone(),
-        card_id: thread_id.clone(),
-        prompt: text.clone(),
-        cwd: project_root.to_string_lossy().to_string(),
-        provider: "manual".into(),
-        model: None,
-        role: Some("researcher".into()),
-        agent_id: Some(author.clone()),
-        permission_mode: "manual".into(),
-        provider_session_id: None,
-        raw_log_path: None,
-    };
-    let mut run = store.create_run(&start)?;
-    run.title = Some(title.clone());
-    run.kind = kind;
-    run.status = RunStatus::Passed;
-    run.ended_at = Some(Utc::now());
-    run.author = Some(author.clone());
-    run.files_touched = files;
-    run.summary = Some(text.clone()).filter(|value| !value.trim().is_empty());
-    run.gate = Some(crate::runtime::event::GateSummary {
-        passed: true,
-        command: None,
-        summary: Some("Manual contribution (no gate)".into()),
-        log_path: None,
-        finished_at: Utc::now(),
-        verification: None,
-    });
-    if let Some(parent) = parent.as_deref() {
-        run.add_parent(parent)?;
-    }
-    store.save_run(&run)?;
-    println!(
-        "{} {} · {} · {}",
-        style::ok("Contribution:"),
-        run.id,
-        kind.as_str(),
-        style::muted(&title),
-    );
-    Ok(())
+    manual_contribution(store, &title, kind, &author, parent.as_deref(), files, Some(&text))
 }
 
 /// `barkcli link-run <child> <parent>` — append a contribution edge.
@@ -292,6 +254,22 @@ pub fn manual_contribution(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_contribution_gets_no_gate_bonus() {
+        // A note nobody tested must not score like a gate-passed run.
+        let dir = std::env::temp_dir().join(format!("bark_contribute_{}", uuid::Uuid::new_v4().simple()));
+        let store = RuntimeStore::new(&dir);
+        // The CLI path (`barkcli contribute`), not just the helper.
+        let args: Vec<String> = ["--title", "Idea", "--kind", "hypothesis", "--author", "agent-a"].iter().map(|s| s.to_string()).collect();
+        let run = contribute_from_args(&store, &args).unwrap();
+        assert!(run.gate.as_ref().map_or(true, |g| !g.passed), "{:?}", run.gate);
+        let index = store.contribution_index().unwrap();
+        let node = index.node(&run.id).unwrap();
+        assert!(!node.gate_passed);
+        assert_eq!(node.evidence_score, 0.0, "no verifications, no reuse, no gate");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn manual_contributions_preserve_kind_text_and_parent() {

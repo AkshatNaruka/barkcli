@@ -720,6 +720,23 @@ impl ContextEngine {
             }
         }
 
+        // 3. Verified contributions: the strongest independently verified
+        // runs (collective memory), so agents build on proven work.
+        if let Ok(store) = crate::runtime::store::RuntimeStore::from_project_root(&self.root) {
+            if let Ok(index) = store.contribution_index() {
+                let mut verified: Vec<_> = index.nodes().iter().filter(|n| n.verified && n.gate_passed).collect();
+                verified.sort_by(|a, b| {
+                    b.evidence_score.partial_cmp(&a.evidence_score).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                for node in verified.into_iter().take(3) {
+                    lines.push(format!(
+                        "- [Verified contribution {} · evidence {:.2}] {}",
+                        node.id, node.evidence_score, node.title
+                    ));
+                }
+            }
+        }
+
         if lines.is_empty() {
             return String::new();
         }
@@ -1594,6 +1611,38 @@ mod tests {
         let card = Card::new("add-math", "Add a math helper", "todo");
         let pack = engine(&root, &board).compile(&request(card, "go")).unwrap();
         assert!(pack.prompt.contains("only-in-the-temp-board"), "{}", pack.prompt);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn context_pack_includes_top_verified_contributions() {
+        use crate::runtime::event::{GateSummary, StartRun};
+        let (root, board) = temp_root();
+        let store = crate::runtime::store::RuntimeStore::from_project_root(&root).unwrap();
+        let mut make = |id: &str, title: &str, verified: bool| {
+            let start = StartRun {
+                run_id: id.into(), thread_id: "t".into(), card_id: "c".into(), prompt: String::new(),
+                cwd: root.to_string_lossy().into_owned(), provider: "agent-cmd".into(), model: None,
+                role: None, agent_id: Some("agent-a".into()), permission_mode: "auto".into(),
+                provider_session_id: None, raw_log_path: None,
+            };
+            let mut run = store.create_run(&start).unwrap();
+            run.title = Some(title.into());
+            run.author = Some("agent-a".into());
+            run.gate = Some(GateSummary { passed: true, command: Some("cargo test".into()), summary: None,
+                log_path: None, finished_at: chrono::Utc::now(), verification: None });
+            if verified {
+                run.add_verification("agent-b", true, None).unwrap();
+            }
+            store.save_run(&run).unwrap();
+        };
+        make("run_verified", "Retry wrapper fixes the flaky upload", true);
+        make("run_unverified", "Unconfirmed cache idea", false);
+        let card = Card::new("add-math", "Add a math helper", "todo");
+        let pack = engine(&root, &board).compile(&request(card, "go")).unwrap();
+        assert!(pack.prompt.contains("Retry wrapper fixes the flaky upload"), "{}", pack.prompt);
+        assert!(pack.prompt.contains("run_verified"));
+        assert!(!pack.prompt.contains("Unconfirmed cache idea"), "unverified work is not injected");
         let _ = std::fs::remove_dir_all(root);
     }
 

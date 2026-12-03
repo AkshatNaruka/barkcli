@@ -98,13 +98,16 @@ test("recorder parses examples with setup and live flags", async () => {
   const { examplesBySlug } = await import("./record-feature-outputs.mjs");
   const src = `export const FEATURES_DATA = [
   { slug: "a", cliExamples: [
+      { cmd: "barkcli runs show \\"x\\"", desc: "d", setup: [
+          "barkcli add \\"t\\"",
+        ],
+      },
       { cmd: "barkcli serve --open", desc: "d", live: true },
-      { cmd: "barkcli runs show \\"x\\"", desc: "d", setup: ["barkcli add \\"t\\""] },
     ],
   },
 ];`;
   const ex = examplesBySlug(src).a;
   assert.equal(ex.length, 2);
-  assert.deepEqual(ex[0], { cmd: "barkcli serve --open", setup: [], live: true });
-  assert.deepEqual(ex[1], { cmd: 'barkcli runs show "x"', setup: ['barkcli add "t"'], live: false });
+  assert.deepEqual(ex[0], { cmd: 'barkcli runs show "x"', setup: ['barkcli add "t"'], live: false });
+  assert.deepEqual(ex[1], { cmd: "barkcli serve --open", setup: [], live: true });
 });

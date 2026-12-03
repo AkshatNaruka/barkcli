@@ -1,1 +1,10 @@
-{}
+{
+  "barkcli analyze": {
+    "output": "Contributions: 2 nodes · 0 edges · 0 verified (0%) · 0 neglected · 0 contested\n  largest lineage 50% · reuse 0% · last 7d 2 · authors 2\n\nOpen hypotheses:\n  run_918cf32cf7184a93be4ad63d9aa10661 unverified · Cache the token between requests · evidence 0.00 · children 0 · hypothesis\n\nNext experiments:\n  run_918cf32cf7184a93be4ad63d9aa10661 [open_hypothesis · score 1.33] Cache the token between requests — A hypothesis with no independent verification yet.",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli contribute --title \"Batching cuts API calls by half\" --kind hypothesis": {
+    "output": "Contribution: run_aafff8ae553d402ab1c8fabfedb394f9 · hypothesis · Batching cuts API calls by half",
+    "recordedAt": "2026-12-03"
+  }
+}

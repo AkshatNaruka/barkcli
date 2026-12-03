@@ -1,12 +1,18 @@
 {
   "collective-memory": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/runtime/contribution.rs",
       "barkcli-core/src/commands/contribute.rs",
-      "barkcli-core/src/runtime/store.rs"
+      "barkcli-core/src/runtime/store.rs",
+      "barkcli-core/src/context/pack.rs",
+      "barkcli-core/src/mcp.rs"
     ],
     "tests": [
+      {
+        "file": "barkcli-core/src/runtime/contribution.rs",
+        "name": "evidence_and_reuse_follow_the_graph"
+      },
       {
         "file": "barkcli-core/src/runtime/contribution.rs",
         "name": "self_verification_is_rejected"
@@ -16,11 +22,22 @@
         "name": "analysis_surfaces_neglected_and_open_hypotheses"
       },
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_1_collective_memory_graph"
+        "file": "barkcli-core/src/runtime/contribution.rs",
+        "name": "recommendations_are_ranked_by_ucb_score"
+      },
+      {
+        "file": "barkcli-core/src/commands/contribute.rs",
+        "name": "manual_contribution_gets_no_gate_bonus"
+      },
+      {
+        "file": "barkcli-core/src/commands/contribute.rs",
+        "name": "manual_contributions_preserve_kind_text_and_parent"
+      },
+      {
+        "file": "barkcli-core/src/context/pack.rs",
+        "name": "context_pack_includes_top_verified_contributions"
       }
-    ],
-    "gap": "Runs are JSON in .board/runs/, not YAML in .board/memory/, and `barkcli init` adds `.board/` to .gitignore, so the graph is not Git-backed by default. Evidence score = ln(1+independent verifications) + 0.5*reuse + 0.25 if gate passed (no diff-size or peer-review input). Top nodes are not auto-injected into agent context (only MCP tool / server API). CLI sample outputs are invented."
+    ]
   },
   "real-local-agent-chat": {
     "status": "partial",

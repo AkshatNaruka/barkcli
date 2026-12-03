@@ -22,6 +22,43 @@ const outPath = join(here, "..", "src", "lib", "recorded-outputs.json");
 const featuresSource = readFileSync(join(here, "..", "src", "lib", "features.ts"), "utf8");
 const today = new Date().toISOString().slice(0, 10);
 
+/** Index just past the bracket that closes the one at `open`, skipping strings. */
+function closeBracket(src, open) {
+  const pairs = { "[": "]", "{": "}" };
+  const stack = [];
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === "`") {
+      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === "\\") i++;
+      continue;
+    }
+    if (pairs[c]) stack.push(pairs[c]);
+    else if (c === stack[stack.length - 1]) {
+      stack.pop();
+      if (!stack.length) return i + 1;
+    }
+  }
+  return src.length;
+}
+
+/** Top-level `{…}` objects inside an array literal's text. */
+function topObjects(arrayText) {
+  const objs = [];
+  for (let i = 1; i < arrayText.length; i++) {
+    const c = arrayText[i];
+    if (c === '"' || c === "'" || c === "`") {
+      for (i++; i < arrayText.length && arrayText[i] !== c; i++) if (arrayText[i] === "\\") i++;
+    } else if (c === "{") {
+      const end = closeBracket(arrayText, i);
+      objs.push(arrayText.slice(i, end));
+      i = end - 1;
+    }
+  }
+  return objs;
+}
+
+const unquote = (s) => s.replace(/\\"/g, '"');
+
 /** Parse `{ slug: [ {cmd, setup?, live?} ] }` out of features.ts. */
 export function examplesBySlug(source) {
   const out = {};
@@ -29,13 +66,19 @@ export function examplesBySlug(source) {
     const slug = part.match(/^slug:\s*"([^"]+)"/)?.[1];
     if (!slug) continue;
     const list = [];
-    const ex = part.match(/cliExamples:\s*\[([\s\S]*?)\n\s*\],/);
-    if (ex) {
-      for (const obj of ex[1].split(/\n\s*\{/)) {
-        const cmd = obj.match(/cmd:\s*"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\"/g, '"');
+    const at = part.search(/cliExamples:\s*\[/);
+    if (at >= 0) {
+      const open = part.indexOf("[", at);
+      for (const obj of topObjects(part.slice(open, closeBracket(part, open)))) {
+        const cmd = obj.match(/cmd:\s*"((?:[^"\\]|\\.)*)"/)?.[1];
         if (!cmd) continue;
-        const setup = [...(obj.match(/setup:\s*\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\"/g, '"'));
-        list.push({ cmd, setup, live: /live:\s*true/.test(obj) });
+        const setupAt = obj.search(/setup:\s*\[/);
+        let setup = [];
+        if (setupAt >= 0) {
+          const so = obj.indexOf("[", setupAt);
+          setup = [...obj.slice(so, closeBracket(obj, so)).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => unquote(m[1]));
+        }
+        list.push({ cmd: unquote(cmd), setup, live: /live:\s*true/.test(obj) });
       }
     }
     out[slug] = list;
