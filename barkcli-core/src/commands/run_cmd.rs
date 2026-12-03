@@ -304,7 +304,17 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
 
     let report = run(opts.clone())?;
-    print_report(&report, opts.json)
+    print_report(&report, opts.json)?;
+    run_exit_status(&report)
+}
+
+/// `barkcli run` exits non-zero when any task failed, so scripts and
+/// schedules can trust the exit code.
+fn run_exit_status(report: &RunReport) -> Result<()> {
+    if report.failed > 0 {
+        anyhow::bail!("{} task(s) failed", report.failed);
+    }
+    Ok(())
 }
 
 // ── worker protocol ──
@@ -2782,6 +2792,22 @@ mod tests {
             usage: UsageTotals::default(),
             failure_kind: None,
         }
+    }
+
+    #[test]
+    fn run_cli_fails_when_tasks_fail() {
+        // Schedules (and scripts) read the exit code: a run with failed tasks
+        // must not exit 0.
+        let mut report = RunReport {
+            intent: "x".into(), card_id: "c".into(), backend_used: None, tasks: vec![],
+            completed: 2, failed: 0, queued: 0, no_changes: 0, duration_seconds: 1, note: None,
+            parallel: None, workers_peak: None, merged_branches: None, usage: UsageTotals::default(),
+            cost_per_merged_change: None, cost_by_backend: Vec::new(), budget_ceiling_usd: None,
+        };
+        assert!(run_exit_status(&report).is_ok());
+        report.failed = 1;
+        let err = run_exit_status(&report).unwrap_err().to_string();
+        assert!(err.contains("1 task(s) failed"), "{err}");
     }
 
     #[test]

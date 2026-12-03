@@ -335,3 +335,36 @@ pub(crate) async fn reconcile_context_files(board_name: &Option<String>) {
         }
     }
 }
+
+/// One scheduler pass over `board_dir` (what `barkcli serve` runs every 30 s).
+pub(crate) fn scheduler_tick(
+    board_dir: &std::path::Path,
+    runner: impl FnMut(&barkcli_core::commands::schedule::ScheduleEntry) -> anyhow::Result<bool>,
+) -> anyhow::Result<usize> {
+    barkcli_core::commands::schedule::run_due_at(board_dir, chrono::Utc::now(), runner)
+}
+
+/// Run due schedules while the server is up, so automations need no separate
+/// `barkcli schedule run` loop.
+pub(crate) fn spawn_scheduler() {
+    tokio::spawn(async {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+        loop {
+            tick.tick().await;
+            let _ = tokio::task::spawn_blocking(|| {
+                let root = barkcli_core::storage::board_dir::find_project_root()?;
+                let board_dir = barkcli_core::storage::board_dir::find_board_dir()?;
+                let exe = barkcli_core::commands::schedule::barkcli_exe();
+                scheduler_tick(&board_dir, |entry| {
+                    let status = std::process::Command::new(&exe)
+                        .args(["run", &entry.intent, "--yes", "--backend", &entry.backend, "-b", &entry.board])
+                        .current_dir(&root)
+                        .status()?;
+                    Ok(status.success())
+                })
+            })
+            .await;
+        }
+    });
+}
+

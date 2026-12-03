@@ -127,6 +127,7 @@ where
     auto_init().await;
     register_recent_project_root(&project_root_or_cwd());
     reconcile_runtime_runs();
+    spawn_scheduler();
 
     // Background auto-sync of AI models if enabled
     tokio::spawn(async {

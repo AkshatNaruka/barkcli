@@ -1269,3 +1269,21 @@ async fn proxied_pages_get_an_opaque_origin() {
     assert!(csp.starts_with("sandbox"), "proxied page must be sandboxed: {csp:?}");
     assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
 }
+
+// ── Automations run inside serve (launch Waves 1-3, Task 9) ──
+#[test]
+fn serve_runs_due_schedules() {
+    use barkcli_core::commands::schedule::{read_schedules_at, write_schedules_at, ScheduleEntry};
+    let dir = std::env::temp_dir().join(format!("bark-serve-sched-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::minutes(1);
+    write_schedules_at(&dir, &[ScheduleEntry {
+        id: "s1".into(), intent: "Triage issues".into(), board: "tasks".into(), backend: "opencode".into(),
+        every_secs: 3600, cron: None, enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
+    }]).unwrap();
+    let mut seen = Vec::new();
+    let ran = scheduler_tick(&dir, |e| { seen.push(e.intent.clone()); Ok(true) }).unwrap();
+    assert_eq!((ran, seen), (1, vec!["Triage issues".to_string()]));
+    assert_eq!(read_schedules_at(&dir).unwrap()[0].last_status.as_deref(), Some("passed"));
+    let _ = std::fs::remove_dir_all(dir);
+}

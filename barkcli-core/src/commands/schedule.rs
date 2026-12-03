@@ -18,6 +18,9 @@ pub struct ScheduleEntry {
     pub board: String,
     pub backend: String,
     pub every_secs: u64,
+    /// 5-field cron expression (local time); when set it decides `next_run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cron: Option<String>,
     pub enabled: bool,
     pub next_run: DateTime<Utc>,
     pub last_run: Option<DateTime<Utc>>,
@@ -25,12 +28,12 @@ pub struct ScheduleEntry {
     pub created_at: DateTime<Utc>,
 }
 
-fn schedules_path() -> Result<std::path::PathBuf> {
-    Ok(find_board_dir()?.join("schedules.json"))
+pub fn read_schedules() -> Result<Vec<ScheduleEntry>> {
+    read_schedules_at(&find_board_dir()?)
 }
 
-pub fn read_schedules() -> Result<Vec<ScheduleEntry>> {
-    let path = schedules_path()?;
+pub fn read_schedules_at(board_dir: &std::path::Path) -> Result<Vec<ScheduleEntry>> {
+    let path = board_dir.join("schedules.json");
     if !path.exists() {
         return Ok(Vec::new());
     }
@@ -40,7 +43,11 @@ pub fn read_schedules() -> Result<Vec<ScheduleEntry>> {
 }
 
 pub fn write_schedules(entries: &[ScheduleEntry]) -> Result<()> {
-    let path = schedules_path()?;
+    write_schedules_at(&find_board_dir()?, entries)
+}
+
+pub fn write_schedules_at(board_dir: &std::path::Path, entries: &[ScheduleEntry]) -> Result<()> {
+    let path = board_dir.join("schedules.json");
     let content = serde_json::to_string_pretty(entries)?;
     std::fs::write(&path, content)
         .with_context(|| format!("failed to write {}", path.display()))?;
@@ -72,33 +79,174 @@ pub fn parse_every(value: &str) -> Result<u64> {
     Ok(amount * multiplier)
 }
 
-pub fn add_schedule(
-    board: &str,
-    intent: &str,
-    every: &str,
-    backend: &str,
-) -> Result<ScheduleEntry> {
+/// When a schedule fires: a fixed interval or a cron expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum When {
+    Every(u64),
+    Cron(String),
+}
+
+/// First fire time: one interval from now, or the next cron match — never
+/// immediately on creation.
+pub fn first_run(when: &When, now: DateTime<Utc>) -> Result<DateTime<Utc>> {
+    match when {
+        When::Every(secs) => Ok(now + Duration::seconds(*secs as i64)),
+        When::Cron(expr) => CronExpr::parse(expr)?
+            .next_after(now.with_timezone(&chrono::Local))
+            .map(|t| t.with_timezone(&Utc))
+            .ok_or_else(|| anyhow::anyhow!("cron '{expr}' never fires")),
+    }
+}
+
+fn next_run_for(entry: &ScheduleEntry, now: DateTime<Utc>) -> DateTime<Utc> {
+    let when = match &entry.cron {
+        Some(c) => When::Cron(c.clone()),
+        None => When::Every(entry.every_secs.max(60)),
+    };
+    first_run(&when, now).unwrap_or(now + Duration::hours(1))
+}
+
+pub fn add_schedule(board: &str, intent: &str, when: &When, backend: &str) -> Result<ScheduleEntry> {
     let intent = intent.trim();
     if intent.is_empty() {
         bail!("schedule intent is required");
     }
-    let every_secs = parse_every(every)?;
+    let now = Utc::now();
     let entry = ScheduleEntry {
         id: format!("sched_{}", uuid::Uuid::new_v4().simple()),
         intent: intent.to_string(),
         board: board.to_string(),
         backend: backend.to_string(),
-        every_secs,
+        every_secs: match when { When::Every(s) => *s, When::Cron(_) => 0 },
+        cron: match when { When::Cron(c) => Some(c.clone()), When::Every(_) => None },
         enabled: true,
-        next_run: Utc::now(),
+        next_run: first_run(when, now)?,
         last_run: None,
         last_status: None,
-        created_at: Utc::now(),
+        created_at: now,
     };
     let mut entries = read_schedules()?;
     entries.push(entry.clone());
     write_schedules(&entries)?;
     Ok(entry)
+}
+
+/// Parsed `barkcli schedule add` arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddArgs {
+    pub intent: String,
+    pub when: When,
+    pub backend: String,
+    pub board: Option<String>,
+}
+
+/// Parse `schedule add <intent…> [--every 1h | --cron "m h dom mon dow"]
+/// [--backend B] [--board NAME]`. Unknown flags are errors, never intent text.
+pub fn parse_add_args(args: &[String]) -> Result<AddArgs> {
+    let mut intent = Vec::new();
+    let (mut every, mut cron, mut backend, mut board) = (None, None, "opencode".to_string(), None);
+    let mut i = 1;
+    while i < args.len() {
+        let value = |i: usize| args.get(i + 1).cloned().ok_or_else(|| anyhow::anyhow!("{} needs a value", args[i]));
+        match args[i].as_str() {
+            "--every" => { every = Some(value(i)?); i += 1; }
+            "--cron" => { cron = Some(value(i)?); i += 1; }
+            "--backend" => { backend = value(i)?; i += 1; }
+            "--board" | "-b" => { board = Some(value(i)?); i += 1; }
+            flag if flag.starts_with("--") => bail!("unknown flag '{flag}' (use --every, --cron, --backend, --board)"),
+            word => intent.push(word.to_string()),
+        }
+        i += 1;
+    }
+    let when = match (every, cron) {
+        (Some(_), Some(_)) => bail!("use either --every or --cron, not both"),
+        (Some(e), None) => When::Every(parse_every(&e)?),
+        (None, Some(c)) => {
+            CronExpr::parse(&c)?;
+            When::Cron(c)
+        }
+        (None, None) => When::Every(3600),
+    };
+    Ok(AddArgs { intent: intent.join(" "), when, backend, board })
+}
+
+/// Minimal 5-field cron (minute hour day-of-month month day-of-week; `*`,
+/// lists, ranges and `/step`), evaluated in local time.
+#[derive(Debug, Clone)]
+pub struct CronExpr {
+    minute: Vec<bool>,
+    hour: Vec<bool>,
+    dom: Vec<bool>,
+    month: Vec<bool>,
+    dow: Vec<bool>,
+    dom_any: bool,
+    dow_any: bool,
+}
+
+impl CronExpr {
+    pub fn parse(expr: &str) -> Result<Self> {
+        let fields: Vec<&str> = expr.split_whitespace().collect();
+        if fields.len() != 5 {
+            bail!("cron needs 5 fields (minute hour day month weekday), got '{expr}'");
+        }
+        let field = |text: &str, lo: u32, hi: u32| -> Result<Vec<bool>> {
+            let mut set = vec![false; hi as usize + 1];
+            for item in text.split(',') {
+                let (range, step) = match item.split_once('/') {
+                    Some((r, s)) => (r, s.parse::<u32>().ok().filter(|s| *s > 0).ok_or_else(|| anyhow::anyhow!("bad step in '{item}'"))?),
+                    None => (item, 1),
+                };
+                let (a, b) = if range == "*" {
+                    (lo, hi)
+                } else if let Some((a, b)) = range.split_once('-') {
+                    (a.parse::<u32>()?, b.parse::<u32>()?)
+                } else {
+                    let v = range.parse::<u32>().map_err(|_| anyhow::anyhow!("bad cron value '{item}'"))?;
+                    (v, if item.contains('/') { hi } else { v })
+                };
+                if a < lo || b > hi || a > b {
+                    bail!("cron value '{item}' out of range {lo}-{hi}");
+                }
+                for v in (a..=b).step_by(step as usize) {
+                    set[v as usize] = true;
+                }
+            }
+            Ok(set)
+        };
+        let mut dow = field(fields[4], 0, 7)?;
+        if dow[7] {
+            dow[0] = true;
+        }
+        dow.truncate(7);
+        Ok(Self {
+            minute: field(fields[0], 0, 59)?,
+            hour: field(fields[1], 0, 23)?,
+            dom: field(fields[2], 1, 31)?,
+            month: field(fields[3], 1, 12)?,
+            dow,
+            dom_any: fields[2] == "*",
+            dow_any: fields[4] == "*",
+        })
+    }
+
+    /// First matching minute strictly after `after` (searches one year).
+    pub fn next_after(&self, after: DateTime<chrono::Local>) -> Option<DateTime<chrono::Local>> {
+        use chrono::{Datelike, TimeZone, Timelike};
+        let mut t = after.naive_local().with_second(0)?.with_nanosecond(0)? + Duration::minutes(1);
+        for _ in 0..(366 * 24 * 60) {
+            let day_ok = match (self.dom_any, self.dow_any) {
+                (false, false) => self.dom[t.day() as usize] || self.dow[t.weekday().num_days_from_sunday() as usize],
+                _ => self.dom[t.day() as usize] && self.dow[t.weekday().num_days_from_sunday() as usize],
+            };
+            if self.month[t.month() as usize] && day_ok && self.hour[t.hour() as usize] && self.minute[t.minute() as usize] {
+                if let Some(local) = chrono::Local.from_local_datetime(&t).earliest() {
+                    return Some(local);
+                }
+            }
+            t += Duration::minutes(1);
+        }
+        None
+    }
 }
 
 pub fn remove_schedule(id: &str) -> Result<()> {
@@ -112,29 +260,57 @@ pub fn remove_schedule(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The barkcli binary to run scheduled intents with: this process when it is
+/// barkcli, else a `barkcli` next to it (the desktop app's bundled copy),
+/// else `barkcli` on PATH.
+pub fn barkcli_exe() -> std::path::PathBuf {
+    let current = std::env::current_exe().ok();
+    if let Some(exe) = &current {
+        if exe.file_stem().is_some_and(|n| n.to_string_lossy().starts_with("barkcli")) {
+            return exe.clone();
+        }
+        if let Some(sibling) = exe.parent().map(|d| d.join("barkcli")).filter(|p| p.is_file()) {
+            return sibling;
+        }
+    }
+    "barkcli".into()
+}
+
 pub fn run_due_once() -> Result<usize> {
     let root = crate::storage::board_dir::find_project_root()?;
-    let mut entries = read_schedules()?;
-    let now = Utc::now();
+    let exe = barkcli_exe();
+    run_due_at(&find_board_dir()?, Utc::now(), |entry| {
+        let status = Command::new(&exe)
+            .args(["run", &entry.intent, "--yes", "--backend", &entry.backend, "-b", &entry.board])
+            .current_dir(&root)
+            .status()?;
+        Ok(status.success())
+    })
+}
+
+/// Run every due schedule in `board_dir` with `runner` (true = the run
+/// passed), record the outcome, and move `next_run` to the next fire time.
+pub fn run_due_at(
+    board_dir: &std::path::Path,
+    now: DateTime<Utc>,
+    mut runner: impl FnMut(&ScheduleEntry) -> Result<bool>,
+) -> Result<usize> {
+    let mut entries = read_schedules_at(board_dir)?;
     let mut ran = 0;
     for entry in entries.iter_mut() {
         if !entry.enabled || now < entry.next_run {
             continue;
         }
         entry.last_run = Some(now);
-        let status = Command::new(std::env::current_exe().unwrap_or_else(|_| "barkcli".into()))
-            .args(["run", &entry.intent, "--yes", "--backend", &entry.backend, "-b", &entry.board])
-            .current_dir(&root)
-            .status();
-        entry.last_status = Some(match status {
-            Ok(status) if status.success() => "passed".into(),
-            Ok(status) => format!("exit {}", status.code().unwrap_or(1)),
+        entry.last_status = Some(match runner(entry) {
+            Ok(true) => "passed".into(),
+            Ok(false) => "failed".into(),
             Err(error) => format!("error: {error}"),
         });
-        entry.next_run = now + Duration::seconds(entry.every_secs as i64);
+        entry.next_run = next_run_for(entry, now);
         ran += 1;
     }
-    write_schedules(&entries)?;
+    write_schedules_at(board_dir, &entries)?;
     Ok(ran)
 }
 
@@ -146,54 +322,25 @@ pub fn run_schedule(args: &[String]) -> Result<()> {
                 println!("{}", style::muted("No schedules. Add one with `schedule add \"<intent>\" --every 1h`."));
                 return Ok(());
             }
-            println!("{:<12} {:<8} {:<8} {:<24} {}", "ID", "EVERY", "STATUS", "NEXT RUN", "INTENT");
+            println!("{:<38} {:<22} {:<8} {:<17} {}", "ID", "WHEN", "STATUS", "NEXT RUN", "INTENT");
             for entry in entries {
-                let next = entry.next_run.format("%Y-%m-%d %H:%M").to_string();
+                let next = entry.next_run.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string();
                 let status = entry.last_status.as_deref().unwrap_or("never");
-                println!(
-                    "{:<12} {:<8} {:<8} {:<24} {}",
-                    entry.id,
-                    format_every(entry.every_secs),
-                    status,
-                    next,
-                    entry.intent
-                );
+                println!("{:<38} {:<22} {:<8} {:<17} {}", entry.id, describe(&entry), status, next, entry.intent);
             }
             Ok(())
         }
         Some("add") => {
-            let mut intent_parts = Vec::new();
-            let mut every = "1h".to_string();
-            let mut backend = "opencode".to_string();
-            let mut board = None;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--every" => {
-                        i += 1;
-                        every = args.get(i).cloned().unwrap_or_default();
-                    }
-                    "--backend" => {
-                        i += 1;
-                        backend = args.get(i).cloned().unwrap_or_default();
-                    }
-                    "--board" | "-b" => {
-                        i += 1;
-                        board = args.get(i).cloned();
-                    }
-                    _ => intent_parts.push(args[i].clone()),
-                }
-                i += 1;
-            }
-            let intent = intent_parts.join(" ");
-            let board = board.unwrap_or(crate::cli::resolve_board(None)?);
-            let entry = add_schedule(&board, &intent, &every, &backend)?;
+            let parsed = parse_add_args(args)?;
+            let board = parsed.board.clone().unwrap_or(crate::cli::resolve_board(None)?);
+            let entry = add_schedule(&board, &parsed.intent, &parsed.when, &parsed.backend)?;
             println!(
-                "{} {} (every {}, backend {})",
+                "{} {} ({}, backend {}, first run {})",
                 style::ok("Scheduled:"),
                 entry.id,
-                format_every(entry.every_secs),
-                entry.backend
+                describe(&entry),
+                entry.backend,
+                entry.next_run.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
             );
             Ok(())
         }
@@ -227,12 +374,97 @@ pub fn run_schedule(args: &[String]) -> Result<()> {
     }
 }
 
+/// "every 1h" or "cron 0 9 * * 1-5".
+pub fn describe(entry: &ScheduleEntry) -> String {
+    match &entry.cron {
+        Some(c) => format!("cron {c}"),
+        None => format!("every {}", format_every(entry.every_secs)),
+    }
+}
+
 fn format_every(seconds: u64) -> String {
-    if seconds % 3600 == 0 {
+    if seconds % 86400 == 0 {
+        format!("{}d", seconds / 86400)
+    } else if seconds % 3600 == 0 {
         format!("{}h", seconds / 3600)
     } else if seconds % 60 == 0 {
         format!("{}m", seconds / 60)
     } else {
         format!("{}s", seconds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn schedule_cron_is_parsed_not_appended() {
+        // `--cron` used to be silently appended to the agent's intent.
+        let parsed = parse_add_args(&args(&["add", "Triage", "new", "issues", "--cron", "0 9 * * 1-5"])).unwrap();
+        assert_eq!(parsed.intent, "Triage new issues");
+        assert_eq!(parsed.when, When::Cron("0 9 * * 1-5".into()));
+    }
+
+    #[test]
+    fn schedule_add_rejects_unknown_flags() {
+        let err = parse_add_args(&args(&["add", "Fix", "--evry", "1h"])).unwrap_err().to_string();
+        assert!(err.contains("unknown flag '--evry'"), "{err}");
+        assert!(parse_add_args(&args(&["add", "Fix", "--cron", "not a cron"])).is_err());
+        assert!(parse_add_args(&args(&["add", "Fix", "--every", "1h", "--cron", "* * * * *"])).is_err(), "one of --every / --cron");
+    }
+
+    #[test]
+    fn every_1d_round_trips() {
+        assert_eq!(format_every(parse_every("1d").unwrap()), "1d");
+        assert_eq!(format_every(parse_every("2h").unwrap()), "2h");
+        assert_eq!(format_every(parse_every("90m").unwrap()), "90m");
+    }
+
+    #[test]
+    fn first_run_is_not_immediate() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 4, 10, 15, 0).unwrap();
+        assert_eq!(first_run(&When::Every(3600), now).unwrap(), now + Duration::hours(1));
+        let cron = first_run(&When::Cron("30 10 * * *".into()), now).unwrap();
+        assert!(cron > now, "{cron}");
+    }
+
+    #[test]
+    fn cron_next_fire_time() {
+        let expr = CronExpr::parse("*/15 9-17 * * 1-5").unwrap();
+        // Thursday 2026-12-03 16:50 local → next is 17:00 the same day.
+        let after = chrono::Local.with_ymd_and_hms(2026, 12, 3, 16, 50, 0).unwrap();
+        let next = expr.next_after(after).unwrap();
+        assert_eq!(next.format("%Y-%m-%d %H:%M").to_string(), "2026-12-03 17:00");
+        // Friday 17:45 → Monday 09:00.
+        let fri = chrono::Local.with_ymd_and_hms(2026, 12, 4, 17, 45, 0).unwrap();
+        assert_eq!(expr.next_after(fri).unwrap().format("%a %H:%M").to_string(), "Mon 09:00");
+        assert!(CronExpr::parse("61 * * * *").is_err());
+    }
+
+    #[test]
+    fn due_schedules_run_and_record_status() {
+        let dir = std::env::temp_dir().join(format!("bark-sched-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let past = Utc::now() - Duration::minutes(1);
+        let entry = |id: &str, when: When| ScheduleEntry {
+            id: id.into(), intent: "x".into(), board: "tasks".into(), backend: "opencode".into(),
+            every_secs: match &when { When::Every(s) => *s, _ => 0 },
+            cron: match &when { When::Cron(c) => Some(c.clone()), _ => None },
+            enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
+        };
+        write_schedules_at(&dir, &[entry("a", When::Every(3600)), entry("b", When::Cron("0 9 * * *".into()))]).unwrap();
+        let ran = run_due_at(&dir, Utc::now(), |e| Ok(e.id == "a")).unwrap();
+        assert_eq!(ran, 2);
+        let after = read_schedules_at(&dir).unwrap();
+        assert_eq!(after[0].last_status.as_deref(), Some("passed"));
+        assert_eq!(after[1].last_status.as_deref(), Some("failed"), "a failed run is recorded as failed");
+        assert!(after.iter().all(|e| e.next_run > Utc::now()));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

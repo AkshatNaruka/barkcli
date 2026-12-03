@@ -117,22 +117,48 @@
     "gap": "Preview is plain text (no syntax highlighting). Symbols come from regex, not an AST. /api/exec runs `sh -lc` with buffered output: no sandbox, no streaming, no clickable failure links. No vim navigation. `barkcli exec` does not exist. `barkcli code` prints file-to-card matches, not symbol lines. The 100k-file / sub-ms latency claim is unmeasured."
   },
   "automations": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/commands/schedule.rs",
+      "barkcli-server/src/background.rs",
+      "barkcli-server/src/routes/boards.rs",
+      "barkcli-core/src/commands/run_cmd.rs",
       "web/src/components/AutomationsView.tsx"
     ],
     "tests": [
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_4_automations_and_scheduling"
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "schedule_cron_is_parsed_not_appended"
       },
       {
-        "file": "web/src/components/AutomationsView.test.tsx",
-        "name": "renders automations schedules and allows running due"
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "schedule_add_rejects_unknown_flags"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "every_1d_round_trips"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "first_run_is_not_immediate"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "cron_next_fire_time"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "due_schedules_run_and_record_status"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "serve_runs_due_schedules"
+      },
+      {
+        "file": "barkcli-core/src/commands/run_cmd.rs",
+        "name": "run_cli_fails_when_tasks_fail"
       }
-    ],
-    "gap": "Only --every intervals work; --cron is not parsed and gets appended to the intent text. Registry is .board/schedules.json, not automations.json. No background daemon: due runs execute only via the foreground `barkcli schedule run` loop (30s poll) or POST /api/schedules-run-due. No desktop notifications. The first run is due immediately."
+    ]
   },
   "mind": {
     "status": "shipped",
