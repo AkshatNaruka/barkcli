@@ -15,6 +15,7 @@ fn req() -> ModelRequest {
         tools: vec![ToolSpec { name: "read".into(), description: "Read".into(), input_schema: json!({"type":"object"}) }],
         max_tokens: 1000,
         effort: Effort::High,
+        allow_tools: true,
     }
 }
 

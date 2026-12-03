@@ -290,7 +290,9 @@ impl NativeSession {
         }
         let estimate = context::estimate_tokens(&history::rebuild(&events)?);
         if estimate > cc.compact_trigger_tokens && budget.check().is_none() {
-            if let Some((summary, used)) = self.summarize(&events, scope).await {
+            // Summarize only what the summary will replace (events up to the cut).
+            let upto: Vec<barkcli_kernel::event::Event> = events.iter().filter(|e| e.seq <= cut).cloned().collect();
+            if let Some((summary, used)) = self.summarize(&upto, scope).await {
                 let spend = self.price.map(|p| p.cost(&used)).unwrap_or(0.0);
                 budget.charge(&used, spend);
                 tally.0.input_uncached += used.input_uncached;
@@ -312,7 +314,17 @@ impl NativeSession {
             Some(last) if last.role == crate::model::Role::User => last.content.push(ContentBlock::Text { text: context::SUMMARY_REQUEST.into() }),
             _ => messages.push(crate::model::Message { role: crate::model::Role::User, content: vec![ContentBlock::Text { text: context::SUMMARY_REQUEST.into() }] }),
         }
-        let req = ModelRequest { model: self.cfg.model.clone(), system: self.cfg.system_prompt.clone(), messages, tools: vec![], max_tokens: 4_096, effort: Effort::Off };
+        // Tools are declared (providers reject tool blocks without them) but
+        // may not be called.
+        let req = ModelRequest {
+            model: self.cfg.model.clone(),
+            system: self.cfg.system_prompt.clone(),
+            messages,
+            tools: self.tools.specs.clone(),
+            max_tokens: 4_096,
+            effort: Effort::Off,
+            allow_tools: false,
+        };
         let mut sink = |_d: Delta| {};
         let resp = tokio::select! {
             r = self.provider.complete(&req, &mut sink) => r.ok()?,
@@ -369,6 +381,7 @@ impl NativeSession {
             tools: self.tools.specs.clone(),
             max_tokens: self.cfg.max_tokens,
             effort: self.cfg.effort,
+            allow_tools: true,
         })
     }
 

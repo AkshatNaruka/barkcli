@@ -122,6 +122,9 @@ impl OpenAiProvider {
                     .map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.input_schema } }))
                     .collect(),
             );
+            if !req.allow_tools {
+                body["tool_choice"] = json!("none");
+            }
         }
         if let Some(word) = effort_word(req.effort) {
             match self.flavor {

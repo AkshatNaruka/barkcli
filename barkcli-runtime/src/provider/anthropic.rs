@@ -57,6 +57,9 @@ impl AnthropicProvider {
         }
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
+            if !req.allow_tools {
+                body["tool_choice"] = json!({ "type": "none" });
+            }
         }
         if self.dialect == Dialect::Anthropic {
             // Explicit breakpoints: tools+system prefix, and a moving one on the

@@ -101,7 +101,7 @@ async fn handoff_seeds_new_session_with_summary_and_task() {
     assert_ne!(second.session, first.session);
     assert_eq!(second.reason, "completed");
     let bodies = cap.bodies.lock().unwrap().clone();
-    assert!(bodies[2]["tools"].is_null() || bodies[2]["tools"].as_array().map(|t| t.is_empty()).unwrap_or(true), "summary request has no tools");
+    assert_eq!(bodies[2]["tool_choice"]["type"], "none", "summary request may not call tools");
     let seeded = bodies[3]["messages"][0].to_string();
     assert!(seeded.contains("write the file") && seeded.contains("SUMMARY-OF-OLD-SESSION") && seeded.contains("finish the remaining work"), "{seeded}");
     assert!(!bodies[3]["messages"].to_string().contains("verified part 1"), "fresh thread: old messages not replayed");

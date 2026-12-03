@@ -38,7 +38,7 @@ impl Scripted {
 impl Provider for Scripted {
     fn complete<'a>(&'a self, req: &'a ModelRequest, _d: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFut<'a, Result<ModelResponse, LlmFailure>> {
         Box::pin(async move {
-            if req.tools.is_empty() {
+            if !req.allow_tools {
                 if let Some(answer) = &self.summary {
                     self.summary_requests.lock().unwrap().push(req.clone());
                     return match answer {
@@ -379,7 +379,11 @@ async fn compaction_replaces_old_steps_with_summary_and_keeps_task() {
     assert_eq!(out.reason, TurnEndReason::Completed);
     assert!(count(&h, "compaction/summary") >= 1);
     let summary_req = p.summary_requests.lock().unwrap()[0].clone();
-    assert!(summary_req.tools.is_empty() && summary_req.effort == Effort::Off);
+    assert!(summary_req.effort == Effort::Off);
+    assert!(!summary_req.allow_tools, "summary requests forbid tool calls (tool_choice none)");
+    assert_eq!(summary_req.tools.len(), 7, "tool definitions are still sent (history contains tool blocks)");
+    let summarized = serde_json::to_string(&summary_req.messages).unwrap();
+    assert!(summarized.contains("step0") && !summarized.contains("step9"), "only events up to the cut are summarized");
     let last = p.requests.lock().unwrap().last().unwrap().clone();
     let first_texts: Vec<String> = last.messages[0].content.iter().filter_map(|b| match b { ContentBlock::Text { text } => Some(text.clone()), _ => None }).collect();
     assert_eq!(first_texts[0], "THE ORIGINAL TASK");

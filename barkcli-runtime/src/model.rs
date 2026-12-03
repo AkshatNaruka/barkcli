@@ -83,6 +83,9 @@ pub struct ModelRequest {
     pub tools: Vec<ToolSpec>,
     pub max_tokens: u32,
     pub effort: Effort,
+    /// false ⇒ tools are still declared but the model may not call them
+    /// (`tool_choice: none`), e.g. for summaries over histories with tool blocks.
+    pub allow_tools: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
