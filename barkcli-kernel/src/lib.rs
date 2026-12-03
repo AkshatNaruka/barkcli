@@ -11,8 +11,10 @@ pub mod event;
 pub mod log;
 pub mod projection;
 pub mod recover;
+pub mod registry;
 pub mod retry;
 pub mod stream;
+pub mod tool;
 pub mod writer;
 
 pub use error::{KernelError, Result};

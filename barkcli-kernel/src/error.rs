@@ -20,6 +20,10 @@ pub enum KernelError {
     Write(String),
     #[error("log writer has stopped")]
     WriterStopped,
+    #[error("'{0}' is already registered")]
+    AlreadyRegistered(String),
+    #[error("plugin: {0}")]
+    Plugin(String),
 }
 
 pub type Result<T> = std::result::Result<T, KernelError>;
