@@ -1,5 +1,6 @@
 pub mod bundle;
 pub mod card;
+pub mod chat;
 pub mod agent;
 pub mod agent_loop_cmd;
 pub mod agenda;

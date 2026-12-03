@@ -172,6 +172,7 @@ fn dispatch(cmd: &str, cmd_args: &[String]) -> Result<()> {
         "verify-run" => commands::contribute::run_verify(cmd_args)?,
         "analyze" => commands::contribute::run_analyze(cmd_args)?,
         "contribute" => commands::contribute::run_contribute(cmd_args)?,
+        "chat" => commands::chat::run_chat(cmd_args)?,
         "link-run" => commands::contribute::run_link(cmd_args)?,
         "ancestry" => commands::contribute::run_ancestry(cmd_args)?,
         "handoff" => commands::handoff::run_handoff(cmd_args)?,
@@ -878,6 +879,7 @@ fn print_usage() {
     println!("  skills list|show    BMAD skills (mvp/planning/scrum-master/test)");
     println!("  rules list|add|show|remove  Project rules in AGENTS.md (injected into context)");
     println!("  schedule list|add|remove|run  Scheduled agent runs (--every 1h, --backend, --board)");
+    println!("  chat \"<message>\"    Read-only chat turn with Claude Code, Codex or OpenCode (--provider, --thread)");
     println!("  analyze             Contribution graph: leading, neglected, contested (--json)");
     println!("  contribute          Publish a manual insight/hypothesis/report (--title, --kind, --parent)");
     println!("  link-run            Link a run to the contribution it builds on");

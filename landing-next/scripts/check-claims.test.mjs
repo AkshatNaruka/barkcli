@@ -125,3 +125,10 @@ test("recorder decodes JS escapes in setup commands", async () => {
   const src = `export const FEATURES_DATA = [ { slug: "b", cliExamples: [ { cmd: "barkcli brain stats", desc: "d", setup: ["printf '{\\\\n  \\"w\\": 1\\\\n}\\\\n' > p.json"] } ] } ];`;
   assert.deepEqual(examplesBySlug(src).b[0].setup, [`printf '{\\n  "w": 1\\n}\\n' > p.json`]);
 });
+
+test("an example may skip recording only with a stated reason", () => {
+  const withReason = `export const FEATURES_DATA = [ { slug: "chat", cliExamples: [ { cmd: "barkcli chat \\"hi\\"", desc: "d", unrecorded: "The reply comes from your own agent CLI." } ] } ];`;
+  assert.deepEqual(checkRecordedOutputs(withReason, { chat: { status: "shipped" } }, {}), []);
+  const emptyReason = `export const FEATURES_DATA = [ { slug: "chat", cliExamples: [ { cmd: "barkcli chat \\"hi\\"", desc: "d", unrecorded: "" } ] } ];`;
+  assert.equal(checkRecordedOutputs(emptyReason, { chat: { status: "shipped" } }, {}).length, 1);
+});

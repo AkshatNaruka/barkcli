@@ -214,6 +214,9 @@ export default async function FeatureDetailPage({ params }: PageProps) {
                   {RECORDED[ex.cmd] && (
                     <div className="text-[10px] text-white/30">recorded {RECORDED[ex.cmd].recordedAt}</div>
                   )}
+                  {!RECORDED[ex.cmd] && ex.unrecorded && (
+                    <div className="text-[11px] text-white/40 border-t border-white/5 pt-2">{ex.unrecorded}</div>
+                  )}
                 </div>
               </div>
             ))}

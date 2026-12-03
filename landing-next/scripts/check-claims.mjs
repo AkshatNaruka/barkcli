@@ -104,9 +104,14 @@ export function checkRecordedOutputs(featuresSource, claims, recorded) {
       errors.push(`${slug}: hand-written output in cliExamples — record it instead (scripts/record-feature-outputs.mjs ${slug})`);
     }
     if (claims[slug]?.status !== "shipped") continue;
-    for (const m of block.matchAll(/cmd:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/g)) {
+    const cmdRe = /cmd:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/g;
+    const matches = [...block.matchAll(cmdRe)];
+    for (const [i, m] of matches.entries()) {
       const cmd = (m[1] ?? m[2]).replace(/\\(["'])/g, "$1");
-      if (cmd.startsWith("barkcli ") && !recorded[cmd]) {
+      // This example's own text: up to the next example's `cmd:`.
+      const own = block.slice(m.index, i + 1 < matches.length ? matches[i + 1].index : undefined);
+      const skipped = /unrecorded:\s*(?:"[^"\s][^"]*"|'[^'\s][^']*')/.test(own);
+      if (cmd.startsWith("barkcli ") && !recorded[cmd] && !skipped) {
         errors.push(`${slug}: no recorded output for \`${cmd}\` (run scripts/record-feature-outputs.mjs ${slug})`);
       }
     }

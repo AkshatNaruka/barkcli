@@ -40,13 +40,32 @@
     ]
   },
   "real-local-agent-chat": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
+      "barkcli-core/src/commands/chat.rs",
       "barkcli-core/src/runtime/chat.rs",
       "barkcli-core/src/runtime/providers.rs",
-      "barkcli-core/src/runtime/runner.rs"
+      "barkcli-core/src/runtime/live.rs",
+      "barkcli-core/src/runtime/runner.rs",
+      "barkcli-server/src/routes/chat.rs"
     ],
     "tests": [
+      {
+        "file": "barkcli-core/src/commands/chat.rs",
+        "name": "chat_cli_runs_a_read_only_turn"
+      },
+      {
+        "file": "barkcli-core/src/commands/chat.rs",
+        "name": "chat_cli_rejects_unknown_provider"
+      },
+      {
+        "file": "barkcli-core/src/commands/chat.rs",
+        "name": "chat_turns_use_read_only_plan_mode"
+      },
+      {
+        "file": "barkcli-core/src/runtime/chat.rs",
+        "name": "session_round_trips_and_is_scoped_by_card"
+      },
       {
         "file": "barkcli-core/src/runtime/chat.rs",
         "name": "prompt_includes_read_only_contract_and_current_request"
@@ -56,11 +75,22 @@
         "name": "normalizes_tool_use"
       },
       {
+        "file": "barkcli-core/src/runtime/providers.rs",
+        "name": "normalizes_claude_assistant_text"
+      },
+      {
+        "file": "barkcli-core/src/runtime/providers.rs",
+        "name": "live_input_delivers_steering_and_closes_after_the_last_result"
+      },
+      {
+        "file": "barkcli-core/src/runtime/providers.rs",
+        "name": "one_shot_cli_runs_still_refuse_live_input"
+      },
+      {
         "file": "barkcli-core/tests/runtime_run.rs",
         "name": "run_gets_worktree_diff_gate_and_human_merge"
       }
-    ],
-    "gap": "No `barkcli chat` command exists (chat is web-app only). Agents run one-shot over piped stdio (stdin closed), not PTY sessions. Cursor is probe-only and cannot run turns. serve prints only 'Board server listening on http://localhost:<port>'."
+    ]
   },
   "quick-open": {
     "status": "partial",

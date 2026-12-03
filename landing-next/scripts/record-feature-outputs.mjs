@@ -89,7 +89,9 @@ export function examplesBySlug(source) {
           const so = obj.indexOf("[", setupAt);
           setup = [...obj.slice(so, closeBracket(obj, so)).matchAll(new RegExp(STR.source, "g"))].map(strValue);
         }
-        list.push({ cmd, setup, live: /live:\s*true/.test(obj) });
+        const ex = { cmd, setup, live: /live:\s*true/.test(obj) };
+        if (/unrecorded:\s*["']/.test(obj)) ex.unrecorded = true;
+        list.push(ex);
       }
     }
     out[slug] = list;
@@ -152,7 +154,7 @@ if (isMain) {
   for (const [slug, examples] of Object.entries(all)) {
     if (wanted.length && !wanted.includes(slug)) continue;
     for (const ex of examples) {
-      if (!ex.cmd.startsWith("barkcli ")) continue;
+      if (!ex.cmd.startsWith("barkcli ") || ex.unrecorded) continue;
       const output = await runOne(ex);
       recorded[ex.cmd] = { output, recordedAt: today };
       console.log(`recorded ${slug}: ${ex.cmd} (${output.split("\n").length} lines)`);

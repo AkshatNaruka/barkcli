@@ -31,6 +31,8 @@ export interface FeatureDetail {
     setup?: string[];
     /** Long-running command (e.g. `serve`): the recorder captures its startup output. */
     live?: boolean;
+    /** Why this example has no recorded output (e.g. the reply comes from a paid agent). */
+    unrecorded?: string;
   }[];
   architecture: {
     title: string;
@@ -95,33 +97,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Real local-agent chat",
     category: "Interactive Agent Harness",
     description:
-      "Ask or build with the same opencode, claude, or codex CLIs you already pay for. Read-only Ask turns stream text and tool calls; Build turns get an isolated worktree and a test gate.",
-    code: "$ barkcli serve --open # then chat in the app",
+      "Ask or build with the Claude Code, Codex or OpenCode CLI you already pay for — in the app or with `barkcli chat`. Ask turns are read-only and stream text and tool calls; Build turns run in an isolated worktree behind your tests.",
+    code: '$ barkcli chat "Where is the retry logic?"',
     gradient: "from-emerald-500/20 to-teal-500/20",
     iconName: "Terminal",
     overview:
-      "Interact with AI coding agents directly through your existing CLI subscriptions. Ask questions in read-only streaming mode, or trigger build turns where agents work inside isolated git worktrees gated on real project test suites.",
+      "Chat with your own coding agents without a proxy or token markup. An Ask turn runs the agent CLI in its read-only plan mode in your project root and streams its reply; the provider session is saved, so the next turn on the same thread resumes it (Claude Code and OpenCode; Codex starts fresh). Build turns go through a worktree and the test gate instead.",
     capabilities: [
-      "Bring Your Own Subscription (BYOS) — runs Claude Code, OpenCode, and Codex; Cursor and more via MCP",
-      "Zero token markups, zero third-party intermediaries, direct local execution",
-      "Dual mode: Read-only Ask turns for instant answers vs Build turns with isolated worktrees",
-      "Streaming of normalized agent text and tool-call events",
-      "Automatic recovery and transcript checkpointing across session restarts",
+      "Runs Claude Code, Codex and OpenCode with your own subscriptions; other CLIs (Cursor included) are detected but cannot run turns — any MCP client can still use barkcli's tools via `barkcli mcp`",
+      "No token markup and no intermediary: the agent CLI runs locally",
+      "Ask turns are read-only (plan mode) in the project root; Build turns run in an isolated git worktree with a test gate",
+      "`barkcli chat \"<message>\"` streams a read-only turn in the terminal (`--provider`, `--thread`)",
+      "Streams normalized agent text and tool-call events",
+      "Provider sessions persist per thread, so follow-up turns resume the same Claude Code or OpenCode session",
     ],
     cliExamples: [
       {
-        cmd: "barkcli serve --open",
-        desc: "Start local server with Web UI and interactive chat.",
+        cmd: 'barkcli chat "Where is the retry logic?" --provider claude-code',
+        desc: "Ask a read-only question from the terminal; the reply streams as it arrives.",
+        unrecorded: "Not recorded: the reply comes from your own Claude Code subscription, and the recorder never calls paid models.",
+      },
+      {
+        cmd: 'barkcli chat "Hi" --provider cursor',
+        desc: "Providers that cannot run turns are refused with the list of ones that can.",
       },
     ],
     architecture: [
       {
-        title: "Process Supervision",
+        title: "Process supervision",
         description: "barkcli spawns local agent CLIs and parses their JSON event streams. Claude Code runs accept live steering over its stream-json stdin (POST /api/runs/{id}/steer); Codex and OpenCode runs are one-shot and say so.",
       },
       {
-        title: "Worktree Isolation for Build Turns",
-        description: "Whenever a turn produces code modifications, barkcli spins up a lightweight ephemeral git worktree to protect your active working branch.",
+        title: "Worktree isolation for Build turns",
+        description: "Every Build turn runs in its own git worktree on a bark/<slug> branch, so your working branch stays untouched until you merge.",
       },
     ],
     docsHref: "/docs/interfaces/web",
