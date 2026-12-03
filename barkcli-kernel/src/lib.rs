@@ -9,6 +9,7 @@ pub mod cancel;
 pub mod error;
 pub mod event;
 pub mod log;
+pub mod pipeline;
 pub mod projection;
 pub mod recover;
 pub mod registry;
