@@ -315,6 +315,25 @@ jobs:
           files: artifacts/*.vsix
           fail_on_unmatched_files: false
 
+  install-smoke:
+    name: Install from the published release (${{ matrix.os }})
+    needs: [release]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Install with the website one-liner, pinned to this release
+        env:
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/${TAG}/install.sh" \
+            | BARKCLI_VERSION="$TAG" BARKCLI_INSTALL_DIR="$HOME/.local/bin" sh
+          "$HOME/.local/bin/barkcli" --version | tee version.txt
+          grep -q "${TAG#v}" version.txt
+
   update-homebrew:
     name: Update Homebrew Formula
     needs: [build, checksums]
