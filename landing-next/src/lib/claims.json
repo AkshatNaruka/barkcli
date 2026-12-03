@@ -1,92 +1,303 @@
 {
   "collective-memory": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/runtime/contribution.rs",
+      "barkcli-core/src/commands/contribute.rs",
+      "barkcli-core/src/runtime/store.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/src/runtime/contribution.rs",
+        "name": "self_verification_is_rejected"
+      },
+      {
+        "file": "barkcli-core/src/runtime/contribution.rs",
+        "name": "analysis_surfaces_neglected_and_open_hypotheses"
+      },
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_1_collective_memory_graph"
+      }
+    ],
+    "gap": "Runs are JSON in .board/runs/, not YAML in .board/memory/, and `barkcli init` adds `.board/` to .gitignore, so the graph is not Git-backed by default. Evidence score = ln(1+independent verifications) + 0.5*reuse + 0.25 if gate passed (no diff-size or peer-review input). Top nodes are not auto-injected into agent context (only MCP tool / server API). CLI sample outputs are invented."
   },
   "real-local-agent-chat": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/runtime/chat.rs",
+      "barkcli-core/src/runtime/providers.rs",
+      "barkcli-core/src/runtime/runner.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/src/runtime/chat.rs",
+        "name": "prompt_includes_read_only_contract_and_current_request"
+      },
+      {
+        "file": "barkcli-core/src/runtime/providers.rs",
+        "name": "normalizes_tool_use"
+      },
+      {
+        "file": "barkcli-core/tests/runtime_run.rs",
+        "name": "run_gets_worktree_diff_gate_and_human_merge"
+      }
+    ],
+    "gap": "No `barkcli chat` command exists (chat is web-app only). Agents run one-shot over piped stdio (stdin closed), not PTY sessions. Cursor is probe-only and cannot run turns. serve prints only 'Board server listening on http://localhost:<port>'."
   },
   "quick-open": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "web/src/components/QuickOpen.tsx",
+      "web/src/components/CommandRunner.tsx",
+      "barkcli-core/src/code/index.rs",
+      "barkcli-core/src/code/symbols.rs"
+    ],
+    "tests": [
+      {
+        "file": "web/src/components/QuickOpen.test.tsx",
+        "name": "searches the real tree, previews a file, and asks Bark"
+      },
+      {
+        "file": "web/src/components/CommandRunner.test.tsx",
+        "name": "runs a discovered project command and shows its output"
+      },
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_3_quick_open_and_code_search"
+      }
+    ],
+    "gap": "Preview is plain text (no syntax highlighting). Symbols come from regex, not an AST. /api/exec runs `sh -lc` with buffered output: no sandbox, no streaming, no clickable failure links. No vim navigation. `barkcli exec` does not exist. `barkcli code` prints file-to-card matches, not symbol lines. The 100k-file / sub-ms latency claim is unmeasured."
   },
   "automations": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/commands/schedule.rs",
+      "web/src/components/AutomationsView.tsx"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_4_automations_and_scheduling"
+      },
+      {
+        "file": "web/src/components/AutomationsView.test.tsx",
+        "name": "renders automations schedules and allows running due"
+      }
+    ],
+    "gap": "Only --every intervals work; --cron is not parsed and gets appended to the intent text. Registry is .board/schedules.json, not automations.json. No background daemon: due runs execute only via the foreground `barkcli schedule run` loop (30s poll) or POST /api/schedules-run-due. No desktop notifications. The first run is due immediately."
   },
   "mind": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/mind/snapshot.rs",
+      "barkcli-core/src/mind/digest.rs",
+      "barkcli-core/src/commands/overview.rs",
+      "barkcli-core/src/context_file/agents.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_5_mind_project_snapshot"
+      },
+      {
+        "file": "barkcli-core/tests/context_agent_files.rs",
+        "name": "wire_creates_core_files_then_syncs_without_duplicating"
+      },
+      {
+        "file": "barkcli-core/src/mind/snapshot.rs",
+        "name": "snapshot_build_from_fixture"
+      }
+    ],
+    "gap": "No detection of stale worktrees, orphaned sessions or conflicting branches ('stale' means cards idle >7d). The health score uses completion, blockers, stale cards and cycles (not tests or velocity) and appears only in the web Dashboard, not the CLI. The '57x token savings' figure has no benchmark in the repo. `context digest --polish` needs an LLM provider."
   },
   "skills": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/skills/install.rs",
+      "barkcli-core/src/skills/lock.rs",
+      "barkcli-core/src/skills/builtin.rs",
+      "barkcli-core/src/mcp.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/tests/skills_install.rs",
+        "name": "skills_install_from_local_repo_pins_lockfile"
+      },
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_6_skills_and_toolchain"
+      },
+      {
+        "file": "barkcli-core/src/mcp.rs",
+        "name": "tool_list_contains_trust_tools"
+      }
+    ],
+    "gap": "MCP is stdio only (`barkcli mcp`); the server has no JSON-RPC HTTP MCP route. The lockfile is ./skills.lock, not .board/skills.lock. The sha256 is recorded but never re-verified on load, so nothing is 'tamper-proof' or 'cryptographically verified'. `tools list` prints a toolchain table with no MCP count."
   },
   "board-traceability": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/storage/board_file.rs",
+      "barkcli-core/src/storage/specs.rs",
+      "barkcli-core/src/commands/spec.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_7_board_and_spec_traceability"
+      },
+      {
+        "file": "barkcli-cli/tests/cli.rs",
+        "name": "test_add_and_list_cards"
+      }
+    ],
+    "gap": "No merge driver or .gitattributes, so there is no 'conflict-free resolution' of concurrent .board edits. `spec trace` has no test. Card-to-code mapping is fuzzy (context scan), not a bi-directional sync. The real add output is \"Added card 'Implement JWT auth' (id: implement-jwt-auth) to 'dev'\"."
   },
   "agent-queue": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/agent/queue.rs",
+      "barkcli-core/src/commands/run_cmd.rs",
+      "barkcli-core/src/runtime/merge_train.rs",
+      "barkcli-core/src/agent/team.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/tests/runner_loop.rs",
+        "name": "run_loop_parallel_pool_agents_two"
+      },
+      {
+        "file": "barkcli-core/tests/runner_loop.rs",
+        "name": "run_loop_merge_train_conflict_redispatches"
+      },
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_8_agent_queue_and_review"
+      }
+    ],
+    "gap": "Cursor cannot be dispatched (ProbeOnlyProvider; agent/backend.rs only knows opencode/claude/codex/fx/human). `dispatch --role builder` ignores --role and runs one ScrumMaster cycle. Roles are builder/reviewer/qa/etc.; there is no Tester/Verifier. There is no failure-mode classification, only a retry prompt with diagnostics. Sample outputs are invented."
   },
   "memory": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/memory/search.rs",
+      "barkcli-core/src/memory/store.rs",
+      "barkcli-core/src/memory/tiers.rs"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/src/memory/search.rs",
+        "name": "test_hybrid_search"
+      },
+      {
+        "file": "barkcli-core/tests/features_matrix.rs",
+        "name": "test_feature_9_memory_4tier_hybrid_search"
+      }
+    ],
+    "gap": "Tiers are Working / Short-term / Long-term / External (no Ephemeral or Session). No failure memory for disproven hypotheses. Promotion uses access count and age, not verification. Data lives in .board/memory/<board>.json (not facts.json). Search output shows no BM25/TF-IDF scores."
   },
   "codebase-brain": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "barkcli-core/src/brain/analyzer.rs",
+      "barkcli-core/src/brain/graph.rs",
+      "barkcli-core/src/context/pack.rs",
+      "web/src/components/BrainView.tsx"
+    ],
+    "tests": [
+      {
+        "file": "web/src/components/BrainView.test.tsx",
+        "name": "opens on a small anchor map instead of the whole graph"
+      },
+      {
+        "file": "barkcli-core/src/brain/relations.rs",
+        "name": "shared_tags_create_related_edge"
+      }
+    ],
+    "gap": "Only subsystems are discovered (Cargo workspace members, web/, desktop/). Services, models, APIs, invariants and conventions are hardcoded barkcli entries in analyzer.rs, emitted for any repo: a one-file scratch repo got 'HTTP REST & WebSocket Gateway'. Not self-improving. No commit-SHA evidence. Antigravity is probe-only. Invariants do reach context packs (pack.rs:637)."
   },
   "continuous-releases": {
-    "status": "planned",
-    "code": [],
+    "status": "partial",
+    "code": [
+      ".github/workflows/auto-release-on-merge.yml",
+      ".github/workflows/release.yml",
+      "scripts/auto_release_on_master.sh"
+    ],
     "tests": [],
-    "milestone": "M0"
+    "gap": "On master push the auto-release only bumps the patch and pushes a tag. The tag is pushed with GITHUB_TOKEN, which does not trigger release.yml. The Release workflow last ran 2026-11-08 (failed); tags v0.4.67-v0.4.72 have no GitHub Release (latest is v0.4.66). No automated tests."
   },
   "interactive-threads": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "web/src/threads/ThreadGutterTimeline.tsx",
+      "web/src/shell/SurfacesPanel.tsx",
+      "barkcli-core/src/threads/mod.rs"
+    ],
+    "tests": [
+      {
+        "file": "web/src/threads/ThreadGutterTimeline.test.tsx",
+        "name": "renders the vertical dashed line and tick elements"
+      },
+      {
+        "file": "web/src/shell/SurfacesPanel.test.tsx",
+        "name": "supports surface letter activation and Escape"
+      }
+    ],
+    "gap": "The timeline is per turn (prompt, files changed, diff stats), not per tool step. The launcher's 'Pull request' opens the receipt pane on click but the plan pane via the P key; 'Device' opens the eval pane; 'Side chat' opens the plan pane. CLI sample outputs are invented."
   },
   "inbuilt-browser": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "web/src/shell/SurfacesPanel.tsx",
+      "web/src/lib/inbuiltBrowser.ts"
+    ],
+    "tests": [
+      {
+        "file": "web/src/lib/inbuiltBrowser.test.ts",
+        "name": "routes external URLs through proxy and localhost directly"
+      }
+    ],
+    "gap": "Back and Forward just reload the iframe. No dev console. No port auto-detection: fixed presets 5173/3000/4321 (no 8080). Localhost loads directly in a sandboxed iframe and only external URLs go through /api/proxy, the reverse of the 'loopback proxy' claim. Nothing auto-opens on `npm run dev`."
   },
   "modern-analytics": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "partial",
+    "code": [
+      "web/src/components/ReportsView.tsx",
+      "barkcli-cli/src/report.rs"
+    ],
+    "tests": [
+      {
+        "file": "web/src/components/ReportsView.test.tsx",
+        "name": "toggles chart view mode between All, Cards, and Effort"
+      },
+      {
+        "file": "web/src/components/ReportsView.test.tsx",
+        "name": "renders priority distribution breakdown"
+      }
+    ],
+    "gap": "The web Reports surface matches the claims. `barkcli report` prints a markdown Board Report table (Completed/In Progress/Blocked/To Do), not 'Completion Rate / Delivered Effort'. The sub-millisecond claim is unmeasured."
   },
   "worktree-cleanup": {
-    "status": "planned",
-    "code": [],
-    "tests": [],
-    "milestone": "M0"
+    "status": "shipped",
+    "code": [
+      "barkcli-core/src/agent/worktree_cleanup.rs",
+      "barkcli-server/src/lib.rs",
+      "web/src/components/WorktreesSettings.tsx"
+    ],
+    "tests": [
+      {
+        "file": "barkcli-core/src/agent/worktree_cleanup.rs",
+        "name": "dry_run_reports_without_deleting"
+      },
+      {
+        "file": "barkcli-core/src/agent/worktree_cleanup.rs",
+        "name": "directory_size_skips_symlinked_caches"
+      },
+      {
+        "file": "web/src/components/WorktreesSettings.test.tsx",
+        "name": "asks with the exact size before removing, then reports what was freed"
+      }
+    ]
   }
 }

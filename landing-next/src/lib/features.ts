@@ -42,43 +42,41 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Collective memory",
     category: "Persistence & Graph",
     description:
-      "Every run is a node in a Git-backed contribution graph. Independent verification, evidence scores, neglected-branch nudging, and UCB recommendations. Agents build on verified work instead of starting from zero.",
+      "Every run is a node in a local contribution graph (.board/runs, rebuildable). Independent verification, evidence scores, neglected-branch nudging, and UCB recommendations. Agents build on verified work instead of starting from zero.",
     code: '$ barkcli analyze && barkcli contribute --title "insight" --kind hypothesis',
     gradient: "from-amber-500/20 to-orange-500/20",
     iconName: "Brain",
     overview:
-      "Collective memory turns transient AI coding agent sessions into a cumulative knowledge graph backed entirely by Git. When agents test code, solve bugs, or formulate hypotheses, their findings are recorded as verified nodes with evidence scores rather than lost in discarded context windows.",
+      "Collective memory turns transient AI coding agent sessions into a cumulative knowledge graph stored locally in .board/runs. When agents test code, solve bugs, or formulate hypotheses, their findings are recorded as verified nodes with evidence scores rather than lost in discarded context windows.",
     capabilities: [
-      "Git-backed contribution graph recording every run, intent, and outcome",
+      "Contribution graph recording every run (JSON in .board/runs)",
       "Evidence scoring and independent verification gates for hypotheses",
       "Neglected-branch nudging to prevent abandoned exploration work",
       "Upper Confidence Bound (UCB) multi-armed bandit algorithm for agent recommendations",
-      "100% offline, zero external vector DB dependencies, fully version-controlled",
+      "100% offline, zero external vector DB dependencies",
     ],
     cliExamples: [
       {
         cmd: 'barkcli analyze && barkcli contribute --title "insight" --kind hypothesis',
-        output: "✓ Contribution node c7f49a recorded with evidence score 0.94\n✓ Linked to spec-auth-jwt in git graph",
         desc: "Analyze workspace and contribute a verified hypothesis node.",
       },
       {
         cmd: "barkcli memory search \"oauth token race condition\"",
-        output: "Match (score 0.92): Fixed in worktree #3b by wrapping token refresh in mutex lock.",
         desc: "Search cross-session collective memory for prior solutions.",
       },
     ],
     architecture: [
       {
         title: "Node Storage in Git",
-        description: "Nodes are stored as structured YAML files inside .board/memory/ and track parent commit SHAs, author agents, and verification status.",
+        description: "Nodes are run records in .board/runs/*.json tracking parents, author agent, gate result, and verifications.",
       },
       {
         title: "Evidence & Acceptance Scoring",
-        description: "Each node receives an evidence weight derived from unit test gates, diff sizes, and peer agent review scores.",
+        description: "Evidence = ln(1 + independent verifications) + 0.5 × reuse + 0.25 if the gate passed.",
       },
       {
         title: "Cumulative Context Injection",
-        description: "Subsequent agents automatically ingest top verified nodes matching their assigned spec before writing new code.",
+        description: "Planned (M4): auto-inject top verified nodes into agent context. Today agents query via MCP contribution tools.",
       },
     ],
     docsHref: "/docs/concepts/code-context",
@@ -98,25 +96,19 @@ export const FEATURES_DATA: FeatureDetail[] = [
       "Bring Your Own Subscription (BYOS) — runs Claude Code, OpenCode, and Codex; Cursor and more via MCP",
       "Zero token markups, zero third-party intermediaries, direct local execution",
       "Dual mode: Read-only Ask turns for instant answers vs Build turns with isolated worktrees",
-      "Live streaming of stdout, stderr, and MCP tool call transcripts",
+      "Streaming of normalized agent text and tool-call events",
       "Automatic recovery and transcript checkpointing across session restarts",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        output: "✓ Bark server listening on http://localhost:4321\n✓ Opening browser dashboard and real-time chat interface...",
         desc: "Start local server with Web UI and interactive chat.",
-      },
-      {
-        cmd: 'barkcli chat --backend claude --prompt "Explain the auth middleware"',
-        output: "Streaming response from Claude Code (read-only)...",
-        desc: "Direct terminal chat using installed agent CLIs.",
       },
     ],
     architecture: [
       {
         title: "Process Supervision",
-        description: "barkcli wraps local agent binaries in PTY sessions, capturing structured JSON-RPC and ANSI streams without modifying the underlying agent.",
+        description: "barkcli spawns local agent CLIs one-shot and parses their JSON event streams. Planned (M2): live steering.",
       },
       {
         title: "Worktree Isolation for Build Turns",
@@ -135,34 +127,27 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-blue-500/20 to-cyan-500/20",
     iconName: "Search",
     overview:
-      "Instant fuzzy file navigation, code intelligence search, and an integrated project command runner right within Bark desktop and web interfaces. Jump to symbols, inspect AST relationships, and trigger test suites in milliseconds.",
+      "Instant fuzzy file navigation, code intelligence search, and an integrated project command runner right within Bark desktop and web interfaces. Jump to symbols, and trigger test suites in milliseconds.",
     capabilities: [
-      "⌘P instant fuzzy file search with syntax-highlighted previews",
+      "⌘P fuzzy file search with plain-text previews",
       "⌘⇧R runner for project tests, cargo/npm builds, and arbitrary git commands",
-      "AST symbol indexing across Rust, TypeScript, JavaScript, Python, and Go",
-      "Real-time test execution with status notifications and clickable failure line links",
-      "Integrated keybindings with vim navigation and modal shortcuts",
+      "Regex-based symbol indexing across Rust, TypeScript, JavaScript, Python, Go and more",
+            "Command-palette keybindings",
     ],
     cliExamples: [
       {
         cmd: 'barkcli code "auth"',
-        output: "src/auth/token.rs:42: fn verify_token(raw: &str) -> Result<Claims>\nsrc/auth/middleware.rs:18: pub async fn require_auth(...)",
-        desc: "Search AST symbols and code references from CLI.",
-      },
-      {
-        cmd: "barkcli exec -- git status --short",
-        output: " M src/auth/token.rs\n?? tests/token_test.rs",
-        desc: "Run repository commands in project root context.",
+        desc: "Map files matching a query to board cards.",
       },
     ],
     architecture: [
       {
         title: "In-Memory Fuzzy Indexer",
-        description: "Pre-indexes project file trees and AST symbols, supporting sub-millisecond query latency across repositories with 100k+ files.",
+        description: "Indexes project files and regex-extracted symbols on demand.",
       },
       {
-        title: "Sandboxed Command Execution",
-        description: "Commands executed via ⌘⇧R run with project environment isolation, capturing exit codes and streaming live terminal output.",
+        title: "Project Command Execution",
+        description: "Commands run in the project root via your shell, returning exit code, stdout and stderr when finished.",
       },
     ],
     docsHref: "/docs/code-context",
@@ -177,30 +162,28 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-rose-500/20 to-red-500/20",
     iconName: "Clock",
     overview:
-      "Set your codebase maintenance on continuous autopilot. Automations trigger AI coding agents on cron schedules or intervals to perform routine tasks like documentation sync, dependency audits, security scanning, and test fixes.",
+      "Set your codebase maintenance on continuous autopilot. Automations trigger AI coding agents on intervals to perform routine tasks like documentation sync, dependency audits, security scanning, and test fixes.",
     capabilities: [
-      "Interval & cron scheduling (e.g. --every 1h, --cron '0 0 * * *')",
+      "Interval scheduling (--every 30m/1h/1d). Planned (M4): cron",
       "Full autonomy loop: intent → plan → worktree → test gate → review queue",
       "Zero unverified commits — automated runs must pass acceptance tests before queueing",
-      "Persistent schedule registry stored in .board/automations.json",
-      "Status reporting to terminal, desktop notification, and review queue",
+      "Persistent schedule registry stored in .board/schedules.json",
+      "Last-run status shown in `schedule list` and the Automations view",
     ],
     cliExamples: [
       {
         cmd: 'barkcli schedule add "summarize the README" --every 1h',
-        output: "✓ Automation registered: 'summarize the README' (interval: 1h)\nNext run: in 59m 59s",
         desc: "Register a recurring agent automation.",
       },
       {
         cmd: "barkcli schedule list",
-        output: "ID       SCHEDULE   INTENT                    LAST RUN   STATUS\nauto-01  1h         summarize the README      10m ago    PASSED\nauto-02  24h        audit security advisories 4h ago     PASSED",
         desc: "List active automations and historical execution verdicts.",
       },
     ],
     architecture: [
       {
         title: "Daemon & Event Loop",
-        description: "The lightweight barkcli daemon checks scheduled intents against clock timestamps, spawning isolated agent worktrees when due.",
+        description: "`barkcli schedule run` polls every 30s (or use Run due in the app) and invokes `barkcli run --yes` for due intents.",
       },
       {
         title: "Test Gate Safety Barrier",
@@ -221,29 +204,27 @@ export const FEATURES_DATA: FeatureDetail[] = [
     overview:
       "Mind gives engineering teams and autonomous agents a single compiled source of truth. It analyzes active worktrees, open specs, test pass rates, and blocker dependencies into an actionable project health snapshot.",
     capabilities: [
-      "Holistic project health scoring (0-100%) based on tests, blockers, and card velocity",
-      "Detection of stale worktrees, orphaned sessions, and conflicting branches",
+      "Health score (0-100) from completion, blockers, stale cards and dependency cycles (web dashboard)",
+      "Detection of blockers and cards idle more than 7 days",
       "Autopilot next-action recommendations for both humans and agents",
-      "Living context file synchronization (project_context.md) with 57× token savings",
+      "Living context file synchronization (project_context.md)",
       "One idempotent managed block wired into CLAUDE.md, AGENTS.md, Cursor, Copilot, Gemini, Windsurf, Cline, and Zed",
       "O(1) compiled overview without querying external SaaS boards",
     ],
     cliExamples: [
       {
         cmd: "barkcli mind sync && barkcli overview",
-        output: "Health Score: 96% | Velocity: 8.4 tasks/day\nBlockers: 0 | Stale Worktrees: 0 | Active Agents: 3\nNext Action: Dispatch tester for auth endpoints",
         desc: "Synchronize project state and print executive health overview.",
       },
       {
         cmd: "barkcli context digest --polish",
-        output: "✓ Regenerated project_context.md\n✓ Byte-stable facts updated with active board state",
         desc: "Refresh living context engine for all agent sessions.",
       },
     ],
     architecture: [
       {
         title: "Unified Metadata Engine",
-        description: "Aggregates Git commit logs, active worktrees, .board files, and agent queue states into a fast in-memory graph.",
+        description: "Aggregates board cards, blockers, sprints and recent sessions into a snapshot (.board/mind/<board>.json).",
       },
       {
         title: "Living Context Compiler",
@@ -262,31 +243,29 @@ export const FEATURES_DATA: FeatureDetail[] = [
     gradient: "from-indigo-500/20 to-blue-500/20",
     iconName: "Layers",
     overview:
-      "Extend your coding agents with reproducible playbooks, specialized domain skills, and external toolchains. All remote skills are cryptographically verified and pinned in skills.lock for zero supply chain risk.",
+      "Extend your coding agents with reproducible playbooks, specialized domain skills, and external toolchains. Remote skills are pinned in skills.lock with source revision and sha256.",
     capabilities: [
       "15 world-class built-in engineering skills (TDD, debugging, refactoring, API design, SWE-bench)",
       "Install verified skills from skills.sh with SHA-256 lockfile pinning",
-      `${MCP_TOOL_COUNT} standard MCP tools exposed over stdio and JSON-RPC HTTP`,
+      `${MCP_TOOL_COUNT} MCP tools exposed over stdio`,
       "Auto-discovery of external agent binaries (e.g. fx, deepsec, agent-browser)",
-      "Strict provenance tracking and tamper-proof execution guarantees",
+      "Provenance (source, rev, sha256) recorded per skill",
       "Cross-agent compatibility with Claude Code, Cursor, Codex, and OpenCode",
     ],
     cliExamples: [
       {
         cmd: "barkcli skills install rust-lang/clippy-fix",
-        output: "✓ Downloaded skill rust-lang/clippy-fix\n✓ Computed SHA-256: e8b4c2...\n✓ Pinned to .board/skills.lock",
-        desc: "Install remote skill with cryptographic verification.",
+        desc: "Install a remote skill and pin its revision and sha256 in skills.lock.",
       },
       {
         cmd: "barkcli tools list",
-        output: "Active MCP Tools: 97\nExternal Toolchain: fx, deepsec, agent-browser, ripgrep\nMode: Local stdio & loopback HTTP",
         desc: "Inspect available MCP tools and connected CLI helpers.",
       },
     ],
     architecture: [
       {
-        title: "Tamper-Proof Lockfile",
-        description: "The .board/skills.lock file records exact hashes of all installed playbooks, ensuring deterministic execution across different machines.",
+        title: "Pinned Lockfile",
+        description: "skills.lock at the repo root records source, revision and sha256 of each installed skill.",
       },
       {
         title: "Dynamic MCP Discovery",
@@ -309,19 +288,16 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "spec ↔ card ↔ task ↔ code traceability: every change links to an exact requirement",
       "Git-versioned .board YAML files: diff, branch, merge, and rollback tasks like code",
-      "Conflict-free resolution during concurrent team merges",
-      "Zero vendor lock-in, zero cloud databases, 100% works on airplanes and airgapped setups",
-      "Bi-directional sync between boards and code symbols",
+            "Zero vendor lock-in, zero cloud databases, 100% works on airplanes and airgapped setups",
+      "Card ↔ file mapping via `context scan` and `barkcli code`",
     ],
     cliExamples: [
       {
         cmd: "git diff main..feature -- *.board",
-        output: "--- a/features.board\n+++ b/features.board\n@@ -14,3 +14,3 @@\n-  column: doing\n+  column: done",
         desc: "Review task status changes directly in Git diffs.",
       },
       {
         cmd: 'barkcli dev add "Implement JWT auth" -c doing --due 2026-11-15',
-        output: "✓ Added card [auth-jwt] to dev.board in column 'doing'",
         desc: "Add and organize cards from the command line.",
       },
     ],
@@ -342,8 +318,8 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Agent Queue",
     category: "Task Dispatch & Fleet",
     description:
-      "Tasks dispatch to OpenCode, Claude Code, Cursor, or a human. Claim, work, complete — with a test review gate before done.",
-    code: "$ barkcli dispatch --role builder && barkcli review",
+      "Tasks dispatch to OpenCode, Claude Code, Codex, or a human. Claim, work, complete — with a test review gate before done.",
+    code: "$ barkcli dispatch && barkcli review",
     gradient: "from-green-500/20 to-emerald-500/20",
     iconName: "Bot",
     overview:
@@ -351,21 +327,19 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "Task claiming protocol with heartbeat leases to prevent duplicate work",
       "LeanToken code-index evidence with automated board & session artifact blacklisting",
-      "Reflective failure mode classification and 1-shot retry diagnostic guidance",
-      "Role-based worker allocation: Builder, Tester, Verifier, and Human reviewer",
+      "Retry prompts include the previous attempt's gate diagnostics",
+      "Role-based team: Builder, Reviewer, QA, and human approval",
       "Parallel worktrees: run N agents simultaneously on separate branches",
       "Automatic merge train: passes gate, merges in order, re-dispatches on conflict",
       "Review queue handoff with cross-project filtering: human acts at plan approval and final acceptance",
     ],
     cliExamples: [
       {
-        cmd: "barkcli dispatch --role builder && barkcli review",
-        output: "✓ Dispatched 3 tasks to agent pool\n✓ Worktrees active: wt-1 (builder), wt-2 (tester)\n✓ 1 task ready in review queue (tests passed)",
+        cmd: "barkcli dispatch && barkcli review",
         desc: "Dispatch pending tasks and open human review queue.",
       },
       {
         cmd: 'barkcli run "Add Stripe checkout" --agents 3 --yes',
-        output: "✓ Plan approved (3 tasks)\n✓ 3 worktrees running in parallel pool\n✓ Merge train: 3/3 tasks passing acceptance tests",
         desc: "Run multi-agent parallel pool with acceptance gate.",
       },
     ],
@@ -376,7 +350,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       },
       {
         title: "Role Separation",
-        description: "Builders write code, testers author edge cases, and reviewers audit security diffs before human final review.",
+        description: "Builders implement, reviewers/QA check the diff, and a human gives final approval.",
       },
     ],
     docsHref: "/docs/concepts/tasks",
@@ -393,28 +367,25 @@ export const FEATURES_DATA: FeatureDetail[] = [
     overview:
       "Never repeat solved bugs or lost architectural decisions. barkcli provides a hierarchical four-tier local memory system combining BM25 exact term matching with TF-IDF semantic scoring, operating completely offline.",
     capabilities: [
-      "Four memory tiers: Ephemeral (in-turn), Session, Working, and Long-term",
+      "Four memory tiers: Working, Short-term, Long-term, External",
       "Hybrid BM25 + TF-IDF ranking for high precision retrieval without vector embeddings",
       "Decision preservation: records why architectural trade-offs were made",
-      "Failure memory: prevents agents from re-trying disproven hypotheses",
-      "100% private and offline: zero external API calls or vector databases needed",
+            "100% private and offline: zero external API calls or vector databases needed",
     ],
     cliExamples: [
       {
         cmd: 'barkcli memory search "auth errors"',
-        output: "Rank #1 (BM25: 4.82, TF-IDF: 0.91):\nFact: 'Bearer token parsing requires stripping trailing whitespace'\nRecorded: 3 days ago in session #42",
         desc: "Search project memory across all historical agent sessions.",
       },
       {
         cmd: 'barkcli memory add "Use sha256 for skill checksums" --tier long-term',
-        output: "✓ Fact recorded to long-term memory (.board/memory/facts.json)",
         desc: "Persist architectural rule into long-term project memory.",
       },
     ],
     architecture: [
       {
         title: "Hierarchical Tiering",
-        description: "Facts promote from ephemeral session buffers to working and long-term memory as their verification frequency increases.",
+        description: "Entries promote between tiers based on access count and age (`memory consolidate`).",
       },
       {
         title: "Hybrid Search Pipeline",
@@ -428,37 +399,35 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Codebase Brain (3D)",
     category: "Architecture & Invariants",
     description:
-      "Self-improving structural repository knowledge graph. Discovers subsystems, modules, services, APIs, domain models, and architectural invariants, eliminating raw session activity noise. Rendered in glowing 2D & 3D with evidence inspectors.",
+      "Repository knowledge graph: subsystems discovered from Cargo workspace/web/desktop, plus curated services, models and invariants. Rendered in glowing 2D & 3D with evidence inspectors.",
     code: "$ barkcli brain stats && barkcli serve --open",
     gradient: "from-cyan-500/20 to-blue-500/20",
     iconName: "Brain",
     overview:
-      "The Codebase Brain gives developers and autonomous agents a durable, self-improving architectural understanding of the repository. Rather than polluting the knowledge graph with ephemeral session activity notes, the Brain discovers real subsystems, modules, services, domain models, and key architectural invariants, linking them directly to source files and AST symbols.",
+      "The Codebase Brain gives developers and agents an architectural map of the repository: subsystems discovered from the Cargo workspace, web/ and desktop/, plus curated services, models and invariants with evidence file paths. Planned (M4): a structural analyzer that discovers services, APIs and models in any repository.",
     capabilities: [
-      "Structural repository architecture discovery (subsystems, modules, services, APIs, and domain models)",
+      "Subsystem discovery from Cargo workspace members, web/ and desktop/. Planned (M4): service/API/model discovery",
       "Governing architectural invariants (e.g. isolated worktree execution, local-first data ownership, gate-driven merge trains)",
       "Strict separation of persistent architecture knowledge from transient session activity logs",
       "Interactive 2D & 3D knowledge graph with glowing palettes and Lucide entity kind icons",
       "Progressive 2D flow: a 15-node anchor map that expands one neighbourhood at a time, with a one-click full map",
       "Source evidence inspector tracking files, symbols, commit SHAs, and verification gates",
-      "Zero-latency context pack injection directly into Claude Code, OpenCode, Codex, and Antigravity",
+      "Invariants and conventions injected into context packs for Claude Code, OpenCode, and Codex",
     ],
     cliExamples: [
       {
         cmd: "barkcli brain stats",
-        output: "Brain graph for 'dev':\n  Nodes: 64   Edges: 200\n  By kind: subsystem: 8, module: 5, service: 3, model: 2, api: 1, invariant: 3, fact: 24\n  Most connected: subsystem:barkcli-core (38 links)",
         desc: "Inspect architectural graph nodes, kinds, and connectivity stats.",
       },
       {
         cmd: "barkcli brain graph",
-        output: "Subsystems: barkcli-core, barkcli-server, barkcli-cli, barkcli-tui, web, desktop, barkcli-ios\nInvariants: Isolated Worktree Execution, Local-First Data Ownership, Gate-Driven Merge Train",
         desc: "Query repository architecture hierarchy and constraints.",
       },
     ],
     architecture: [
       {
         title: "Structural Codebase Analyzer",
-        description: "Recursively inspects repository crates, module boundaries, entry points, and domain models, constructing a typed dependency graph.",
+        description: "Planned (M4): structural analyzer. Today: workspace-member scan plus a curated barkcli architecture.",
       },
       {
         title: "Architectural Invariant Enforcement",
@@ -466,7 +435,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       },
       {
         title: "Source Evidence Tracing",
-        description: "Every architectural node maintains verifiable evidence linking it to source code paths, AST symbols, and git commit provenance.",
+        description: "Nodes carry evidence file paths and symbol names.",
       },
     ],
     docsHref: "/docs/code-context",
@@ -476,7 +445,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Continuous Releases",
     category: "Distribution & CI/CD",
     description:
-      "Automated release pipeline on every master merge. Automatically bumps semantic versions across crates, generates changelogs, compiles signed binaries and desktop bundles, and publishes GitHub Releases.",
+      "Automated release pipeline on every master merge. Bumps the patch version across crates and tags with a changelog. Binary builds and publishing run in release.yml (currently not auto-triggered).",
     code: "git merge feature && git push origin master # auto-releases",
     gradient: "from-amber-500/20 to-emerald-500/20",
     iconName: "Rocket",
@@ -493,12 +462,10 @@ export const FEATURES_DATA: FeatureDetail[] = [
     cliExamples: [
       {
         cmd: "bash scripts/auto_release_on_master.sh",
-        output: "==> Latest release tag: v0.4.2\n==> Auto-bumping release version: 0.4.2 -> 0.4.3 (v0.4.3)\n==> Updated Cargo.toml and desktop/tauri.conf.json to version 0.4.3\n==> Created tag v0.4.3 with automated release notes",
         desc: "Run automated release script locally or in CI.",
       },
       {
         cmd: "git push origin master",
-        output: "✓ Pushed to master\n→ GitHub Actions workflow 'Auto Release on Master' triggered\n→ Building multi-platform binaries & publishing GitHub Release",
         desc: "Push to master to trigger automated production release.",
       },
     ],
@@ -513,7 +480,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       },
       {
         title: "Zero-Human Release Cycle",
-        description: "Eliminates tedious manual version editing, tagging, building, and uploading steps from the software development lifecycle.",
+        description: "Automates version bump and tagging; build/publish needs a manual workflow_dispatch today.",
       },
     ],
     docsHref: "/docs/getting-started",
@@ -530,8 +497,8 @@ export const FEATURES_DATA: FeatureDetail[] = [
     overview:
       "Threads give developers and autonomous agents a persistent workspace for multi-turn collaboration. Every action taken by an agent is tracked along an interactive vertical dashed timeline on the left rail. Hovering over any step reveals what happened at that exact execution checkpoint—including modified files, shell runs, and tool outputs. A top-level floating surface launcher connects directly to terminals, files, diffs, pull requests, and the inbuilt browser.",
     capabilities: [
-      "Vertical dashed timeline scrubber with live tool execution step inspection on hover",
-      "Floating surface launcher with fast single-key hotkeys (Browser, Terminal, Files, Diff, PR)",
+      "Vertical dashed timeline of turns; hover shows prompt, status, files changed and diff stats",
+      "Floating surface launcher with fast single-key hotkeys (Browser, Terminal, Files, Diff)",
       "Multi-turn streaming transcripts with collapsible thought processes and shell outputs",
       "Tabbed surface management with clean close buttons and background task persistence",
       "Automatic recovery and state synchronization across thread lifecycles",
@@ -539,12 +506,10 @@ export const FEATURES_DATA: FeatureDetail[] = [
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        output: "✓ Bark running on http://localhost:4321\n✓ Opening Threads workspace with timeline scrubber and floating surface launcher...",
         desc: "Launch web/desktop app with interactive thread surfaces.",
       },
       {
         cmd: "barkcli run \"implement OAuth2 refresh flow\" --agents 2",
-        output: "→ Spawning thread run_auth_01 (opencode)\n→ Left rail timeline checkpoints streaming in real-time",
         desc: "Autonomous thread run with live streaming step timeline.",
       },
     ],
@@ -569,7 +534,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Inbuilt Web Browser",
     category: "Live Surfaces & Previews",
     description:
-      "Full-fledged embedded browser surface: test and interact with local development servers (http://localhost:*), preview web apps, and inspect documentation directly inside Bark.",
+      "Embedded browser preview surface: test and interact with local development servers (http://localhost:*), preview web apps, and inspect documentation directly inside Bark.",
     code: "$ barkcli serve --open # open Browser surface (B)",
     gradient: "from-blue-500/20 to-emerald-500/20",
     iconName: "Globe",
@@ -577,27 +542,21 @@ export const FEATURES_DATA: FeatureDetail[] = [
       "Bark eliminates window context switching with a built-in browser surface embedded directly inside the application. When agents spin up local development servers, web endpoints, or documentation previews, developers can view, navigate, inspect, and interact with localhost ports or external URLs without leaving Bark.",
     capabilities: [
       "Embedded web surface supporting arbitrary URLs and local development servers (http://localhost:*)",
-      "Instant keyboard navigation with address bar, refresh, forward/back, and dev console inspection",
+      "Address bar and reload",
       "Tabbed multitasking alongside Terminal, Code Files, and Git Diff surfaces",
       "Zero external window bouncing — keep agent chat, code diffs, and live app output side-by-side",
-      "Automatic detection and preview link generation for common development ports (3000, 4321, 5173, 8080)",
+      "One-click presets for localhost:5173, 3000 and 4321",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        output: "✓ Bark running on http://localhost:4321\n✓ Inbuilt browser ready: press 'B' in surface launcher to open any URL or localhost",
         desc: "Open Bark with built-in embedded web browser.",
-      },
-      {
-        cmd: "npm run dev # on port 5173",
-        output: "→ Inbuilt browser opens http://localhost:5173 directly in surface tab",
-        desc: "Preview live development server inside Bark tabs.",
       },
     ],
     architecture: [
       {
         title: "Loopback Proxy & Security Sandbox",
-        description: "Safely sandboxes web content and proxies loopback addresses without CORS restrictions or external browser redirection.",
+        description: "Loads localhost directly in a sandboxed iframe; external URLs go through the local /api/proxy.",
       },
       {
         title: "Tabbed Surface Integration",
@@ -631,19 +590,17 @@ export const FEATURES_DATA: FeatureDetail[] = [
     cliExamples: [
       {
         cmd: "barkcli report",
-        output: "Completion Rate: 78.4%\nDelivered Effort: 42 pts\nIn Flight Execution: 14 cards (22 pts)\nReady for Dispatch: 6 cards",
         desc: "Generate terminal delivery and throughput report.",
       },
       {
         cmd: "barkcli serve --open # navigate to Reports",
-        output: "✓ Reports surface loaded with SVG gradients, interactive toggles, and priority donut",
         desc: "View interactive graphical delivery analytics in web/desktop app.",
       },
     ],
     architecture: [
       {
         title: "Real-Time Aggregation Engine",
-        description: "Computes column card throughput, total and completed story points, and priority counts directly from YAML boards in sub-millisecond time.",
+        description: "Computes column card throughput, total and completed story points, and priority counts directly from YAML boards.",
       },
       {
         title: "T3-Style Visual Aesthetics",
@@ -677,12 +634,10 @@ export const FEATURES_DATA: FeatureDetail[] = [
     cliExamples: [
       {
         cmd: "GET /api/worktrees/inventory",
-        output: '{"base_branch":"master","removable_count":2,"reclaimable_bytes":412000000,...}',
         desc: "Inspect every agent checkout and what it costs.",
       },
       {
         cmd: 'POST /api/worktrees/cleanup {"slugs":["run-123"],"dry_run":true}',
-        output: '{"dry_run":true,"planned":[{"slug":"run-123","size_bytes":206000000}],"removed_count":0}',
         desc: "Preview exactly what a cleanup would free before it runs.",
       },
     ],

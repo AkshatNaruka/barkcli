@@ -56,7 +56,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 
 | Serial Terminal CLIs (Claude Code, OpenCode, Codex) | barkcli Management Layer |
 |---|---|
-| **Single Working Tree**: Agents mutate your current uncommitted files directly, causing dirty diffs, conflicts, and state contamination. | **Isolated Git Worktrees**: Every agent attempt runs inside an isolated `.worktrees/` sandbox. Your active working tree remains untouched. |
+| **Single Working Tree**: Agents mutate your current uncommitted files directly, causing dirty diffs, conflicts, and state contamination. | **Isolated Git Worktrees**: Every agent attempt runs inside an isolated git worktree under `.worktrees/` (OS-level sandboxing is planned for M2). Your active working tree remains untouched. |
 | **Self-Reported Success**: "I have fixed the issue" (often hallucinated or untested). | **Acceptance Gate as True Contract**: Done = project tests pass in the worktree (`cargo test`, `pytest`, `npm test`). No pass = no merge. |
 | **Serial Babysitting**: Runs one task at a time; you wait in a terminal loop. | **Parallel Pool & Merge Train**: `--agents N` spawns parallel worktrees. Passing branches merge in order; conflicted branches re-run solo. |
 | **Context Amnesia**: Every new chat window starts from scratch or drowns in 100k+ token dumps. | **Living Context & 4-Tier Memory**: Self-healing `project_context.md` + long-term gotchas and conventions persist across agent sessions. |
@@ -68,19 +68,19 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 
 | | |
 |---|---|
-| 💬 **Interactive Threads** | Multi-turn agent collaboration with live tool-calling streams, a left-rail dashed timeline scrubber to inspect earlier execution checkpoints, and full thread history. |
+| 💬 **Interactive Threads** | Multi-turn agent collaboration with live tool-calling streams, a left-rail dashed timeline of turns (prompt, status, files changed, diff stats), and full thread history. |
 | ❓ **In-Thread Questions** | Agents ask structured questions (options, multi-select, a recommended pick, plus "type your own answer") and request missing credentials without leaving the conversation. Answers resume the same turn; secrets go to local settings, never into the thread or the model. |
 | ⚙️ **Settings That Apply** | Every Settings pane changes real behavior: API keys and custom env vars are injected into every agent process and shell, the shell powers the embedded terminal, and your default agent/model seeds new threads. Stored in `~/.bark/settings.json`. |
 | 🧹 **Worktree Cleanup** | Settings → Worktrees shows every agent checkout with its size on disk, merge state, and age. Merged and stale checkouts can be removed after a confirmation that names the exact bytes reclaimed; checkouts with a live run, uncommitted changes, or unmerged commits are kept, and unmerged stale branches survive. |
-| 🌐 **Inbuilt Web Browser** | Full-fledged embedded browser surface: test and interact with local development servers (`http://localhost:*`), preview web apps, and inspect documentation directly inside Bark. |
-| 🚀 **Floating Surface Launcher** | Fast launcher menu to open Browser, Terminal, Files, Diff, Pull Requests, Linked PRs, Devices, and Side Chats in clean, closable tabs. |
+| 🌐 **Inbuilt Web Browser** | Embedded browser preview surface: test and interact with local development servers (`http://localhost:*`), preview web apps, and inspect documentation directly inside Bark. |
+| 🚀 **Floating Surface Launcher** | Fast launcher menu to open Browser, Terminal, Files, Diff, Receipt, Plan and Eval panes in clean, closable tabs. |
 | 📊 **Modern T3-Style Analytics** | Interactive column throughput and effort metrics with SVG linear gradients, view filters (`All`, `Cards`, `Effort`), glassmorphic tooltips, and Donut priority charts with centered totals. |
 | 🧠 **Codebase Brain (3D & 2D)** | Structural architecture graph discovering subsystems, modules, services, APIs, and invariants. Rendered in glowing 3D Orbit, 2D Flow, and contribution timeline. |
 | 🛡 **Deterministic Trust Layer** | `barkcli guard` pre-merge security scan (secrets, dangerous patterns, missing tests) + cryptographic SHA-256 receipts (`barkcli receipt show`) proving who built what and what passed. |
 | 🤖 **Autonomous Autopilot Loop** | `barkcli run "<intent>" --agents 3 --yes` — parallel agents in isolated git worktrees, your project's tests as the gate, and an atomic merge train for passing branches. |
-| ⚡ **Living Context Engine** | Self-healing `project_context.md` auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. Reduces cold-start agent token consumption by **57×**. |
+| ⚡ **Living Context Engine** | Self-healing `project_context.md` auto-maintained by `barkcli context digest`, wired into every agent's own file — `CLAUDE.md`, `AGENTS.md`, Cursor rules, Copilot, Gemini, Windsurf, Cline, Zed — with one idempotent managed block. Reading it costs ~57× fewer tokens than cold exploration on this repo (a token proxy, not an outcome measure — see Benchmarks). |
 | 🛠 **MCP Server (101 Tools)** | First-class JSON-RPC 2.0 server for Claude Code, OpenCode, Codex, and Cursor covering boards, cards, tasks, memory, specs, and orchestration. |
-| 🧬 **Collective Memory** | Agora-inspired contribution DAG backed by Git. Evidence scores, independent reproduction, neglected-branch nudging, and UCB recommendations. |
+| 🧬 **Collective Memory** | Agora-inspired contribution DAG stored in `.board/runs/`. Evidence scores, independent reproduction, neglected-branch nudging, and UCB recommendations. |
 | 📦 **Skills Registry** | Composable playbooks injected into agent prompts on trigger matches. Install from git repos with sha256-pinned `skills.lock`. |
 | 💻 **Native macOS Desktop App** | Tauri v2 desktop application (`Bark.app`) packaging the web UI with native macOS menubar, window controls, and automated background update checks on release. |
 | 📋 **Board + Spec Traceability** | Kanban boards with `spec_id` linkage — specs ↔ cards ↔ code in O(1). Diff it, merge it, version-control it. |
@@ -94,17 +94,14 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 
 Bark includes a built-in multi-surface workbench directly within the desktop and browser interfaces:
 
-- **Left-Rail Execution Timeline Scrubber**: An interactive vertical dashed line tracks every action an agent takes during a thread run. Hovering over any notch instantly exposes the exact tool call, file edit, or command executed at that point in time with full context.
+- **Left-Rail Execution Timeline Scrubber**: An interactive vertical dashed line tracks each turn of a thread run. Hovering a notch shows that turn's prompt, status, files changed and diff stats.
 - **Inbuilt Web Browser**: An embedded web browser running directly inside Bark. Test and interact with local development servers (`http://localhost:*` or your API dev servers) as well as remote documentation and web applications without leaving your workspace or switching windows.
 - **Floating Surface Launcher**: Instant shortcut-driven launcher menu ("Open a surface") with dedicated keys for fast navigation:
   - `B` — **Browser** (live web & localhost testing)
   - `T` — **Terminal** (embedded interactive terminal)
   - `F` — **Files** (source code tree explorer with quick preview)
   - `D` — **Diff** (granular unified & side-by-side git diff view)
-  - `P` — **Pull request** (GitHub PR inspect, review, and merge)
-  - `L` — **Linked pull requests** (multi-branch and stacked PR review)
-  - `M` — **Device** (mobile and responsive device simulators)
-  - `S` — **Side chat** (parallel agent and thread queries)
+  - Receipt, Plan and Eval panes (run receipt, plan, and evaluation results)
 - **Tabbed Surface Management**: Open multiple surfaces as independent tabs with clean close buttons, persistence across workspace changes, and seamless switching without closing background jobs.
 - **Questions in the Thread, Not a Modal**: When an agent is blocked it ends its turn with a structured block that Bark lifts out of the reply and renders as a dock above the composer — one tab per question, numbered options in the agent's recommended order, multi-select when several apply, an automatic "type your own answer", and a credential form for keys the agent is missing. Skipping keeps the question in the log; answering appends an immutable `answer` event and resumes the agent with the same provider session. Nothing is lost if the app closes while a question is open.
 
@@ -270,7 +267,7 @@ barkcli receipt show fix-login-bug   # Cryptographic execution proof
 barkcli done fix-login-bug
 ```
 
-That's it. Your tasks are plain YAML in `.board/` — committed and version-controlled with zero external cloud lock-in.
+That's it. Your tasks are plain YAML `*.board` files at the repo root — commit them like code (`.board/` runtime state is gitignored); zero external cloud lock-in.
 
 ---
 
