@@ -667,7 +667,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Worktree Cleanup",
     category: "Workspace Hygiene",
     description:
-      "Every agent checkout with its size on disk, merge state, and age in Settings → Worktrees. Merged and stale checkouts are removed only after a confirmation that names the exact bytes reclaimed.",
+      "Every agent checkout with its size on disk, merge state, and age in Settings → Worktrees. Merged and stale checkouts are removed only after a confirmation that names each worktree and the space it frees.",
     code: "$ barkcli serve --open # Settings → Worktrees",
     gradient: "from-sky-500/20 to-emerald-500/20",
     iconName: "GitBranch",
@@ -676,8 +676,9 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "Size on disk per checkout, with symlinked build caches excluded so numbers are honest",
       "Merge detection against the base branch plus age and live-run status",
-      "A confirmation step that names the worktrees and the exact bytes before anything is deleted",
+      "A confirmation step that names each worktree and the space it frees before anything is deleted",
       "Hard protection for active runs, uncommitted changes, and unmerged commits",
+      "Folders git no longer lists are removable only when they hold nothing but build output (node_modules, target, dist…); any other file keeps the folder",
       "Unmerged stale branches are kept after their checkout is removed, so commits survive",
     ],
     cliExamples: [

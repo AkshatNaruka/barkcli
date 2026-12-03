@@ -674,6 +674,10 @@
       {
         "file": "web/src/components/WorktreesSettings.test.tsx",
         "name": "asks with the exact size before removing, then reports what was freed"
+      },
+      {
+        "file": "barkcli-core/src/agent/worktree/cleanup.rs",
+        "name": "orphan_with_files_is_not_removable"
       }
     ]
   }

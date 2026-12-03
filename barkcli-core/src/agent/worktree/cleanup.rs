@@ -219,6 +219,25 @@ fn worktree_is_dirty(path: &Path) -> bool {
 
 /// Bytes a directory occupies, skipping symlinks so a shared `target/` cache
 /// linked into every worktree is not counted (and freed) dozens of times.
+/// Directories that only ever hold generated output.
+const ARTIFACT_DIRS: &[&str] = &["node_modules", "target", "dist", "build", ".next", ".turbo", ".cache", "__pycache__", ".venv"];
+
+/// True if `dir` holds any file outside build-artifact directories (a stale
+/// `.git` pointer file does not count). Such a folder may hold unsaved work.
+fn has_hand_made_files(dir: &Path) -> bool {
+    let Ok(read) = std::fs::read_dir(dir) else { return false };
+    read.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Ok(kind) = entry.file_type() else { return true };
+        if kind.is_dir() {
+            !ARTIFACT_DIRS.contains(&name.as_ref()) && has_hand_made_files(&entry.path())
+        } else {
+            name != ".git" && name != ".DS_Store"
+        }
+    })
+}
+
 fn directory_size(path: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(path) else {
         return 0;
@@ -430,8 +449,15 @@ pub fn inventory_at(root: &Path) -> Result<WorktreeInventory> {
             }
             let info = persisted.get(&slug);
             let age_secs = entry_age_secs(&path, info);
-            // A folder git does not know about cannot be serving a live run.
-            let (category, removable, reason) = classify(true, false, false, false, true);
+            // A folder git does not know about cannot be serving a live run,
+            // but files in it are invisible to git: keep it unless it holds
+            // nothing but build output.
+            let (category, mut removable, reason) = classify(true, false, false, false, true);
+            let mut reason = reason.to_string();
+            if has_hand_made_files(&path) {
+                removable = false;
+                reason = "git does not list this folder and it still has files — check it, then delete it yourself".to_string();
+            }
             entries.push(WorktreeEntry {
                 slug,
                 path: path.to_string_lossy().to_string(),
@@ -449,7 +475,7 @@ pub fn inventory_at(root: &Path) -> Result<WorktreeInventory> {
                 dirty: false,
                 active: false,
                 removable,
-                reason: format!("{reason} (git does not list this checkout)"),
+                reason: if removable { format!("{reason} (git does not list this checkout)") } else { reason },
             });
         }
     }
@@ -798,8 +824,11 @@ mod tests {
     fn orphan_folder_git_forgot_about_is_reclaimable() {
         let root = temp_repo();
         let orphan = root.join(".board").join("worktrees").join("orphan-dir");
-        std::fs::create_dir_all(&orphan).unwrap();
-        std::fs::write(orphan.join("leftover.bin"), vec![7u8; 2048]).unwrap();
+        // Only build output is left behind (no files anyone wrote by hand).
+        std::fs::create_dir_all(orphan.join("node_modules").join("left-pad")).unwrap();
+        std::fs::write(orphan.join("node_modules").join("left-pad").join("index.js"), vec![7u8; 2048]).unwrap();
+        std::fs::create_dir_all(orphan.join("target")).unwrap();
+        std::fs::write(orphan.join(".git"), "gitdir: /gone\n").unwrap();
 
         let inventory = inventory_at(&root).unwrap();
         let entry = inventory
@@ -815,6 +844,26 @@ mod tests {
         let result = cleanup_at(&root, &["orphan-dir".to_string()], false).unwrap();
         assert_eq!(result.removed_count, 1);
         assert!(!orphan.exists());
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn orphan_with_files_is_not_removable() {
+        let root = temp_repo();
+        let orphan = root.join(".board").join("worktrees").join("orphan-work");
+        std::fs::create_dir_all(orphan.join("src")).unwrap();
+        std::fs::write(orphan.join("src").join("feature.rs"), "fn unsaved_work() {}\n").unwrap();
+        std::fs::create_dir_all(orphan.join("node_modules")).unwrap();
+
+        let inventory = inventory_at(&root).unwrap();
+        let entry = inventory.entries.iter().find(|e| e.slug == "orphan-work").expect("listed");
+        assert!(!entry.removable, "files nobody can see in git may be unsaved work");
+        assert!(entry.reason.contains("still has files"), "{}", entry.reason);
+
+        let result = cleanup_at(&root, &["orphan-work".to_string()], false).unwrap();
+        assert_eq!(result.removed_count, 0);
+        assert!(orphan.join("src").join("feature.rs").exists(), "work survives");
 
         std::fs::remove_dir_all(&root).ok();
     }
