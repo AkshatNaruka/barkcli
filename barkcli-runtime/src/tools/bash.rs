@@ -1,0 +1,376 @@
+//! Persistent bash tool (spec §4.3; evidence: Terminal-Bench needs an
+//! interactive-style shell; mini-swe-agent bounds output head+tail).
+//!
+//! One `bash --noprofile --norc` per session, in its own process group and
+//! inside the OS sandbox. `cd`/`export` persist between calls. Each command
+//! runs with stdin from /dev/null and is delimited by a random sentinel that
+//! carries `$?`. Timeout, cancellation, or the call being dropped kills the
+//! whole process group; the next call starts a fresh shell.
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::Mutex;
+
+use barkcli_kernel::cancel::CancelScope;
+use barkcli_kernel::tool::{BoxFut, Tool};
+
+use super::NativeTool;
+use crate::model::ToolSpec;
+use crate::sandbox::OsSandbox;
+
+pub const KEEP_EACH: usize = 5_000;
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+
+struct Shell {
+    child: Child,
+    stdin: ChildStdin,
+    out: BufReader<ChildStdout>,
+    pgid: Option<i32>,
+}
+
+/// Kills the process group on drop unless disarmed.
+struct KillGuard {
+    pgid: Option<i32>,
+    armed: bool,
+}
+
+impl Drop for KillGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            kill_group(self.pgid);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_group(pgid: Option<i32>) {
+    if let Some(pgid) = pgid {
+        // SAFETY: kill(2) on our own child's process group (created with
+        // process_group(0)); no memory is touched.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(_pgid: Option<i32>) {}
+
+/// Keeps the first and last `keep` bytes of a stream.
+struct Bounded {
+    keep: usize,
+    head: String,
+    tail: String,
+    total: usize,
+}
+
+impl Bounded {
+    fn new(keep: usize) -> Self {
+        Self { keep, head: String::new(), tail: String::new(), total: 0 }
+    }
+
+    fn push(&mut self, s: &str) {
+        self.total += s.len();
+        if self.head.len() < self.keep {
+            let room = self.keep - self.head.len();
+            let mut cut = room.min(s.len());
+            while cut > 0 && !s.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            self.head.push_str(&s[..cut]);
+            self.tail.push_str(&s[cut..]);
+        } else {
+            self.tail.push_str(s);
+        }
+        if self.tail.len() > self.keep * 2 {
+            let mut start = self.tail.len() - self.keep;
+            while start < self.tail.len() && !self.tail.is_char_boundary(start) {
+                start += 1;
+            }
+            self.tail.drain(..start);
+        }
+    }
+
+    fn finish(mut self) -> String {
+        if self.tail.len() > self.keep {
+            let mut start = self.tail.len() - self.keep;
+            while start < self.tail.len() && !self.tail.is_char_boundary(start) {
+                start += 1;
+            }
+            self.tail.drain(..start);
+        }
+        let omitted = self.total - self.head.len() - self.tail.len();
+        let mut out = self.head;
+        if omitted > 0 {
+            out.push_str(&format!("\n[... {omitted} bytes of output omitted ...]\n"));
+        }
+        out.push_str(&self.tail);
+        out.trim_end_matches('\n').to_string()
+    }
+}
+
+enum Outcome {
+    Done(i32),
+    ShellExited,
+    TimedOut,
+    Cancelled,
+    Io(String),
+}
+
+pub struct BashTool {
+    cwd: PathBuf,
+    sandbox: Arc<OsSandbox>,
+    shell: Mutex<Option<Shell>>,
+    counter: AtomicU64,
+}
+
+impl BashTool {
+    pub fn new(cwd: PathBuf, sandbox: Arc<OsSandbox>) -> Self {
+        Self { cwd, sandbox, shell: Mutex::new(None), counter: AtomicU64::new(0) }
+    }
+
+    async fn spawn(&self) -> Result<Shell, String> {
+        let argv = self.sandbox.wrap(&["/bin/bash".to_string(), "--noprofile".to_string(), "--norc".to_string()]);
+        let mut cmd = Command::new(&argv[0]);
+        cmd.args(&argv[1..])
+            .current_dir(&self.cwd)
+            .env("TERM", "dumb")
+            .env("PAGER", "cat")
+            .env("GIT_PAGER", "cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let mut child = cmd.spawn().map_err(|e| format!("failed to start bash: {e}"))?;
+        let mut stdin = child.stdin.take().ok_or("bash has no stdin")?;
+        let stdout = child.stdout.take().ok_or("bash has no stdout")?;
+        // Route the shell's own diagnostics (e.g. syntax errors) to stdout too.
+        stdin.write_all(b"exec 2>&1\n").await.map_err(|e| e.to_string())?;
+        let pgid = child.id().and_then(|p| i32::try_from(p).ok());
+        Ok(Shell { child, stdin, out: BufReader::new(stdout), pgid })
+    }
+
+    async fn exec(&self, command: &str, timeout: Duration, restart: bool, scope: &CancelScope) -> Result<String, String> {
+        let mut slot = self.shell.lock().await;
+        if restart {
+            if let Some(old) = slot.take() {
+                kill_group(old.pgid);
+            }
+        }
+        if slot.is_none() {
+            *slot = Some(self.spawn().await?);
+        }
+        let Some(shell) = slot.as_mut() else { return Err("bash unavailable".into()) };
+        let n = self.counter.fetch_add(1, Ordering::Relaxed);
+        let sentinel = format!("__BARKCLI_DONE_{}_{n}__", std::process::id());
+        let script = format!("{{\n{command}\n}} < /dev/null 2>&1\nprintf '\\n%s %d\\n' '{sentinel}' $?\n");
+        let mut guard = KillGuard { pgid: shell.pgid, armed: true };
+        if let Err(e) = shell.stdin.write_all(script.as_bytes()).await {
+            drop(guard);
+            *slot = None;
+            return Err(format!("bash pipe closed ({e}); shell restarted, retry the command"));
+        }
+        let mut out = Bounded::new(KEEP_EACH);
+        let outcome = {
+            let read = async {
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match shell.out.read_line(&mut line).await {
+                        Ok(0) => return Outcome::ShellExited,
+                        Ok(_) => {
+                            if let Some(rest) = line.strip_prefix(sentinel.as_str()) {
+                                return Outcome::Done(rest.trim().parse().unwrap_or(-1));
+                            }
+                            out.push(&line);
+                        }
+                        Err(e) => return Outcome::Io(e.to_string()),
+                    }
+                }
+            };
+            tokio::select! {
+                o = read => o,
+                _ = tokio::time::sleep(timeout) => Outcome::TimedOut,
+                _ = scope.cancelled() => Outcome::Cancelled,
+            }
+        };
+        let text = out.finish();
+        match outcome {
+            Outcome::Done(code) => {
+                guard.armed = false;
+                let body = format!("{text}\n[exit code: {code}]");
+                if code == 0 { Ok(body) } else { Err(body) }
+            }
+            Outcome::ShellExited => {
+                let code = match tokio::time::timeout(Duration::from_secs(2), shell.child.wait()).await {
+                    Ok(Ok(status)) => status.code().unwrap_or(-1),
+                    _ => -1,
+                };
+                drop(guard);
+                *slot = None;
+                Err(format!("{text}\n[exit code: {code}] (the shell exited; a fresh shell starts in the workspace root on the next call)"))
+            }
+            Outcome::TimedOut => {
+                drop(guard);
+                *slot = None;
+                Err(format!("{text}\n[command timed out after {}s and was killed; shell restarted in the workspace root]", timeout.as_secs()))
+            }
+            Outcome::Cancelled => {
+                drop(guard);
+                *slot = None;
+                Err(format!("{text}\n[command cancelled and killed; shell restarted in the workspace root]"))
+            }
+            Outcome::Io(e) => {
+                drop(guard);
+                *slot = None;
+                Err(format!("{text}\n[bash I/O error: {e}; shell restarted]"))
+            }
+        }
+    }
+}
+
+impl Tool for BashTool {
+    fn name(&self) -> &str {
+        "bash"
+    }
+
+    fn call<'a>(&'a self, args: &'a Value, scope: &'a CancelScope) -> BoxFut<'a, Result<String, String>> {
+        Box::pin(async move {
+            let command = args["command"].as_str().ok_or("bash needs a string `command`")?;
+            let timeout = args["timeout_secs"].as_u64().map(Duration::from_secs).unwrap_or(DEFAULT_TIMEOUT);
+            let restart = args["restart"].as_bool().unwrap_or(false);
+            self.exec(command, timeout, restart, scope).await
+        })
+    }
+}
+
+impl NativeTool for BashTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "bash".into(),
+            description: "Run a shell command in a persistent bash session rooted at the workspace. cd and exported variables persist between calls. stdin is /dev/null (no interactive input). Output keeps the first and last 5000 characters. Non-zero exit codes are reported as errors. Default timeout 120s; set timeout_secs for long builds/tests; restart=true starts a fresh shell.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Shell command(s) to run"},
+                    "timeout_secs": {"type": "integer", "minimum": 1},
+                    "restart": {"type": "boolean"}
+                },
+                "required": ["command"]
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sandbox::{OsSandbox, SandboxPolicy};
+    use barkcli_kernel::cancel::{CancelCause, CancelScope};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn tool(root: &std::path::Path) -> BashTool {
+        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![root.to_path_buf()], network: false });
+        BashTool::new(root.to_path_buf(), Arc::new(sb))
+    }
+
+    async fn run(t: &BashTool, args: serde_json::Value) -> Result<String, String> {
+        t.call(&args, &CancelScope::root()).await
+    }
+
+    #[tokio::test]
+    async fn cwd_and_env_persist_between_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let t = tool(dir.path());
+        run(&t, json!({"command": "cd sub && export FOO=bar"})).await.unwrap();
+        let out = run(&t, json!({"command": "pwd; echo $FOO"})).await.unwrap();
+        assert!(out.contains("/sub"), "{out}");
+        assert!(out.contains("bar"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn exit_code_is_reported_and_nonzero_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let ok = run(&t, json!({"command": "echo fine"})).await.unwrap();
+        assert!(ok.contains("fine") && ok.contains("[exit code: 0]"), "{ok}");
+        let err = run(&t, json!({"command": "echo oops >&2; exit 3"})).await.unwrap_err();
+        assert!(err.contains("oops") && err.contains("[exit code: 3]"), "stderr captured + code: {err}");
+        // The shell survives `exit` inside the command group being a subshell? It must still work:
+        let again = run(&t, json!({"command": "echo still-here"})).await.unwrap();
+        assert!(again.contains("still-here"), "{again}");
+    }
+
+    #[tokio::test]
+    async fn timeout_kills_and_shell_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let start = std::time::Instant::now();
+        let err = run(&t, json!({"command": "sleep 30", "timeout_secs": 1})).await.unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        let ok = run(&t, json!({"command": "echo back"})).await.unwrap();
+        assert!(ok.contains("back"));
+    }
+
+    #[tokio::test]
+    async fn cancel_kills_running_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = Arc::new(tool(dir.path()));
+        let scope = CancelScope::root();
+        let c = scope.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            c.cancel(CancelCause::User);
+        });
+        let t2 = Arc::clone(&t);
+        let marker = dir.path().join("late");
+        let cmd = format!("sleep 5; touch '{}'", marker.display());
+        let err = t2.call(&json!({"command": cmd}), &scope).await.unwrap_err();
+        assert!(err.contains("cancelled"), "{err}");
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        assert!(!marker.exists(), "the cancelled command must not keep running");
+    }
+
+    #[tokio::test]
+    async fn dropping_the_call_kills_the_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let marker = dir.path().join("late2");
+        let cmd = format!("sleep 3; touch '{}'", marker.display());
+        let args = json!({"command": cmd});
+        let scope = CancelScope::root();
+        let fut = t.call(&args, &scope);
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(300), fut).await;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        assert!(!marker.exists(), "dropped call must kill its process group");
+    }
+
+    #[tokio::test]
+    async fn huge_output_is_bounded_head_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let out = run(&t, json!({"command": "echo START; seq 1 200000; echo END"})).await.unwrap();
+        assert!(out.len() < 12_000, "len {}", out.len());
+        assert!(out.contains("START") && out.contains("END") && out.contains("omitted"), "{}", &out[..200]);
+    }
+
+    #[test]
+    fn spec_describes_command_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = tool(dir.path()).spec();
+        assert_eq!(s.name, "bash");
+        assert_eq!(s.input_schema["required"][0], "command");
+    }
+}
