@@ -3,6 +3,7 @@
 //! The append-only event log is the only state (spec §3.1). Projections, live
 //! streams and crash recovery are all derived from it.
 
+pub mod budget;
 pub mod bus;
 pub mod cancel;
 pub mod error;
