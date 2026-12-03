@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BrowserStartPage } from "../components/BrowserStartPage";
+import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
@@ -204,8 +206,12 @@ export function SurfacesPanel({
 
   // Embedded Browser Surface state
   const [browserInput, setBrowserInput] = useState("");
-  const [browserUrl, setBrowserUrl] = useState<string | null>(null);
-  const [browserKey, setBrowserKey] = useState(0);
+  const browser = useBrowserHistory();
+  const browserUrl = browser.url;
+  const browserKey = browser.reloadKey;
+  useEffect(() => {
+    if (browserUrl) setBrowserInput(browserUrl);
+  }, [browserUrl]);
   const [copiedBrowserUrl, setCopiedBrowserUrl] = useState(false);
 
   // Listen for in-app browser open events
@@ -214,10 +220,7 @@ export function SurfacesPanel({
       const ce = event as CustomEvent<{ url?: string } | string>;
       const targetUrl = typeof ce.detail === "string" ? ce.detail : ce.detail?.url;
       if (targetUrl) {
-        const normalized = normalizeBrowserUrl(targetUrl);
-        setBrowserInput(normalized);
-        setBrowserUrl(normalized);
-        setBrowserKey((k) => k + 1);
+        browser.navigate(targetUrl);
       }
       setDockView("browser");
     };
@@ -584,14 +587,8 @@ export function SurfacesPanel({
   const handleBrowserNavigate = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = browserInput.trim();
-    if (!raw) {
-      setBrowserUrl(null);
-      return;
-    }
-    const normalized = normalizeBrowserUrl(raw);
-    setBrowserInput(normalized);
-    setBrowserUrl(normalized);
-    setBrowserKey((k) => k + 1);
+    if (!raw) return;
+    browser.navigate(raw);
   };
 
   const handleTerminalRun = async (e: React.FormEvent) => {
@@ -820,23 +817,27 @@ export function SurfacesPanel({
           <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/50 px-2.5">
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
-              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
+              onClick={browser.back}
+              disabled={!browser.canBack}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text disabled:opacity-40 disabled:hover:bg-transparent"
               title="Back"
+              aria-label="Back"
             >
               <Icon name="chevL" size={13} />
             </button>
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
-              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
+              onClick={browser.forward}
+              disabled={!browser.canForward}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text disabled:opacity-40 disabled:hover:bg-transparent"
               title="Forward"
+              aria-label="Forward"
             >
               <Icon name="chevR" size={13} />
             </button>
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
+              onClick={browser.reload}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
               title="Reload preview"
             >
@@ -856,10 +857,10 @@ export function SurfacesPanel({
 
             <button
               type="button"
+              disabled={!browserUrl}
               onClick={() => {
-                const port = window.location.port || "5173";
-                const url = browserUrl || `http://localhost:${port}`;
-                navigator.clipboard.writeText(url).catch(() => {});
+                if (!browserUrl) return;
+                navigator.clipboard.writeText(browserUrl).catch(() => {});
                 setCopiedBrowserUrl(true);
                 setTimeout(() => setCopiedBrowserUrl(false), 1500);
               }}
@@ -879,30 +880,7 @@ export function SurfacesPanel({
               className="h-full w-full flex-1 border-0 bg-white"
             />
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-              <div className="relative mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border/70 bg-surface/50 text-muted shadow-inner">
-                <Icon name="globe" size={22} />
-              </div>
-              <h3 className="text-[14px] font-semibold text-text">No preview yet</h3>
-              <p className="mt-1.5 max-w-[260px] text-[12px] leading-relaxed text-muted">
-                Type a URL above, or run a dev script. Local servers this thread starts will show up here automatically.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-                {["http://localhost:5173", "http://localhost:3000", "http://localhost:4321"].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setBrowserInput(preset);
-                      setBrowserUrl(preset);
-                    }}
-                    className="rounded-md border border-border/60 bg-surface/30 px-2.5 py-1 font-mono text-[10.5px] text-muted-strong transition-colors hover:border-border-strong hover:bg-surface hover:text-text"
-                  >
-                    {preset.replace("http://", "")}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <BrowserStartPage onOpen={browser.navigate} />
           )}
         </div>
       )}

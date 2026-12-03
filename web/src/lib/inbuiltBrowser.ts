@@ -76,3 +76,36 @@ export function browserSandbox(url: string): string {
     ? "allow-scripts allow-forms allow-same-origin allow-popups"
     : "allow-scripts allow-forms allow-popups";
 }
+
+/** Ports offered on the browser start page (detected servers are listed first). */
+export const BROWSER_PRESETS = [
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://localhost:8080",
+  "http://localhost:4321",
+];
+
+/** Back/forward history of the inbuilt browser (a plain value; see useBrowserHistory). */
+export interface BrowserHistory {
+  entries: string[];
+  index: number;
+}
+
+export function emptyHistory(): BrowserHistory {
+  return { entries: [], index: -1 };
+}
+
+/** Visit `url`: drops forward entries; re-entering the current URL is a no-op. */
+export function historyPush(h: BrowserHistory, url: string): BrowserHistory {
+  if (h.entries[h.index] === url) return h;
+  const entries = [...h.entries.slice(0, h.index + 1), url];
+  return { entries, index: entries.length - 1 };
+}
+
+export function historyBack(h: BrowserHistory): BrowserHistory {
+  return h.index > 0 ? { ...h, index: h.index - 1 } : h;
+}
+
+export function historyForward(h: BrowserHistory): BrowserHistory {
+  return h.index < h.entries.length - 1 ? { ...h, index: h.index + 1 } : h;
+}

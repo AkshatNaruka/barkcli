@@ -72,6 +72,7 @@ vi.mock("../lib/api", () => ({
   startThreadRun,
   fetchProject,
   runChecks,
+  fetchDevServers: vi.fn(async () => []),
 }));
 
 const card: Card = {
@@ -309,5 +310,24 @@ describe("InspectorPane", () => {
     // Close Browser tab
     await user.click(screen.getByRole("button", { name: "Close Browser tab" }));
     expect(screen.queryByRole("tab", { name: /^Browser/i })).not.toBeInTheDocument();
+  });
+
+  it("browser opens on the start page and walks history", async () => {
+    fetchTaskDiff.mockResolvedValue({ task_id: "t", branch: "", files: [], diff: "" });
+    const user = userEvent.setup();
+    render(<InspectorPane card={card} events={events} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Open a surface" }));
+    await user.click(within(screen.getByRole("menu", { name: "Surfaces menu" })).getByRole("button", { name: /^Browser/i }));
+    // No invented default page: the start page shows until a URL is chosen.
+    expect(screen.queryByTitle("Surface browser preview")).toBeNull();
+    expect(screen.getByText("No preview yet")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^localhost:8080$/ }));
+    const input = screen.getByLabelText("Browser URL");
+    await user.clear(input);
+    await user.type(input, "localhost:3000{enter}");
+    const frame = () => screen.getByTitle("Surface browser preview") as HTMLIFrameElement;
+    expect(frame().src).toContain("localhost:3000");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(frame().src).toContain("localhost:8080");
   });
 });

@@ -9,6 +9,7 @@ vi.mock("../lib/api", () => ({
   fetchReview: vi.fn(async () => null),
   fetchRunGate: vi.fn(async () => null),
   fetchWorktrees: vi.fn(async () => []),
+  fetchDevServers: vi.fn(async () => []),
   gitCommit: vi.fn(async () => null),
   gitPush: vi.fn(async () => null),
   openInEditor: vi.fn(async () => null),
@@ -230,5 +231,23 @@ describe("SurfacesPanel", () => {
     for (const fake of ["1616", "Try reading screenshots", "this sessions are r", "4884e85e", "Antigravity"]) {
       expect(text).not.toContain(fake);
     }
+  });
+
+  it("browser back and forward walk the pages visited", async () => {
+    renderPanel({ thread: threadWithData });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^Browser/i }));
+    const input = screen.getByLabelText("Browser URL");
+    await user.clear(input);
+    await user.type(input, "localhost:5173{enter}");
+    await user.clear(input);
+    await user.type(input, "localhost:3000{enter}");
+    const frame = () => screen.getByTitle("Surface browser preview") as HTMLIFrameElement;
+    expect(frame().src).toContain("localhost:3000");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(frame().src).toContain("localhost:5173");
+    expect(input).toHaveValue("http://localhost:5173");
+    await user.click(screen.getByRole("button", { name: "Forward" }));
+    expect(frame().src).toContain("localhost:3000");
   });
 });

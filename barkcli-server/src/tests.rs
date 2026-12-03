@@ -1307,3 +1307,22 @@ fn serve_skips_schedules_not_created_here() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+
+// ── Inbuilt browser: detected dev servers (launch Waves 1-3, Task 14) ──
+#[tokio::test]
+async fn dev_servers_lists_listening_ports() {
+    let open = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let open_port = open.local_addr().unwrap().port();
+    let closed_port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    }; // dropped: nothing listens there now
+    let found = probe_dev_ports(&[open_port, closed_port], None).await;
+    assert_eq!(found, vec![open_port]);
+    // Bark's own port is never offered as a dev server.
+    assert!(probe_dev_ports(&[open_port], Some(open_port)).await.is_empty());
+
+    let Json(body) = dev_servers_handler().await;
+    assert!(body["servers"].is_array(), "{body}");
+    assert!(include_str!("lib.rs").contains(".route(\"/api/dev-servers\", get(dev_servers_handler))"));
+}

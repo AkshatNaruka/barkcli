@@ -2817,6 +2817,24 @@ export async function gitCreatePr(options: {
   });
 }
 
+export interface DevServer {
+  port: number;
+  url: string;
+}
+
+/** Local dev servers that are accepting connections right now (`GET /api/dev-servers`). */
+export async function fetchDevServers(): Promise<DevServer[]> {
+  if (isVscode) return [];
+  try {
+    const res = await fetch(withToken("/api/dev-servers"));
+    if (!res.ok) return [];
+    const body = await res.json();
+    return Array.isArray(body?.servers) ? body.servers : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchWorktrees(): Promise<WorktreeInfo[] | null> {
   if (isVscode) return null;
   try {

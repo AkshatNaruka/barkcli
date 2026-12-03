@@ -549,18 +549,57 @@
     ]
   },
   "inbuilt-browser": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
+      "web/src/lib/inbuiltBrowser.ts",
+      "web/src/lib/useBrowserHistory.ts",
+      "web/src/components/BrowserStartPage.tsx",
       "web/src/shell/SurfacesPanel.tsx",
-      "web/src/lib/inbuiltBrowser.ts"
+      "web/src/shell/InspectorPane.tsx",
+      "barkcli-server/src/routes/project.rs"
     ],
     "tests": [
       {
         "file": "web/src/lib/inbuiltBrowser.test.ts",
+        "name": "back and forward walk history"
+      },
+      {
+        "file": "web/src/lib/inbuiltBrowser.test.ts",
+        "name": "presets include 8080"
+      },
+      {
+        "file": "web/src/lib/inbuiltBrowser.test.ts",
         "name": "routes external URLs through proxy and localhost directly"
+      },
+      {
+        "file": "web/src/lib/inbuiltBrowser.test.ts",
+        "name": "proxied external pages never get Bark's origin (security)"
+      },
+      {
+        "file": "web/src/components/BrowserStartPage.test.tsx",
+        "name": "lists detected dev servers first and opens them"
+      },
+      {
+        "file": "web/src/components/BrowserStartPage.test.tsx",
+        "name": "does not promise automatic detection it does not do"
+      },
+      {
+        "file": "web/src/shell/SurfacesPanel.test.tsx",
+        "name": "browser back and forward walk the pages visited"
+      },
+      {
+        "file": "web/src/shell/InspectorPane.test.tsx",
+        "name": "browser opens on the start page and walks history"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "dev_servers_lists_listening_ports"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "proxied_pages_get_an_opaque_origin"
       }
-    ],
-    "gap": "Back and Forward just reload the iframe. No dev console. No port auto-detection: fixed presets 5173/3000/4321 (no 8080). Localhost loads directly in a sandboxed iframe and only external URLs go through /api/proxy, the reverse of the 'loopback proxy' claim. Nothing auto-opens on `npm run dev`."
+    ]
   },
   "modern-analytics": {
     "status": "partial",

@@ -591,37 +591,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Inbuilt Web Browser",
     category: "Live Surfaces & Previews",
     description:
-      "Embedded browser preview surface: test and interact with local development servers (http://localhost:*), preview web apps, and inspect documentation directly inside Bark.",
-    code: "$ barkcli serve --open # open Browser surface (B)",
+      "A browser surface inside Bark for your local dev servers and any web page, next to the agent's diff and terminal. It lists the dev servers running on common ports so you can open one with a click.",
+    code: "$ barkcli serve --open # then press B",
     gradient: "from-blue-500/20 to-emerald-500/20",
     iconName: "Globe",
     overview:
-      "Bark eliminates window context switching with a built-in browser surface embedded directly inside the application. When agents spin up local development servers, web endpoints, or documentation previews, developers can view, navigate, inspect, and interact with localhost ports or external URLs without leaving Bark.",
+      "Open the Browser surface (B) to preview what an agent built without leaving the thread. Local dev servers load directly, so hot reload and WebSockets keep working. External pages load through Bark's local proxy in a sandbox with an opaque origin, so a page you open cannot call Bark's API. The start page checks common dev-server ports and lists the ones that are running.",
     capabilities: [
-      "Embedded web surface supporting arbitrary URLs and local development servers (http://localhost:*)",
-      "Address bar and reload",
-      "Tabbed multitasking alongside Terminal, Code Files, and Git Diff surfaces",
-      "Zero external window bouncing — keep agent chat, code diffs, and live app output side-by-side",
-      "One-click presets for localhost:5173, 3000 and 4321",
+      "Address bar with back, forward and reload that follow the pages you visited",
+      "Start page lists dev servers accepting connections on common ports (3000, 4321, 5173, 8080 and others), plus one-click presets",
+      "Local servers (localhost, 127.0.0.1, *.local) load directly; external URLs go through the local /api/proxy",
+      "Proxied pages are sandboxed without same-origin access and served with a CSP sandbox header, so they cannot reach Bark's API or storage",
+      "Opens as a tab next to Terminal, Files, Diff, Plan, Evidence and Checks",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        desc: "Open Bark with built-in embedded web browser.",
+        desc: "Open Bark, then press B for the Browser surface.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
     ],
     architecture: [
       {
-        title: "Loopback Proxy & Security Sandbox",
-        description: "Loads localhost directly in a sandboxed iframe; external URLs go through the local /api/proxy.",
+        title: "Direct local, proxied external",
+        description: "Local dev servers load in the iframe on their own origin. External pages go through `/api/proxy`, which removes frame-blocking headers and adds `Content-Security-Policy: sandbox`; the iframe never gets `allow-same-origin` for them.",
       },
       {
-        title: "Tabbed Surface Integration",
-        description: "Mounts as a standard workbench tab with custom URL history, reload triggers, and full-screen expansion options.",
-      },
-      {
-        title: "Developer Workflow Efficiency",
-        description: "Allows users to inspect UI renders right next to agent diffs, eliminating multi-monitor window clutter.",
+        title: "Dev-server detection",
+        description: "`GET /api/dev-servers` tries a TCP connection to each common port on 127.0.0.1 (250 ms timeout, skipping Bark's own port) when the start page opens.",
       },
     ],
     docsHref: "/docs/web-app-guide",

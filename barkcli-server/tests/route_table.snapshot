@@ -47,6 +47,7 @@
 "/api/contributions", get(contributions_handler).post(create_contribution_handler),
 "/api/contributions/analyze", get(contributions_handler)
 "/api/contributions/duplicates", get(contribution_duplicates_handler)
+"/api/dev-servers", get(dev_servers_handler)
 "/api/diff", get(diff_handler)
 "/api/docs", get(list_docs_handler)
 "/api/docs/{file}", get(get_doc_handler)

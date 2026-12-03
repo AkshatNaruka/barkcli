@@ -343,6 +343,33 @@ pub(crate) struct BrowserProxyQuery {
     pub(crate) url: String,
 }
 
+/// Common local dev-server ports (Vite, Next/CRA, Astro, Angular, Django, …).
+pub(crate) const DEV_PORTS: &[u16] = &[3000, 3001, 4200, 4321, 5000, 5173, 5174, 8000, 8080, 8888];
+
+/// Ports in `ports` with something accepting TCP connections on 127.0.0.1,
+/// excluding `own` (Bark's port).
+pub(crate) async fn probe_dev_ports(ports: &[u16], own: Option<u16>) -> Vec<u16> {
+    let checks = ports.iter().copied().filter(|p| Some(*p) != own).map(|port| async move {
+        let connect = tokio::net::TcpStream::connect(("127.0.0.1", port));
+        matches!(tokio::time::timeout(std::time::Duration::from_millis(250), connect).await, Ok(Ok(_))).then_some(port)
+    });
+    futures::future::join_all(checks).await.into_iter().flatten().collect()
+}
+
+/// `GET /api/dev-servers` — local dev servers the inbuilt browser can open.
+pub(crate) async fn dev_servers_handler() -> Json<serde_json::Value> {
+    let own = match crate::SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        p => Some(p),
+    };
+    let servers: Vec<serde_json::Value> = probe_dev_ports(DEV_PORTS, own)
+        .await
+        .into_iter()
+        .map(|port| serde_json::json!({ "port": port, "url": format!("http://localhost:{port}") }))
+        .collect();
+    Json(serde_json::json!({ "servers": servers }))
+}
+
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
     let target = query.url.trim().to_string();
     if target.is_empty() {
