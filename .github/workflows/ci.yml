@@ -36,6 +36,9 @@ jobs:
       - name: Run tests
         run: cargo test --verbose
 
+      - name: Protocol schema and TS bindings are up to date
+        run: git diff --exit-code -- barkcli-kernel/protocol barkcli-kernel/bindings
+
   harness-eval:
     name: Harness eval suite
     runs-on: ubuntu-latest

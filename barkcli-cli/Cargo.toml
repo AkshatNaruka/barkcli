@@ -21,6 +21,7 @@ path = "src/bin/gen-docs.rs"
 
 [dependencies]
 barkcli-core = { path = "../barkcli-core", version = "0.4.72" }
+barkcli-kernel = { path = "../barkcli-kernel", version = "0.4.72" }
 barkcli-eval = { path = "../barkcli-eval", version = "0.4.72", optional = true }
 barkcli-verify = { path = "../barkcli-verify", version = "0.4.72", optional = true }
 barkcli-sandbox = { path = "../barkcli-sandbox", version = "0.4.72", optional = true }

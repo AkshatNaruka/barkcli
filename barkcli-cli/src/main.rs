@@ -754,6 +754,23 @@ fn main() {
         match first.as_str() {
             "--version" | "-V" | "version" => { print_version(); return; }
             "update" | "upgrade" => { version::do_update(); return; }
+            "config" if rest.get(1).map(|s| s.as_str()) == Some("dump") => {
+                let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+                let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+                match barkcli_kernel::config::load(&cwd, home.as_deref(), std::env::vars(), &[]) {
+                    Ok(cfg) => {
+                        if rest.iter().any(|a| a == "--origin") {
+                            print!("{}", cfg.dump_with_origin());
+                        } else {
+                            for line in cfg.dump_with_origin().lines().filter(|l| !l.starts_with('#')) {
+                                println!("{}", line.split("  # ").next().unwrap_or(line));
+                            }
+                        }
+                    }
+                    Err(e) => { eprintln!("error: {}", e); std::process::exit(1); }
+                }
+                return;
+            }
             "ai" => {
                 let (board, rest) = parse_ai_args(&rest[1..]);
                 let prompt = rest.join(" ").trim().to_string();

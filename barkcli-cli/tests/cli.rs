@@ -931,3 +931,17 @@ fn test_report_sprint_burndown() {
     assert!(out.contains("Feature A"), "card missing: {}", out);
     assert!(out.contains("3"), "effort missing: {}", out);
 }
+
+#[test]
+fn config_dump_origin_shows_defaults() {
+    let dir = in_temp_dir();
+    let output = Command::new(board_binary())
+        .args(["config", "dump", "--origin"])
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .output()
+        .expect("failed to run barkcli");
+    let s = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(s.contains("sandbox.mode = \"enforce\"  # default"), "{s}");
+}

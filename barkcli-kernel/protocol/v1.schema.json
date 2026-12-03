@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProtocolV1",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/InitializeParams"
+        },
+        "message": {
+          "type": "string",
+          "const": "initialize"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/InitializeResult"
+        },
+        "message": {
+          "type": "string",
+          "const": "initialized"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Thread"
+        },
+        "message": {
+          "type": "string",
+          "const": "thread"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Turn"
+        },
+        "message": {
+          "type": "string",
+          "const": "turn"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Item"
+        },
+        "message": {
+          "type": "string",
+          "const": "item"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/EventNotification"
+        },
+        "message": {
+          "type": "string",
+          "const": "event"
+        }
+      },
+      "required": [
+        "message",
+        "body"
+      ]
+    }
+  ],
+  "$defs": {
+    "EventNotification": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "payload": true,
+        "seq": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "thread_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread_id",
+        "seq",
+        "kind",
+        "payload"
+      ]
+    },
+    "InitializeParams": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client_name": {
+          "type": "string"
+        },
+        "experimental": {
+          "type": "boolean",
+          "default": false
+        },
+        "protocol_major": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "client_name",
+        "protocol_major",
+        "capabilities"
+      ]
+    },
+    "InitializeResult": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "protocol_major": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "server_name": {
+          "type": "string"
+        },
+        "server_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_name",
+        "server_version",
+        "protocol_major",
+        "capabilities"
+      ]
+    },
+    "Item": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "user_message"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "assistant_message"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "type": "string"
+            },
+            "call_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "tool_call"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "name",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "is_error": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "tool_result"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "content",
+            "is_error"
+          ]
+        }
+      ]
+    },
+    "Thread": {
+      "type": "object",
+      "properties": {
+        "created_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "created_ms"
+      ]
+    },
+    "Turn": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/TurnStatus"
+        },
+        "thread_id": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "thread_id",
+        "turn",
+        "status"
+      ]
+    },
+    "TurnStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "completed",
+        "aborted",
+        "failed",
+        "budget",
+        "interrupted"
+      ]
+    }
+  }
+}
