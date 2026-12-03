@@ -134,7 +134,14 @@ pub enum CoreEvent {
     /// Context epoch: everything at or before `upto_seq` (a step boundary) is
     /// replaced by `summary` in the model-visible history (K13).
     #[serde(rename = "compaction/summary")]
-    CompactionSummary { upto_seq: u64, summary: String, model: String },
+    CompactionSummary {
+        upto_seq: u64,
+        summary: String,
+        model: String,
+        /// Spend of the summarization call (auditable).
+        #[serde(default)]
+        usage: Option<Usage>,
+    },
     #[serde(rename = "tool/call")]
     ToolCall { call_id: String, name: String, arguments: String },
     #[serde(rename = "tool/result")]
@@ -234,7 +241,7 @@ mod tests {
     fn context_events_round_trip() {
         for ev in [
             CoreEvent::ContextMask { upto_seq: 42, keep_recent_steps: 10, reason: "tokens".into() },
-            CoreEvent::CompactionSummary { upto_seq: 99, summary: "did x".into(), model: "m".into() },
+            CoreEvent::CompactionSummary { upto_seq: 99, summary: "did x".into(), model: "m".into(), usage: None },
         ] {
             let ne = ev.to_new().unwrap();
             assert!(ne.kind == "context/mask" || ne.kind == "compaction/summary");

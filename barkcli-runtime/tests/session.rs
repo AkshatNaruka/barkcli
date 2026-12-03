@@ -382,6 +382,11 @@ async fn compaction_replaces_old_steps_with_summary_and_keeps_task() {
     assert_eq!(first_texts[0], "THE ORIGINAL TASK");
     assert!(first_texts.iter().any(|t| t.contains("SUMMARY: ran echo/seq")));
     assert!(!results(&last).iter().any(|r| r.contains("step0")), "compacted steps are gone");
+    // The summary call is charged to the turn like any other model call.
+    let calls = p.requests.lock().unwrap().len() + p.summary_requests.lock().unwrap().len();
+    assert_eq!(out.usage.output, 50 * calls as u64, "summary usage must be counted");
+    let ev = EventLog::open_read_only(&h.db).unwrap().read("s1", 0, usize::MAX).unwrap().into_iter().find(|e| e.kind == "compaction/summary").unwrap();
+    assert_eq!(ev.payload["usage"]["output"], 50, "compaction spend is auditable in the log");
 }
 
 #[tokio::test]

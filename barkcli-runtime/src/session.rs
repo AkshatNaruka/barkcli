@@ -236,7 +236,7 @@ impl NativeSession {
     /// Apply the pressure ladder before a request: log a `context/mask` epoch
     /// and, if still too large, a `compaction/summary` epoch. Returns the
     /// (possibly updated) events.
-    async fn manage_context(&self, mut events: Vec<barkcli_kernel::event::Event>, scope: &CancelScope) -> Result<Vec<barkcli_kernel::event::Event>> {
+    async fn manage_context(&self, mut events: Vec<barkcli_kernel::event::Event>, scope: &CancelScope, budget: &BudgetLedger, tally: &mut (Usage, f64)) -> Result<Vec<barkcli_kernel::event::Event>> {
         let cc = self.cfg.context;
         let estimate = context::estimate_tokens(&history::rebuild(&events)?);
         if estimate <= cc.mask_trigger_tokens && estimate <= cc.compact_trigger_tokens {
@@ -252,9 +252,15 @@ impl NativeSession {
             events = self.events()?;
         }
         let estimate = context::estimate_tokens(&history::rebuild(&events)?);
-        if estimate > cc.compact_trigger_tokens {
-            if let Some(summary) = self.summarize(&events, scope).await {
-                self.append(CoreEvent::CompactionSummary { upto_seq: cut, summary, model: self.cfg.model.clone() }).await?;
+        if estimate > cc.compact_trigger_tokens && budget.check().is_none() {
+            if let Some((summary, used)) = self.summarize(&events, scope).await {
+                let spend = self.price.map(|p| p.cost(&used)).unwrap_or(0.0);
+                budget.charge(&used, spend);
+                tally.0.input_uncached += used.input_uncached;
+                tally.0.input_cached += used.input_cached;
+                tally.0.output += used.output;
+                tally.1 += spend;
+                self.append(CoreEvent::CompactionSummary { upto_seq: cut, summary, model: self.cfg.model.clone(), usage: Some(used) }).await?;
                 events = self.events()?;
             }
         }
@@ -263,7 +269,7 @@ impl NativeSession {
 
     /// One tool-less, thinking-off request for a summary; `None` on any failure
     /// (the loop then continues with masking only).
-    async fn summarize(&self, events: &[barkcli_kernel::event::Event], scope: &CancelScope) -> Option<String> {
+    async fn summarize(&self, events: &[barkcli_kernel::event::Event], scope: &CancelScope) -> Option<(String, Usage)> {
         let mut messages = history::rebuild(events).ok()?;
         match messages.last_mut() {
             Some(last) if last.role == crate::model::Role::User => last.content.push(ContentBlock::Text { text: context::SUMMARY_REQUEST.into() }),
@@ -276,7 +282,7 @@ impl NativeSession {
             _ = scope.cancelled() => return None,
         };
         let text = text_of(&resp.content);
-        if text.trim().is_empty() { None } else { Some(text) }
+        if text.trim().is_empty() { None } else { Some((text, resp.usage)) }
     }
 
     /// Build the opening prompt for a fresh session that takes over from
@@ -302,14 +308,14 @@ impl NativeSession {
             Ok(Some(CoreEvent::ToolResult { call_id, content, is_error: false, .. })) if plan_names.contains(&call_id) => Some(content),
             _ => None,
         });
-        let summary = self.summarize(&old, scope).await.unwrap_or_else(|| "(summary unavailable)".into());
+        let summary = self.summarize(&old, scope).await.map(|(t, _)| t).unwrap_or_else(|| "(summary unavailable)".into());
         let mut prompt = String::new();
         if let Some(task) = task {
             prompt.push_str(&format!("Original task:\n{task}\n\n"));
         }
         prompt.push_str(&format!("You are continuing work from a previous session ({old_session}).\n{}\n\n", crate::history::untrusted_summary(&summary)));
         if let Some(plan) = plan {
-            prompt.push_str(&format!("Last plan from that session:\n{plan}\n\n"));
+            prompt.push_str(&format!("Last plan from that session:\n{}\n\n", crate::history::untrusted_block("previous-plan", &plan)));
         }
         prompt.push_str(&format!("New instruction:\n{new_task}"));
         Ok(prompt)
@@ -405,7 +411,9 @@ impl NativeSession {
                 tools_hash: tools_hash.clone(),
             })
             .await?;
-            let events = self.manage_context(self.events()?, scope).await?;
+            let mut spent = (usage, cost);
+            let events = self.manage_context(self.events()?, scope, &budget, &mut spent).await?;
+            (usage, cost) = spent;
             let req = self.build_request(&events)?;
             let resp = match self.call_model(&req, scope).await {
                 Ok(r) => r,
