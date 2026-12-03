@@ -1,0 +1,77 @@
+use barkcli_kernel::event::{CoreEvent, NewEvent};
+use barkcli_kernel::log::{EventLog, FORMAT_GENERATION};
+use barkcli_kernel::KernelError;
+
+fn msg(t: &str) -> NewEvent {
+    CoreEvent::UserMessage { text: t.into() }.to_new().unwrap()
+}
+
+#[test]
+fn append_assigns_contiguous_per_session_seqs_and_persists() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    {
+        let mut log = EventLog::open(&db).unwrap();
+        let out = log
+            .append_batch(&[("a".into(), vec![msg("1"), msg("2")]), ("b".into(), vec![msg("x")]), ("a".into(), vec![msg("3")])], &mut [])
+            .unwrap();
+        assert_eq!(out[0].iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(out[1][0].seq, 1);
+        assert_eq!(out[2][0].seq, 3);
+    }
+    let log = EventLog::open_read_only(&db).unwrap();
+    let a = log.read("a", 0, usize::MAX).unwrap();
+    assert_eq!(a.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(log.read("a", 1, 1).unwrap()[0].seq, 2);
+    assert_eq!(log.last_seq("a").unwrap(), 3);
+    assert_eq!(log.last_seq("missing").unwrap(), 0);
+    assert_eq!(log.sessions().unwrap(), vec!["a".to_string(), "b".to_string()]);
+}
+
+#[test]
+fn second_writer_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    let _first = EventLog::open(&db).unwrap();
+    assert!(matches!(EventLog::open(&db), Err(KernelError::Locked(_))));
+    // Readers are always allowed.
+    EventLog::open_read_only(&db).unwrap();
+}
+
+#[test]
+fn newer_format_generation_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    {
+        let log = EventLog::open(&db).unwrap();
+        log.connection()
+            .execute("UPDATE meta SET value = ?1 WHERE key = 'format_generation'", [(FORMAT_GENERATION + 1).to_string()])
+            .unwrap();
+    }
+    assert!(matches!(EventLog::open(&db), Err(KernelError::FormatTooNew { .. })));
+    assert!(matches!(EventLog::open_read_only(&db), Err(KernelError::FormatTooNew { .. })));
+}
+
+#[test]
+fn wal_mode_and_barrier() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    let mut log = EventLog::open(&db).unwrap();
+    let mode: String = log.connection().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+    assert_eq!(mode.to_lowercase(), "wal");
+    log.append_batch(&[("a".into(), vec![msg("1")])], &mut []).unwrap();
+    log.barrier().unwrap();
+}
+
+#[test]
+fn payload_and_flags_survive_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("events.sqlite");
+    let mut log = EventLog::open(&db).unwrap();
+    let ne = NewEvent::plugin("memory", "note", 3, serde_json::json!({"k": [1, 2]}));
+    log.append_batch(&[("a".into(), vec![ne.clone()])], &mut []).unwrap();
+    let ev = &log.read("a", 0, 10).unwrap()[0];
+    assert_eq!((ev.kind.as_str(), ev.ver, ev.ignorable), ("plugin:memory/note", 3, true));
+    assert_eq!(ev.payload, ne.payload);
+    assert!(ev.ts_ms > 0);
+}
