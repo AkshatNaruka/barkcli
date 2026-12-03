@@ -1,11 +1,11 @@
 //! OS sandbox for tool execution (spec §3.4, §4; evidence §3 sandboxing).
 //!
-//! macOS: `/usr/bin/sandbox-exec` by absolute path (never PATH) with a profile
-//! that denies all file writes outside the writable roots and all network
-//! unless allowed. Reads are not restricted (Ruling: an allow-default profile
-//! is used instead of Codex-style deny-default; the confinement promised is
-//! writes + network). Linux: bubblewrap with a read-only root, bound writable
-//! roots and an unshared network namespace. Anything else reports
+//! macOS: `/usr/bin/sandbox-exec` by absolute path (never PATH) with a
+//! deny-default profile: exec/fork, reads, a minimal mach-lookup allowlist
+//! (no launchd/launchservices/Apple Events), writes and unix sockets only
+//! inside the writable roots, network only when allowed. Linux: bubblewrap
+//! (trusted path only) with a read-only root, bound writable roots,
+//! `--unshare-all --new-session`, network shared only when allowed. Anything else reports
 //! `Enforcement::None`, which the kernel pipeline refuses by default.
 
 use std::path::{Path, PathBuf};
@@ -20,10 +20,10 @@ pub struct SandboxPolicy {
     pub network: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
     Seatbelt,
-    Bwrap,
+    Bwrap(PathBuf),
     None,
 }
 
@@ -42,28 +42,68 @@ fn sbpl_quote(p: &Path) -> String {
     format!("\"{s}\"")
 }
 
+/// Mach services a typical CLI toolchain needs. Notably absent: launchd /
+/// launchservicesd / coreservices / appleevents (escape vectors).
+const MACH_ALLOW: &[&str] = &[
+    "com.apple.system.opendirectoryd.libinfo",
+    "com.apple.system.opendirectoryd.membership",
+    "com.apple.system.notification_center",
+    "com.apple.system.logger",
+    "com.apple.logd",
+    "com.apple.diagnosticd",
+    "com.apple.trustd.agent",
+    "com.apple.trustd",
+    "com.apple.SecurityServer",
+    "com.apple.ocspd",
+    "com.apple.cfprefsd.daemon",
+    "com.apple.cfprefsd.agent",
+    "com.apple.lsd.mapdb",
+    "com.apple.analyticsd",
+];
+
+const MACH_ALLOW_NETWORK: &[&str] = &["com.apple.dnssd.service", "com.apple.mDNSResponder", "com.apple.networkd", "com.apple.nsurlsessiond"];
+
 pub fn seatbelt_profile(policy: &SandboxPolicy) -> String {
-    let mut p = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
-    p.push_str("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\") (regex #\"^/dev/ttys\"))\n");
+    let mut p = String::from(
+        "(version 1)\n(deny default)\n\
+(allow process-exec)\n(allow process-fork)\n\
+(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\
+(allow file-read*)\n(allow sysctl-read)\n(allow user-preference-read)\n\
+(allow ipc-posix-sem)\n(allow ipc-posix-shm-read-data)\n(allow ipc-posix-shm-write-data)\n(allow ipc-posix-shm-read-metadata)\n\
+(allow pseudo-tty)\n(allow file-ioctl (literal \"/dev/tty\") (regex #\"^/dev/ttys\"))\n\
+(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\") (regex #\"^/dev/ttys\"))\n",
+    );
+    let mach: Vec<String> = MACH_ALLOW.iter().map(|m| format!("\"{m}\"")).collect();
+    p.push_str(&format!("(allow mach-lookup (global-name {}))\n", mach.join(" ")));
     for root in &policy.writable_roots {
-        p.push_str(&format!("(allow file-write* (subpath {}))\n", sbpl_quote(root)));
+        let q = sbpl_quote(root);
+        p.push_str(&format!("(allow file-write* (subpath {q}))\n"));
+        // Unix sockets are only reachable inside the writable roots.
+        p.push_str(&format!("(allow network-outbound (remote unix-socket (subpath {q})))\n"));
+        p.push_str(&format!("(allow network-bind (local unix-socket (subpath {q})))\n"));
     }
-    if !policy.network {
-        p.push_str("(deny network*)\n(allow network* (remote unix-socket))\n");
+    if policy.network {
+        p.push_str("(allow network-outbound (remote ip))\n(allow network-inbound (local ip))\n(allow network-bind (local ip))\n(allow system-socket)\n");
+        p.push_str("(allow network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))\n");
+        let mach: Vec<String> = MACH_ALLOW_NETWORK.iter().map(|m| format!("\"{m}\"")).collect();
+        p.push_str(&format!("(allow mach-lookup (global-name {}))\n", mach.join(" ")));
+    } else {
+        p.push_str("(allow system-socket (socket-domain AF_UNIX))\n");
     }
     p
 }
 
-fn find_on_path(bin: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|d| d.join(bin))
-            .find(|p| p.is_file())
-    })
+/// bubblewrap from trusted, root-owned locations only (never PATH).
+fn trusted_bwrap() -> Option<PathBuf> {
+    ["/usr/bin/bwrap", "/bin/bwrap"].iter().map(PathBuf::from).find(|p| p.is_file())
 }
 
 pub fn bwrap_args(policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
-    let mut a: Vec<String> = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    bwrap_args_with("bwrap", policy, argv)
+}
+
+fn bwrap_args_with(bwrap: &str, policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
+    let mut a: Vec<String> = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -71,9 +111,10 @@ pub fn bwrap_args(policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
         let r = root.to_string_lossy().to_string();
         a.extend(["--bind".to_string(), r.clone(), r]);
     }
-    a.extend(["--unshare-pid".to_string(), "--die-with-parent".to_string()]);
-    if !policy.network {
-        a.push("--unshare-net".to_string());
+    // --new-session blocks TIOCSTI terminal injection; unshare everything else.
+    a.extend(["--unshare-all".to_string(), "--new-session".to_string(), "--die-with-parent".to_string()]);
+    if policy.network {
+        a.push("--share-net".to_string());
     }
     a.push("--".to_string());
     a.extend(argv.iter().cloned());
@@ -89,8 +130,8 @@ impl OsSandbox {
         };
         let kind = if cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).is_file() {
             Kind::Seatbelt
-        } else if cfg!(target_os = "linux") && find_on_path("bwrap").is_some() {
-            Kind::Bwrap
+        } else if let Some(bwrap) = trusted_bwrap().filter(|_| cfg!(target_os = "linux")) {
+            Kind::Bwrap(bwrap)
         } else {
             Kind::None
         };
@@ -108,13 +149,13 @@ impl OsSandbox {
 
     /// Wrap a command line so it runs inside the sandbox.
     pub fn wrap(&self, argv: &[String]) -> Vec<String> {
-        match self.kind {
+        match &self.kind {
             Kind::Seatbelt => {
                 let mut v = vec![SANDBOX_EXEC.to_string(), "-p".to_string(), seatbelt_profile(&self.policy)];
                 v.extend(argv.iter().cloned());
                 v
             }
-            Kind::Bwrap => bwrap_args(&self.policy, argv),
+            Kind::Bwrap(bwrap) => bwrap_args_with(&bwrap.to_string_lossy(), &self.policy, argv),
             Kind::None => argv.to_vec(),
         }
     }
@@ -123,7 +164,7 @@ impl OsSandbox {
 impl Sandbox for OsSandbox {
     fn enforcement(&self) -> Enforcement {
         match self.kind {
-            Kind::Seatbelt | Kind::Bwrap => Enforcement::Full,
+            Kind::Seatbelt | Kind::Bwrap(_) => Enforcement::Full,
             Kind::None => Enforcement::None,
         }
     }
@@ -140,11 +181,10 @@ mod tests {
     #[test]
     fn seatbelt_profile_denies_writes_outside_roots_and_network() {
         let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/work/a \"b\"".into()], network: false });
-        assert!(p.contains("(deny file-write*)"));
         assert!(p.contains("(allow file-write* (subpath \"/work/a \\\"b\\\"\"))"), "{p}");
-        assert!(p.contains("(deny network*)"));
+        assert!(p.contains("(deny default)") && !p.contains("(remote ip)"), "network denied by default: {p}");
         let open = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
-        assert!(!open.contains("(deny network*)"));
+        assert!(open.contains("(allow network-outbound (remote ip))"));
     }
 
     #[test]
@@ -153,10 +193,10 @@ mod tests {
         let s = a.join(" ");
         assert!(s.starts_with("bwrap --ro-bind / /"), "{s}");
         assert!(s.contains("--bind /w /w"));
-        assert!(s.contains("--unshare-net"));
+        assert!(s.contains("--unshare-all") && !s.contains("--share-net"));
         assert!(s.ends_with("-- bash -c ls"));
         let net = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]);
-        assert!(!net.join(" ").contains("--unshare-net"));
+        assert!(net.join(" ").contains("--share-net"));
     }
 
     #[test]
@@ -182,6 +222,59 @@ mod tests {
         assert!(run(format!("echo hi > '{}'", inside.display())), "write inside root must succeed");
         assert!(!run(format!("echo hi > '{}'", out.display())), "write outside root must be denied");
         assert!(inside.exists() && !out.exists());
+    }
+
+    #[test]
+    fn seatbelt_profile_is_deny_default() {
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/w".into()], network: true });
+        assert!(p.contains("(deny default)"), "{p}");
+        assert!(!p.contains("(allow default)"));
+        assert!(!p.contains("(remote unix-socket))"), "must not allow every unix socket: {p}");
+    }
+
+    #[test]
+    fn bwrap_uses_new_session_and_unshares_everything() {
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]).join(" ");
+        assert!(s.contains("--new-session") && s.contains("--unshare-all") && s.contains("--share-net"), "{s}");
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: false }, &["x".into()]).join(" ");
+        assert!(s.contains("--unshare-all") && !s.contains("--share-net"), "{s}");
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sandboxed(root: &std::path::Path, network: bool, cmd: &str) -> std::process::Output {
+        let sb = OsSandbox::detect(policy(root, network));
+        let argv = sb.wrap(&["/bin/bash".into(), "-c".into(), cmd.into()]);
+        std::process::Command::new(&argv[0]).args(&argv[1..]).current_dir(root).output().unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn common_dev_commands_work_under_deny_default() {
+        let root = tempfile::tempdir().unwrap();
+        let out = sandboxed(root.path(), false, "set -e; echo hi > f.txt; cat f.txt; ls -la >/dev/null; mkdir -p d/e; mv f.txt d/e/; date >/dev/null; /usr/bin/env >/dev/null; grep -q hi d/e/f.txt; sed -n 1p d/e/f.txt; uname -a >/dev/null; echo done");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && stdout.contains("done"), "stdout={stdout} stderr={}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_events_and_launch_services_are_denied() {
+        let root = tempfile::tempdir().unwrap();
+        let out = sandboxed(root.path(), true, "/usr/bin/osascript -e 'tell application \"System Events\" to get name of first process'");
+        assert!(!out.status.success(), "Apple Events must be blocked inside the sandbox");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn unix_sockets_outside_roots_are_denied_even_with_network() {
+        let sock_dir = tempfile::tempdir().unwrap();
+        let sock = sock_dir.path().join("s.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let probe = format!("/usr/bin/perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 1' '{}'", sock.display());
+        let control = std::process::Command::new("/bin/sh").args(["-c", &probe]).status().unwrap().success();
+        assert!(control, "control: unsandboxed nc reaches the socket");
+        let root = tempfile::tempdir().unwrap();
+        assert!(!sandboxed(root.path(), true, &probe).status.success(), "unix socket outside writable roots must be denied");
     }
 
     #[cfg(target_os = "macos")]

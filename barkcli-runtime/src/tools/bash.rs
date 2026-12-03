@@ -149,7 +149,17 @@ impl BashTool {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         #[cfg(unix)]
-        cmd.process_group(0);
+        // SAFETY: setsid(2) is async-signal-safe; it detaches the shell from
+        // our controlling terminal (no TTY injection) and makes it the leader
+        // of a new process group whose id equals its pid.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
         let mut child = cmd.spawn().map_err(|e| format!("failed to start bash: {e}"))?;
         let mut stdin = child.stdin.take().ok_or("bash has no stdin")?;
         let stdout = child.stdout.take().ok_or("bash has no stdout")?;
@@ -364,6 +374,26 @@ mod tests {
         let out = run(&t, json!({"command": "echo START; seq 1 200000; echo END"})).await.unwrap();
         assert!(out.len() < 12_000, "len {}", out.len());
         assert!(out.contains("START") && out.contains("END") && out.contains("omitted"), "{}", &out[..200]);
+    }
+
+    #[tokio::test]
+    async fn shell_has_no_controlling_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let out = run(&t, json!({"command": "(exec 3</dev/tty) 2>/dev/null && echo HAS_TTY || echo NO_TTY"})).await.unwrap();
+        assert!(out.contains("NO_TTY"), "{out}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn works_under_the_real_os_sandbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = OsSandbox::detect(SandboxPolicy { writable_roots: vec![dir.path().to_path_buf()], network: false });
+        let t = BashTool::new(dir.path().to_path_buf(), Arc::new(sb));
+        let out = run(&t, json!({"command": "echo inside > a.txt && cat a.txt && git --version >/dev/null 2>&1; echo ok"})).await.unwrap();
+        assert!(out.contains("inside") && out.contains("ok"), "{out}");
+        let denied = run(&t, json!({"command": "echo x > /tmp/barkcli-escape-$$.txt"})).await.unwrap_err();
+        assert!(denied.contains("Operation not permitted") || denied.contains("[exit code: 1]"), "{denied}");
     }
 
     #[test]
