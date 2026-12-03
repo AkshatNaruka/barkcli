@@ -115,6 +115,15 @@ impl BrainGraph {
         Ok(graph)
     }
 
+    /// Read-only load of `<board_dir>/memory/<board>.graph.json`; never builds
+    /// or writes. Used when the caller owns a board dir that may differ from
+    /// the one the process CWD resolves to.
+    pub fn load_at(board_dir: &std::path::Path, board: &str) -> Option<Self> {
+        let path = board_dir.join("memory").join(format!("{board}.graph.json"));
+        let content = std::fs::read_to_string(path).ok()?;
+        serde_json::from_str(&content).ok()
+    }
+
     pub fn save(&self, board: &str) -> Result<()> {
         let path = graph_path(board)?;
         let json = serde_json::to_string_pretty(self)?;

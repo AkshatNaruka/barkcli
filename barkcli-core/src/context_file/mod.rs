@@ -526,11 +526,14 @@ pub fn merge(
             blocks.push(b);
         }
     }
-    // Previously generated sections that are no longer generated (retired)
+    // Sections the digest no longer generates at all (M4a lean context file)
     // are dropped unless the user pinned them; otherwise they would linger
-    // frozen forever while the file claims to be fresh.
+    // frozen forever while the file claims to be fresh. Conditional sections
+    // (generated only when non-empty) are not retired and keep their behavior.
+    const RETIRED: &[&str] = &["architecture", "sessions"];
     let retired: Vec<String> = existing
         .iter()
+        .filter(|(id, _)| RETIRED.contains(&id.as_str()))
         .filter(|(id, b)| !b.meta.manual && !state.manual.iter().any(|m| m == *id))
         .map(|(id, _)| id.clone())
         .collect();

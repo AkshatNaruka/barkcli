@@ -634,7 +634,21 @@ impl ContextEngine {
         let mut lines = Vec::new();
 
         // 1. Query Codebase Brain for architectural invariants, conventions, and subsystem boundaries
-        if let Ok(graph) = crate::brain::graph::BrainGraph::load(&self.board_name) {
+        // Read the brain graph of *this engine's* board. Only when that board is
+        // the one the CWD resolves to may we use the load-or-build path (which
+        // writes); any other board (temp boards, other projects) is read-only.
+        let own_board = self.store.board_dir();
+        let cwd_board = crate::storage::board_dir::find_board_dir_opt().ok().flatten();
+        let is_cwd_board = cwd_board
+            .and_then(|d| d.canonicalize().ok())
+            .zip(own_board.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b);
+        let graph = if is_cwd_board {
+            crate::brain::graph::BrainGraph::load(&self.board_name).ok()
+        } else {
+            crate::brain::graph::BrainGraph::load_at(own_board, &self.board_name)
+        };
+        if let Some(graph) = graph {
             let card_text = format!(
                 "{} {} {}",
                 card.title,
@@ -1557,6 +1571,29 @@ mod tests {
             .exclusions
             .iter()
             .any(|exclusion| exclusion.path == ".env"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn brain_graph_is_read_from_the_engines_own_board() {
+        // The engine must read its own board's brain graph, never the one the
+        // process CWD happens to resolve to (the developer's real repo board).
+        let (root, board) = temp_root();
+        std::fs::create_dir_all(board.join("memory")).unwrap();
+        let graph = serde_json::json!({
+            "version": 2,
+            "nodes": [{
+                "id": "inv-1", "label": "TempBoardInvariant", "kind": "invariant",
+                "importance": 1.0, "access_count": 0, "tags": [],
+                "created_at": "2026-12-03T00:00:00Z",
+                "description": "only-in-the-temp-board"
+            }],
+            "edges": []
+        });
+        std::fs::write(board.join("memory/dev.graph.json"), graph.to_string()).unwrap();
+        let card = Card::new("add-math", "Add a math helper", "todo");
+        let pack = engine(&root, &board).compile(&request(card, "go")).unwrap();
+        assert!(pack.prompt.contains("only-in-the-temp-board"), "{}", pack.prompt);
         let _ = std::fs::remove_dir_all(root);
     }
 
