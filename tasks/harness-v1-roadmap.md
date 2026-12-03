@@ -1,0 +1,57 @@
+# barkcli v1 Harness — Roadmap & Tracker
+
+- **Design (source of truth):** [`docs/superpowers/specs/2026-12-03-best-in-class-harness-design.md`](../docs/superpowers/specs/2026-12-03-best-in-class-harness-design.md)
+- **Evidence + all references:** [`docs/research/2026-12-03-harness-evidence.md`](../docs/research/2026-12-03-harness-evidence.md)
+- **Goal:** reproducible Terminal-Bench 4.1 result — barkcli + DeepSeek V4.1 Flash beats dsh and Claude Code on the same model (anchor: Claude Code 38.5% ± 3.8). Target **2027-03-03**.
+- ★ = benchmark critical path. Each milestone gets its own implementation plan in `docs/superpowers/plans/` before coding.
+
+## M0 — Honesty + baseline (week 1)
+- [ ] Remove or honestly label fake features: agent-loop fake tools, no-op `send`/`steer`, echo ACP server, auto-approve
+- [ ] Delete or wire uncompiled code: `plugin/`, `threads/subagent.rs`, `threads/timeline.rs`, `commands/plugins.rs`
+- [ ] Claims audit: every `landing-next/src/lib/features.ts` entry → real / partial / stub with code path
+- [ ] Claims CI: features declare code path + test id; site build fails otherwise
+- [ ] Harbor + Modal infra; verify DeepSeek API params against official docs
+- [ ] Baseline arms on dev set (TB 2.x/3.0/CPU): Claude Code + DeepSeek, dsh + DeepSeek
+- **Exit:** dev-set baseline reproduced; claims CI live
+
+## M1 — Kernel ★ (weeks 2–4)
+- [ ] `barkcli-kernel` crate: SQLite WAL event log (row per event, versioned kinds, group-commit writer, cross-process lock)
+- [ ] Session actor + per-subscriber bounded bus; resume-from-seq
+- [ ] Cancellation tree with typed causes; process-group kill via `util/exec.rs`
+- [ ] Tool pipeline (validate → policy → approval → deny-only guards → sandboxed exec → post → bound/spill → log)
+- [ ] Registry with disposers; out-of-process JSON-RPC plugin host (hello + capabilities)
+- [ ] Retry owner; budget ledger; layered config with `config dump --origin`
+- [ ] Protocol types (thread/turn/item) generated to JSON Schema + TS, CI snapshot check
+- **Exit:** replay, crash, cancellation, deny-only property suites pass
+
+## M2 — Native runtime ★ (weeks 4–7)
+- [ ] `provider.deepseek` (Anthropic-compatible, effort, reasoning passback, cache usage) + conformance fixtures
+- [ ] Turn/step loop, no step cap, steer/queue inbox
+- [ ] Tools: bash (persistent), read (100-line), edit/write (+lint), search (summary), plan, fetch_spill
+- [ ] Verify-before-done turn
+- [ ] Sandbox: macOS Seatbelt, Linux bwrap + seccomp, network allowlist proxy, fail closed
+- [ ] Harbor `BarkcliAgent` + static musl builds + ATIF export
+- **Exit:** first barkcli dev-set score
+
+## M3 — Context ★ (weeks 7–9)
+- [ ] Fixed layout + per-provider cache adapters; cache-hit metric
+- [ ] Observation masking epochs, superseded reads, hybrid compaction event, handoff
+- [ ] `provider.anthropic`, `provider.openai-compat`
+- [ ] Tuning loop on dev set; multi-attempt experiment
+- **Exit:** dev-set score > Claude Code + DeepSeek; cache hit ≥ 90%
+
+## M4 — Memory + migration (weeks 9–11, parallel)
+- [ ] Memory plugin (core / episodic FTS5 / procedural), deltas, provenance + anchors, staleness checker, injection scanning, gated recall, idle consolidation
+- [ ] `project_context.md` → rules + pointers projection; update "Living Context" copy
+- [ ] Memory benchmark (harm rate) published
+- [ ] Mgmt consolidation (worktree, gate, claims, merge train, verify)
+- [ ] Server split + multi-project engine; MCP/CLI thin clients; ACP real
+- [ ] Legacy `.board/` importers; external runtimes bidirectional
+- **Exit:** memory benchmark published; existing tests green
+
+## M5 — Proof + launch ★ (weeks 12–13)
+- [ ] Preregistered manifest committed
+- [ ] Frozen TB 4.1 run, three arms, k=5 (~$800–1,000)
+- [ ] Publish results, trajectories, scripts
+- [ ] Website launch (7-section homepage; subpages restyled) — design spec runs in parallel from M1
+- **Exit:** result published with CI; site live

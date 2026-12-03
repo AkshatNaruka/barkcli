@@ -97,3 +97,97 @@ them out); mailbox team coordination (DSH froze it); per-connection re-encoding.
 - `runtime/store.rs` rewrites whole run JSON per event (incl. text deltas); `update()` mutates outside events → not replayable. Thread append is O(n) per write.
 - Reusable: gate v2, merge_train, guard, checkpoint, lifecycle hooks (exit-2 veto), `util/exec.rs`, skills, history, eval, barkcli-verify, barkcli-graph indexer, `RuntimeEvent`+`apply` fold, event_sourced types.
 - `max_steps: 16` default in agent_loop — incompatible with 8 h TB tasks.
+
+---
+
+## Appendix A — Source references
+
+All fetched 2026-12-03 unless noted. `[proxy-blocked]` = could not be read directly from this network.
+
+### Harness repositories & design docs
+- DeepSeek Harness: https://github.com/deepseek-ai/deepseek-harness
+  - Architecture: https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md
+  - Tool pipeline: https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-execution-pipeline.md
+  - Cordis primer: https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-primer.md
+  - Subsystems (session, persistence, compaction, spill, sandbox, scope, agent-team): https://github.com/deepseek-ai/deepseek-harness/tree/master/docs/subsystems
+  - Design notes: https://github.com/deepseek-ai/deepseek-harness/tree/master/.agents/notes
+  - MCP memory guide: https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/mcp-memory.md
+  - CLI / profiles: https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md
+  - BENCHMARK.md: https://github.com/deepseek-ai/deepseek-harness/blob/master/BENCHMARK.md
+  - Site https://deepseek.com/harness `[proxy-blocked]`; docs https://deepseek-harness.github.io
+  - Cordis Rust port: https://github.com/dshbox/cordis-rs · profile example: https://github.com/vjcspy/dsh-profile-config
+- OpenAI Codex: https://github.com/openai/codex (`codex-rs/`: protocol, core, rollout, state, sandboxing, linux-sandbox, ext/extension-api, app-server)
+  - Linux sandbox: https://raw.githubusercontent.com/openai/codex/main/codex-rs/linux-sandbox/README.md
+  - App-server: https://developers.openai.com/codex/app-server
+  - Sandboxing: https://learn.chatgpt.com/docs/sandboxing · Memories: https://learn.chatgpt.com/docs/customization/memories
+- OpenCode: https://github.com/anomalyco/opencode (local `ref/opencode`@32ab1f3: `packages/{core,schema,protocol,server,plugin}`, `specs/v2/*`)
+  - Server: https://opencode.ai/docs/server/ · Plugins: https://opencode.ai/docs/plugins/
+- Goose (oi-kit): https://github.com/aaif-goose/goose
+- Claude Code: https://code.claude.com/docs/en/overview · hooks https://code.claude.com/docs/en/hooks · sandboxing https://code.claude.com/docs/en/sandboxing
+  - Dynamic workflows: https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/
+- Hermes Agent: https://github.com/NousResearch/hermes-agent · memory https://hermes-agent.nousresearch.com/docs/user-guide/features/memory
+- Qwen Code: https://github.com/QwenLM/qwen-code (harness ablation: `docs/evaluation.md`)
+- Kimi Code: https://github.com/MoonshotAI/kimi-code · Gemini CLI: https://github.com/google-gemini/gemini-cli
+- OpenHands: https://github.com/OpenHands/OpenHands · Cline: https://github.com/cline/cline · Roo Code (archived): https://github.com/RooCodeInc/Roo-Code
+- Amp context guide: https://ampcode.com/guides/context-management · Factory docs: https://docs.factory.com/
+- Letta Code: https://github.com/letta-ai/letta-code · Mem0: https://github.com/mem0ai/mem0
+
+### Benchmarks
+- Terminal-Bench leaderboard: https://www.tbench.ai/leaderboard · run guide: https://www.tbench.ai/run
+- Terminal-Bench repo + submission rules: https://github.com/laude-institute/terminal-bench (`leaderboard/SUBMIT.md`)
+- Harbor custom agents: https://docs.harborframework.com/agents/custom-agents.md · Harbor: https://github.com/laude-institute/harbor
+- Harbor Hub leaderboard API: `api.harborframework.com/functions/v1/leaderboard-read` (package `terminal-bench/terminal-bench`, `4-1-0`)
+- Terminal-Bench 2.0 paper: https://arxiv.org/abs/2601.11868
+- Aggregator: https://benchlm.ai/benchmarks/terminal-bench
+- SWE-bench: https://www.swebench.com · https://github.com/SWE-bench/SWE-bench · SWE-bench Pro: https://labs.scale.com/leaderboard/swe_bench_pro_public
+- mini-swe-agent: https://github.com/SWE-agent/mini-swe-agent
+
+### DeepSeek API `[proxy-blocked — verify before M2]`
+- Pricing: https://api-docs.deepseek.com/quick_start/pricing
+- Thinking mode: https://api-docs.deepseek.com/guides/thinking_mode
+- KV cache: https://api-docs.deepseek.com/guides/kv_cache
+- Rate limits: https://api-docs.deepseek.com/quick_start/rate_limit
+- Anthropic-compatible API: https://api-docs.deepseek.com/guides/anthropic_api
+
+### Prompt caching
+- Anthropic: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+- OpenAI: https://developers.openai.com/api/docs/guides/prompt-caching
+
+### Context engineering & harness practice
+- Anthropic — Effective context engineering: https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+- Anthropic — Context management (context editing + memory tool): https://claude.com/blog/context-management
+- Anthropic — Building effective agents: https://www.anthropic.com/engineering/building-effective-agents
+- Anthropic — Writing tools for agents: https://www.anthropic.com/engineering/writing-tools-for-agents
+- Anthropic — Multi-agent research system: https://www.anthropic.com/engineering/multi-agent-research-system
+- Anthropic — Effective harnesses for long-running agents: https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
+- Manus — Context engineering lessons: https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus
+- Cognition — Don't build multi-agents: https://cognition.com/blog/dont-build-multi-agents
+- Böckeler — Harness engineering: https://martinfowler.com/articles/harness-engineering.html
+- Osmani — Agent harness engineering: https://addyosmani.com/blog/agent-harness-engineering/
+
+### Papers (arXiv)
+- Context degradation: Lost in the Middle https://arxiv.org/abs/2307.03172 · NoLiMa https://arxiv.org/abs/2502.05167 · RULER https://arxiv.org/abs/2404.06654 · Length Is Cheap, Competition Is Not https://arxiv.org/abs/2611.04169 · coding-agent context rot https://arxiv.org/abs/2607.17937 · classifier context rot https://arxiv.org/abs/2605.12366 · long-horizon search https://arxiv.org/abs/2606.29718 · Chroma Context Rot https://www.trychroma.com/research/context-rot
+- Agent–computer interface: SWE-agent https://arxiv.org/abs/2405.15793 · Agentless https://arxiv.org/abs/2407.01489 · The Complexity Trap https://arxiv.org/abs/2508.21433
+- Memory: ACE https://arxiv.org/abs/2510.04618 · Dynamic Cheatsheet https://arxiv.org/abs/2504.07952 · Sleep-time compute https://arxiv.org/abs/2504.13171 · Agent Workflow Memory https://arxiv.org/abs/2409.07429 · Mem0 https://arxiv.org/abs/2504.19413 · Zep https://arxiv.org/abs/2501.13956 · Reflexion https://arxiv.org/abs/2303.11366 · Voyager https://arxiv.org/abs/2305.16291 · MemGPT https://arxiv.org/abs/2310.08560
+- Coding memory (2026 preprints): MemDev-Bench https://arxiv.org/abs/2610.27524 · REM https://arxiv.org/abs/2610.27377 · Stratum https://arxiv.org/abs/2610.36153
+- Memory / context-file risks: MINJA https://arxiv.org/abs/2503.03704 · AgentPoison https://arxiv.org/abs/2407.12784 · Evaluating AGENTS.md https://arxiv.org/abs/2602.11988 · context-file two-agent ablation https://arxiv.org/abs/2607.27250 · stale instruction files https://arxiv.org/abs/2611.09802 · stale references https://arxiv.org/abs/2606.09090 · rules drift https://arxiv.org/abs/2610.32578 · malicious memory files https://arxiv.org/abs/2610.38521
+
+### Rust engineering precedents
+- Nushell plugin protocol: https://raw.githubusercontent.com/nushell/nushell.github.io/main/contributor-book/plugin_protocol_reference.md
+- Zed extensions: https://zed.dev/blog/zed-decoded-extensions · https://zed.dev/blog/language-extensions-part-1
+- Bevy dynamic plugins deprecation: https://github.com/bevyengine/bevy/pull/13080 · Deno native plugins → FFI: https://github.com/denoland/deno/pull/11152
+- Lapce WASI plugins: https://github.com/lapce/lapce (`lapce-proxy/src/plugin/wasi.rs`) · Helix Steel PR: https://github.com/helix-editor/helix/pull/8675
+- wasmtime: https://github.com/bytecodealliance/wasmtime (`docs/stability-tiers.md`) · Extism: https://github.com/extism/extism
+- Actors with Tokio: https://ryhl.io/blog/actors-with-tokio/
+- SQLite pragmas: https://www.sqlite.org/pragma.html · redb benchmarks: https://github.com/cberner/redb · Zed sqlez: https://github.com/zed-industries/zed (`crates/sqlez`)
+- Landlock ABI: https://docs.kernel.org/userspace-api/landlock.html
+- ACP spec: https://github.com/agentclientprotocol/agent-client-protocol · https://agentclientprotocol.com
+- Cargo config layering: https://doc.rust-lang.org/cargo/reference/config.html
+
+### Marketing site teardowns
+- https://opencode.ai · https://ampcode.com · https://factory.com · https://www.warp.dev · https://linear.app
+
+### Internal barkcli documents
+- Rules: `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `web/REDESIGN_T3.md`
+- Prior analyses: `docs/analysis/ANALYSIS_DEEPSEEK.md`, `docs/analysis/ANALYSIS_T3CODE.md`, `docs/analysis/ANALYSIS_BARKCLI.md`, `docs/analysis/COMPETITIVE_STRATEGY.md`
+- Prior plans (superseded by the v1 umbrella design where they overlap): `docs/plans/UPGRADE_EXECUTION_PLAN.md`, `docs/plans/2026-11-03-ultimate-agentic-harness.md`, `docs/plans/MANAGEMENT_LAYER_PLAN.md`, `tasks/harness-v2-plan.md`, `tasks/v1-blueprint-plan.md`, `tasks/v1-blueprint-remaining-plan.md`

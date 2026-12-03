@@ -377,3 +377,10 @@ Website design runs in parallel from M1. ★ = benchmark critical path.
 ## 13. Out of scope for v1
 WASM plugins, hot reload, remote/cloud runners, multi-user hosted service, Windows sandbox,
 `barkcli-ios/` (frozen per AGENTS.md).
+
+## 14. Related documents
+- **Evidence & full source list:** `docs/research/2026-12-03-harness-evidence.md` (Appendix A)
+- **Milestone tracker:** `tasks/harness-v1-roadmap.md`
+- **Rules this design must follow:** `AGENTS.md` (positioning, macOS app, docs/website sync), `CLAUDE.md`, `DESIGN.md` + `web/REDESIGN_T3.md` (all UI/website work)
+- **Prior analyses (inputs):** `docs/analysis/ANALYSIS_DEEPSEEK.md`, `ANALYSIS_T3CODE.md`, `ANALYSIS_BARKCLI.md`, `COMPETITIVE_STRATEGY.md`
+- **Prior plans superseded where they overlap:** `docs/plans/UPGRADE_EXECUTION_PLAN.md`, `docs/plans/2026-11-03-ultimate-agentic-harness.md`, `tasks/harness-v2-plan.md`, `tasks/v1-blueprint-plan.md`, `tasks/v1-blueprint-remaining-plan.md`. Their completed work (gate v2, barkcli-verify, -sandbox, -protocol, -claims, -graph, -eval, merge train) is the reuse base listed in §2; this spec governs where they conflict.
