@@ -120,9 +120,49 @@ pub fn decompose_task(
     }
 }
 
+/// True when `root` holds web UI sources: a package.json depending on a UI
+/// framework, or a `.tsx/.jsx/.vue/.svelte` file within three levels
+/// (vendored and build directories are skipped).
+pub fn repo_has_web_sources(root: &std::path::Path) -> bool {
+    const FRAMEWORKS: &[&str] = &["react", "vue", "svelte", "next", "vite", "@angular/core", "solid-js"];
+    if let Ok(text) = std::fs::read_to_string(root.join("package.json")) {
+        if let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&text) {
+            for section in ["dependencies", "devDependencies"] {
+                if let Some(deps) = pkg.get(section).and_then(|d| d.as_object()) {
+                    if FRAMEWORKS.iter().any(|f| deps.contains_key(*f)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    fn walk(dir: &std::path::Path, depth: u8) -> bool {
+        const SKIP: &[&str] = &["node_modules", "target", ".git", ".board", "dist", "build", ".next"];
+        let Ok(entries) = std::fs::read_dir(dir) else { return false };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() {
+                if depth > 0 && !SKIP.contains(&name.as_ref()) && walk(&path, depth - 1) {
+                    return true;
+                }
+            } else if matches!(path.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx" | "vue" | "svelte")) {
+                return true;
+            }
+        }
+        false
+    }
+    walk(root, 3)
+}
+
 /// Context for task decomposition
 #[derive(Debug, Clone, Default)]
 pub struct CardDecompositionContext {
+    /// The repository has web UI sources (React/Vue/Svelte/… or .tsx/.jsx/
+    /// .vue/.svelte files). Only then does technical decomposition add a
+    /// Frontend task.
+    pub has_web_sources: bool,
     pub related_cards: Vec<Card>,
     pub code_files: Vec<String>,
     pub complexity_score: Option<f32>,
@@ -295,18 +335,21 @@ fn decompose_as_tech_lead(
         target_files: Vec::new(),
     });
 
-    child_cards.push(CardSpec {
-        title: format!("{} - Frontend", card.title),
-        description: format!("Frontend implementation for: {}", card.title),
-        priority: card.priority.clone(),
-        labels: vec!["frontend".to_string()],
-        effort: Some(3),
-        acceptance_criteria: vec!["UI matches design".to_string()],
-        dependencies: vec![format!("{} - Design", card.title)],
-        area: Some("frontend".to_string()),
-        test_command: None,
-        target_files: Vec::new(),
-    });
+    let has_web = context.is_some_and(|c| c.has_web_sources);
+    if has_web {
+        child_cards.push(CardSpec {
+            title: format!("{} - Frontend", card.title),
+            description: format!("Frontend implementation for: {}", card.title),
+            priority: card.priority.clone(),
+            labels: vec!["frontend".to_string()],
+            effort: Some(3),
+            acceptance_criteria: vec!["UI matches design".to_string()],
+            dependencies: vec![format!("{} - Design", card.title)],
+            area: Some("frontend".to_string()),
+            test_command: None,
+            target_files: Vec::new(),
+        });
+    }
 
     child_cards.push(CardSpec {
         title: format!("{} - Tests", card.title),
@@ -315,10 +358,11 @@ fn decompose_as_tech_lead(
         labels: vec!["testing".to_string()],
         effort: Some(2),
         acceptance_criteria: vec!["Test coverage > 80%".to_string()],
-        dependencies: vec![
-            format!("{} - Backend", card.title),
-            format!("{} - Frontend", card.title),
-        ],
+        dependencies: if has_web {
+            vec![format!("{} - Backend", card.title), format!("{} - Frontend", card.title)]
+        } else {
+            vec![format!("{} - Backend", card.title)]
+        },
         area: card.area.clone(),
         test_command: None,
         target_files: Vec::new(),
@@ -499,9 +543,45 @@ mod tests {
     }
 
     #[test]
+    fn tech_lead_skips_frontend_without_web_sources() {
+        let card = test_card();
+        let ctx = CardDecompositionContext { has_web_sources: false, ..Default::default() };
+        let plan = decompose_task(&card, &AgentRole::TechLead, Some(&ctx));
+        assert!(!plan.child_cards.iter().any(|c| c.title.ends_with("- Frontend")));
+        let tests = plan.child_cards.iter().find(|c| c.title.ends_with("- Tests")).unwrap();
+        assert!(tests.dependencies.iter().all(|d| !d.ends_with("- Frontend")));
+    }
+
+    #[test]
+    fn tech_lead_keeps_frontend_for_web_repos() {
+        let card = test_card();
+        let ctx = CardDecompositionContext { has_web_sources: true, ..Default::default() };
+        let plan = decompose_task(&card, &AgentRole::TechLead, Some(&ctx));
+        assert!(plan.child_cards.iter().any(|c| c.title.ends_with("- Frontend")));
+    }
+
+    #[test]
+    fn web_source_detection() {
+        let dir = std::env::temp_dir().join(format!("bark-web-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname='x'").unwrap();
+        assert!(!repo_has_web_sources(&dir));
+        std::fs::write(dir.join("package.json"), r#"{"dependencies":{"react":"19"}}"#).unwrap();
+        assert!(repo_has_web_sources(&dir));
+        std::fs::remove_file(dir.join("package.json")).unwrap();
+        std::fs::create_dir_all(dir.join("node_modules/x")).unwrap();
+        std::fs::write(dir.join("node_modules/x/App.tsx"), "export {}").unwrap();
+        assert!(!repo_has_web_sources(&dir), "vendored files do not count");
+        std::fs::write(dir.join("src/App.tsx"), "export {}").unwrap();
+        assert!(repo_has_web_sources(&dir));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn test_tech_lead_decomposition() {
         let card = test_card();
-        let plan = decompose_task(&card, &AgentRole::TechLead, None);
+        let ctx = CardDecompositionContext { has_web_sources: true, ..Default::default() };
+        let plan = decompose_task(&card, &AgentRole::TechLead, Some(&ctx));
 
         assert_eq!(plan.decomposition_strategy, DecompositionStrategy::Technical);
         assert!(plan.child_cards.len() >= 3); // Design, Backend, Frontend, Tests

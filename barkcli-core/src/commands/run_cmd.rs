@@ -475,7 +475,12 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         let plan = decompose_task(
             &card,
             &AgentRole::TechLead,
-            Some(&CardDecompositionContext::default()),
+            Some(&CardDecompositionContext {
+                has_web_sources: find_project_root()
+                    .map(|r| crate::agent::decompose::repo_has_web_sources(&r))
+                    .unwrap_or(false),
+                ..Default::default()
+            }),
         );
         println!(
             "{} Plan: {} tasks decomposed",
