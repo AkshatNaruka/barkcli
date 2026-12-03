@@ -988,7 +988,7 @@ Additional Phase 1–6 surfaces:
 
 - `barkcli verify-gate oracle pin|check`, `contract init`, `lint <files>` — SHA-256 oracle protection, default-FAIL contracts and anti-cheat lints.
 - `barkcli sandbox policy show|init`, `hook check <command>`, `argv <command>` — declarative TOML policy, blocking lifecycle hooks and OS sandbox argv.
-- `barkcli acp --demo <json-rpc-line>` — ACP v1 client/server surface for T3 Code, Zed and JetBrains.
+- `barkcli acp --demo <json-rpc-line>` — ACP v1 handshake and session lifecycle only; `session/prompt` returns an error until the native runtime ships (M2).
 - `barkcli claims acquire|release|plan|verify` — SQLite-WAL claim leases, scope-annotated DAGs and post-image ownership checks.
 - `barkcli graph index|search|traverse|slice|mask|memory retrieve` — observation masking and the local Rust/TS code graph.
 - `barkcli eval race`, `meta`, `optimize`, `refine snapshot`, `export --run-id ID` — test-time scaling, offline meta-harness, metric ratchet, snapshotted refinement and RL-ready trace export.

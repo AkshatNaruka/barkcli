@@ -381,7 +381,7 @@ Evaluation (Phase 0 eval foundation)
   barkcli eval export --run-id ID --format verifiers|lego-rl
   barkcli verify-gate oracle pin|check | contract init | lint <files>
   barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
-  barkcli acp --demo <json-rpc>  ACP v1 JSON-RPC server (T3 Code / Zed / JetBrains)
+  barkcli acp --demo <json-rpc>  ACP v1 handshake + sessions only; prompts error until the native runtime (M2)
   barkcli claims acquire|release|plan|verify
   barkcli graph index|search|traverse|slice|mask|memory retrieve
   barkcli eval --help           Full flag reference

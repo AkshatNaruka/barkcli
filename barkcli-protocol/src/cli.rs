@@ -11,8 +11,8 @@ Usage:
   barkcli acp --help
   barkcli acp --demo <json-rpc-line>   Process one request and print the response
 
-Register `barkcli acp` as an agent in T3 Code, Zed, JetBrains or Neovim.
-BYOS agents are driven outbound through the AgentRuntime trait.
+Status: protocol handshake and sessions only. Prompts return an error until the
+native runtime ships (M2). Do not register this as a working agent yet.
 ";
 
 pub fn run(args: &[String]) -> Result<()> {
@@ -35,12 +35,30 @@ impl crate::acp::AgentRuntime for DemoRuntime {
     fn name(&self) -> &str {
         "barkcli"
     }
-    fn prompt(&self, _session: &str, text: &str) -> Result<Vec<crate::acp::SessionUpdate>> {
-        Ok(vec![
-            crate::acp::SessionUpdate::AgentMessage {
-                text: text.to_string(),
-            },
-            crate::acp::SessionUpdate::Completed,
-        ])
+    fn prompt(&self, _session: &str, _text: &str) -> Result<Vec<crate::acp::SessionUpdate>> {
+        anyhow::bail!(
+            "native runtime not available yet (planned for M2); barkcli acp currently supports initialize/session lifecycle only"
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::{decode_request, BarkAcpServer};
+
+    #[test]
+    fn prompt_returns_error_not_echo() {
+        let mut server = BarkAcpServer::new(DemoRuntime);
+        let new = decode_request(r#"{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}"#).unwrap();
+        let created = serde_json::to_value(server.handle(new)).unwrap();
+        let session = created["result"]["sessionId"].as_str().unwrap().to_string();
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{{"sessionId":"{session}","text":"hello"}}}}"#
+        );
+        let resp = serde_json::to_value(server.handle(decode_request(&line).unwrap())).unwrap();
+        assert!(resp.get("result").is_none() || resp["result"].is_null(), "must not succeed: {resp}");
+        assert_eq!(resp["error"]["code"], -32000);
+        assert!(resp["error"]["message"].as_str().unwrap().contains("not available yet"));
     }
 }
