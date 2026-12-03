@@ -482,21 +482,7 @@ pub fn check_worktree(
     ))
 }
 
-fn git_out(root: &Path, args: &[&str]) -> Result<String> {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .context("git failed to start")?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
+use crate::util::git::git_out;
 
 #[cfg(test)]
 mod tests {

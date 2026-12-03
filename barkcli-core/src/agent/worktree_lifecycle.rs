@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -250,17 +250,7 @@ pub fn checkpoint(slug: &str, label: &str) -> Result<String> {
     Ok(r#ref)
 }
 
-fn git_out(root: &Path, args: &[&str]) -> Result<String> {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .context("git failed")?;
-    if !out.status.success() {
-        anyhow::bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
+use crate::util::git::git_out;
 
 pub fn root_for_slug(slug: &str) -> Result<PathBuf> {
     let board_dir = find_board_dir()?;

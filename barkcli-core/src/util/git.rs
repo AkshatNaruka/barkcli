@@ -68,8 +68,37 @@ fn parse_lines(output: std::io::Result<std::process::Output>) -> Vec<String> {
     }
 }
 
+/// Run git in `root` and return trimmed stdout; non-zero exit is an error
+/// carrying the arguments and stderr. The one shared helper (M4b).
+pub fn git_out(root: &Path, args: &[&str]) -> anyhow::Result<String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|e| anyhow::anyhow!("git {} failed to start: {e}", args.join(" ")))?;
+    if !out.status.success() {
+        anyhow::bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn git_out_returns_trimmed_stdout() {
+        let dir = tmp_repo();
+        let out = git_out(&dir, &["rev-parse", "--is-inside-work-tree"]).unwrap();
+        assert_eq!(out, "true");
+    }
+
+    #[test]
+    fn git_out_error_includes_args_and_stderr() {
+        let dir = tmp_repo(); // fresh repo: HEAD does not exist yet
+        let err = git_out(&dir, &["rev-parse", "HEAD"]).unwrap_err().to_string();
+        assert!(err.starts_with("git rev-parse HEAD failed:"), "{err}");
+        assert!(err.len() > "git rev-parse HEAD failed:".len(), "stderr included: {err}");
+    }
+
     use super::*;
     use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};

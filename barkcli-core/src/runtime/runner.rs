@@ -1261,21 +1261,7 @@ fn managed_worktree(run: &RunRecord) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn git_out(root: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .with_context(|| format!("git {} failed to start", args.join(" ")))?;
-    if !output.status.success() {
-        return Err(anyhow!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
+use crate::util::git::git_out;
 
 fn tail(text: &str, lines: usize) -> String {
     let all = text.lines().collect::<Vec<_>>();

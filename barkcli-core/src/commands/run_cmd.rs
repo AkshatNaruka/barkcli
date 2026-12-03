@@ -2530,13 +2530,7 @@ fn commit_worktree(wt: &Path, task: &TaskRequest) -> Result<bool> {
     Ok(true)
 }
 
-fn git_out(root: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git").args(args).current_dir(root).output()?;
-    if !out.status.success() {
-        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
+use crate::util::git::git_out;
 
 fn backend_line(opts: &RunOptions) -> String {
     if opts.offline {

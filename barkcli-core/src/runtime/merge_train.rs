@@ -261,13 +261,7 @@ where
     Ok(train)
 }
 
-fn git_out(root: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git").args(args).current_dir(root).output().context("git failed")?;
-    if !out.status.success() {
-        anyhow::bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
+use crate::util::git::git_out;
 
 pub fn project_root() -> Result<PathBuf> {
     find_project_root()
