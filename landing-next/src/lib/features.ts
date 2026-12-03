@@ -108,7 +108,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     architecture: [
       {
         title: "Process Supervision",
-        description: "barkcli spawns local agent CLIs one-shot and parses their JSON event streams. Planned (M2): live steering.",
+        description: "barkcli spawns local agent CLIs and parses their JSON event streams. Claude Code runs accept live steering over its stream-json stdin (POST /api/runs/{id}/steer); Codex and OpenCode runs are one-shot and say so.",
       },
       {
         title: "Worktree Isolation for Build Turns",

@@ -32,7 +32,9 @@ project/
 ├── barkcli-runtime/     # Native agent: providers, tools, OS sandbox, turn/step loop (`barkcli agent run`)
 ├── barkcli-cli/         # Binary: pro commands, TUI/serve dispatch
 ├── barkcli-tui/         # ratatui terminal board
-├── barkcli-server/      # axum browser server
+├── barkcli-server/      # axum browser server: lib.rs = router assembly; routes/<domain>.rs
+│                        #   handlers; auth.rs, state.rs, error.rs, background.rs; tests.rs
+│                        #   (route_table_snapshot pins all routes — update it deliberately)
 ├── web/                 # React + Vite web frontend
 ├── desktop/             # macOS desktop app (Tauri v2 + web SPA, official non-Swift desktop app)
 ├── barkcli-ios/         # ARCHIVED/FROZEN Swift prototype (DO NOT TOUCH OR DEVELOP)

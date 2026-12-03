@@ -281,17 +281,17 @@
   "worktree-cleanup": {
     "status": "shipped",
     "code": [
-      "barkcli-core/src/agent/worktree_cleanup.rs",
-      "barkcli-server/src/lib.rs",
+      "barkcli-core/src/agent/worktree/cleanup.rs",
+      "barkcli-server/src/routes/orchestration.rs",
       "web/src/components/WorktreesSettings.tsx"
     ],
     "tests": [
       {
-        "file": "barkcli-core/src/agent/worktree_cleanup.rs",
+        "file": "barkcli-core/src/agent/worktree/cleanup.rs",
         "name": "dry_run_reports_without_deleting"
       },
       {
-        "file": "barkcli-core/src/agent/worktree_cleanup.rs",
+        "file": "barkcli-core/src/agent/worktree/cleanup.rs",
         "name": "directory_size_skips_symlinked_caches"
       },
       {

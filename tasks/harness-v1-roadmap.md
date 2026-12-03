@@ -45,9 +45,9 @@
 - [x] Memory (core / episodic FTS5; procedural skills deferred), deltas, provenance + anchors, staleness checker, injection scanning, gated recall, idle consolidation
 - [x] `project_context.md` lean digest (no repo overview / session list); "Living Context" copy updated
 - [~] Memory benchmark harness + harm-rate metrics built; **runs pending approval**
-- [ ] Mgmt consolidation (worktree, gate, claims, merge train, verify)
-- [~] ACP real (`barkcli acp`) ✅; server split / multi-project engine / thin clients → M4b
-- [ ] Legacy `.board/` importers; external runtimes bidirectional
+- [~] Mgmt consolidation: one `git_out`, dead claims merge train deleted, `barkcli run` gates are adapters over gate v2 (parity-tested), worktree modules unified with one status reader ✅ (M4b); the four `verify` paths remain
+- [~] ACP real (`barkcli acp`) ✅; server split ✅ (M4b: lib.rs 11.2k → 822-line router + routes/*, route-table snapshot); multi-project engine / thin clients pending
+- [~] External runtimes bidirectional: Claude Code live steering over stream-json stdin ✅ (M4b); Codex/OpenCode CLIs stay one-shot (`delivered:false`). Legacy `.board/` importers deferred to the server-on-kernel-log plan
 - **Exit:** memory benchmark published; existing tests green
 
 ## M5 — Proof + launch ★ (weeks 12–13)
