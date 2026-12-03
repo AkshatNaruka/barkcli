@@ -657,8 +657,16 @@ pub(crate) async fn session_steer_handler(
     Path(session_id): Path<String>,
     Json(req): Json<SteerRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let session = barkcli_core::agent::load_session(&session_id)
-        .map_err(|e| ServerError::bad(format!("session not found: {}", e)))?;
+    // A session id that names a live run is steered directly; otherwise the
+    // guidance is recorded for the next run (delivered:false).
+    let delivered = barkcli_core::runtime::live::steer(&session_id, &req.guidance).map_err(|e| e.to_string());
+    let session = match barkcli_core::agent::load_session(&session_id) {
+        Ok(session) => session,
+        Err(_) if delivered.is_ok() => {
+            return Ok(Json(steer_body("session_id", &session_id, &req.guidance, delivered)));
+        }
+        Err(e) => return Err(ServerError::bad(format!("session not found: {}", e))),
+    };
     let author = req.author.unwrap_or_else(|| "you".to_string());
     if let Some(ref cid) = session.task_id {
         let ev = barkcli_core::threads::ThreadEvent::new(
@@ -676,7 +684,7 @@ pub(crate) async fn session_steer_handler(
         let _ = state.thread_tx.send(ev);
     }
     let _ = state.tx.send("reload".to_string());
-    Ok(Json(steer_response_body(&session_id, &req.guidance)))
+    Ok(Json(steer_body("session_id", &session_id, &req.guidance, delivered)))
 }
 
 pub(crate) async fn session_fork_handler(

@@ -189,6 +189,7 @@ where
         .route("/api/runs/{id}/gate", get(run_gate_handler).post(check_run_handler))
         .route("/api/runs/{id}/context", get(run_context_handler))
         .route("/api/runs/{id}/stop", post(stop_run_handler))
+        .route("/api/runs/{id}/steer", post(steer_run_handler))
         .route("/api/runs/{id}/merge", post(merge_run_handler))
         .route("/api/context/preview", post(context_preview_handler))
         .route("/api/sessions/{id}/transcript", get(session_transcript_handler))
@@ -809,13 +810,25 @@ fn pending_question_event<'a>(
 }
 
 fn steer_response_body(session_id: &str, guidance: &str) -> serde_json::Value {
-    serde_json::json!({
-        "ok": true,
-        "delivered": false,
-        "reason": "no live input channel to the running agent; guidance recorded in the thread for the next run",
-        "session_id": session_id,
-        "guidance": guidance,
-    })
+    steer_body("session_id", session_id, guidance, Err("no live run with this id".into()))
+}
+
+/// Honest steering response: `delivered` is true only when a running
+/// provider accepted the text on its live input channel (runtime::live).
+fn steer_body(id_key: &str, id: &str, guidance: &str, delivered: Result<(), String>) -> serde_json::Value {
+    let mut body = serde_json::json!({ "ok": true, "guidance": guidance });
+    body[id_key] = serde_json::Value::String(id.to_string());
+    match delivered {
+        Ok(()) => {
+            body["delivered"] = true.into();
+            body["reason"] = "written to the running agent's live input".into();
+        }
+        Err(why) => {
+            body["delivered"] = false.into();
+            body["reason"] = format!("no live input channel to the running agent ({why}); guidance recorded in the thread for the next run").into();
+        }
+    }
+    body
 }
 
 #[cfg(test)]

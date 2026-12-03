@@ -148,6 +148,7 @@
 "/api/runs/{id}/link", post(link_run_handler)
 "/api/runs/{id}/merge", post(merge_run_handler)
 "/api/runs/{id}/request-changes", post(request_changes_handler)
+"/api/runs/{id}/steer", post(steer_run_handler)
 "/api/runs/{id}/stop", post(stop_run_handler)
 "/api/runs/{id}/verify", post(verify_run_handler)
 "/api/schedules", get(list_schedules_handler).post(add_schedule_handler),

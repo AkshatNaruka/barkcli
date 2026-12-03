@@ -614,3 +614,18 @@ pub(crate) async fn answer_run_handler(
         serde_json::to_value(event).unwrap_or_else(|_| serde_json::json!(null)),
     ))
 }
+
+#[derive(Deserialize)]
+pub(crate) struct RunSteerRequest {
+    pub(crate) guidance: String,
+}
+
+/// Steer a running run through its provider's live input (Claude Code
+/// stream-json stdin). Providers without live input report `delivered:false`.
+pub(crate) async fn steer_run_handler(
+    Path(run_id): Path<String>,
+    Json(req): Json<RunSteerRequest>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    let delivered = barkcli_core::runtime::live::steer(&run_id, &req.guidance).map_err(|e| e.to_string());
+    Ok(Json(steer_body("run_id", &run_id, &req.guidance, delivered)))
+}

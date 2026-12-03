@@ -352,7 +352,9 @@ fn claude_capabilities() -> ProviderCapabilities {
         skills: true,
         mcp: true,
         headless: true,
-        live_input: false,
+        // Started with `--input-format stream-json` and a piped stdin; see
+        // runtime::live for the protocol and when input closes.
+        live_input: true,
     }
 }
 
@@ -481,35 +483,44 @@ impl ProviderAdapter for ClaudeProvider {
         claude_models()
     }
     fn start(&self, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-        let mut cmd = Command::new("claude");
-        cmd.arg("--print")
-            .arg("--output-format")
-            .arg("stream-json")
-            .arg("--verbose")
-            .arg("--include-partial-messages");
-        if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
-            cmd.arg("--model").arg(model);
-        }
-        if let Some(session) = req.provider_session_id.as_deref() {
-            cmd.arg("--resume").arg(session);
-        } else {
-            cmd.arg("--session-id").arg(uuid::Uuid::new_v4().to_string());
-        }
-        let mode = match req.permission_mode.as_str() {
-            "full" => "bypassPermissions",
-            "plan" => "plan",
-            "manual" | "supervised" => "manual",
-            _ => "acceptEdits",
-        };
-        cmd.arg("--permission-mode").arg(mode);
-        // Enabled MCP servers from Settings are written beside the settings
-        // file and passed here, so the toggle changes what the agent can call.
-        if let Some(path) = crate::settings::load().write_mcp_config() {
-            cmd.arg("--mcp-config").arg(path);
-        }
-        cmd.arg(&req.prompt);
-        spawn_cli(cmd, req, sink)
+        let cmd = claude_command(&req);
+        spawn_cli_live(cmd, req, sink)
     }
+}
+
+/// `claude` invocation for a run. The prompt is not an argument: with
+/// `--input-format stream-json` it is the first user message on stdin, which
+/// keeps the input channel open for steering (runtime::live).
+fn claude_command(req: &StartRun) -> Command {
+    let mut cmd = Command::new("claude");
+    cmd.arg("--print")
+        .arg("--input-format")
+        .arg("stream-json")
+        .arg("--output-format")
+        .arg("stream-json")
+        .arg("--verbose")
+        .arg("--include-partial-messages");
+    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
+        cmd.arg("--model").arg(model);
+    }
+    if let Some(session) = req.provider_session_id.as_deref() {
+        cmd.arg("--resume").arg(session);
+    } else {
+        cmd.arg("--session-id").arg(uuid::Uuid::new_v4().to_string());
+    }
+    let mode = match req.permission_mode.as_str() {
+        "full" => "bypassPermissions",
+        "plan" => "plan",
+        "manual" | "supervised" => "manual",
+        _ => "acceptEdits",
+    };
+    cmd.arg("--permission-mode").arg(mode);
+    // Enabled MCP servers from Settings are written beside the settings
+    // file and passed here, so the toggle changes what the agent can call.
+    if let Some(path) = crate::settings::load().write_mcp_config() {
+        cmd.arg("--mcp-config").arg(path);
+    }
+    cmd
 }
 
 pub struct CodexProvider;
@@ -634,6 +645,8 @@ struct CliHandle {
     pid: u32,
     interrupted: Arc<AtomicBool>,
     join: Option<thread::JoinHandle<Result<RunOutcome>>>,
+    /// Present only for providers started with a live input channel.
+    live: Option<Arc<crate::runtime::live::LiveInput>>,
 }
 
 impl RunHandle for CliHandle {
@@ -643,14 +656,20 @@ impl RunHandle for CliHandle {
     fn pid(&self) -> Option<u32> {
         Some(self.pid)
     }
-    fn send(&self, _input: &str) -> Result<()> {
-        live_input_unsupported(&self.provider)
+    fn send(&self, input: &str) -> Result<()> {
+        match &self.live {
+            Some(live) => live.send_user(input),
+            None => live_input_unsupported(&self.provider),
+        }
     }
-    fn steer(&self, _text: &str) -> Result<()> {
-        live_input_unsupported(&self.provider)
+    fn steer(&self, text: &str) -> Result<()> {
+        self.send(text)
     }
     fn interrupt(&self) -> Result<()> {
         self.interrupted.store(true, Ordering::SeqCst);
+        if let Some(live) = &self.live {
+            live.close();
+        }
         let _ = crate::agent::backend::kill_pid(self.pid);
         Ok(())
     }
@@ -671,7 +690,18 @@ pub(crate) fn live_input_unsupported(provider: &str) -> Result<()> {
     ))
 }
 
-fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
+fn spawn_cli(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
+    spawn_cli_with(cmd, req, sink, false)
+}
+
+/// As [`spawn_cli`], with a live stdin channel: the prompt is written as the
+/// first stream-json user message and the run accepts steering until its last
+/// pending message is answered (runtime::live).
+fn spawn_cli_live(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
+    spawn_cli_with(cmd, req, sink, true)
+}
+
+fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_input: bool) -> Result<Box<dyn RunHandle>> {
     // Settings-driven environment: API keys and custom variables configured in
     // the app must reach the agent process, otherwise those Settings panes
     // would be decoration.
@@ -679,7 +709,7 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
         cmd.env(key, value);
     }
     cmd.current_dir(&req.cwd)
-        .stdin(Stdio::null())
+        .stdin(if live_input { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -688,6 +718,19 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
         .spawn()
         .with_context(|| format!("failed to start {}. Is it installed and authenticated?", req.provider))?;
     let pid = child.id();
+    let live = match (live_input, child.stdin.take()) {
+        (true, Some(stdin)) => {
+            let live = crate::runtime::live::LiveInput::new(stdin);
+            if let Err(e) = live.send_user(&req.prompt) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e.context(format!("{} did not accept the prompt on stdin", req.provider)));
+            }
+            crate::runtime::live::register(&req.run_id, live.clone());
+            Some(live)
+        }
+        _ => None,
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     sink(RuntimeEvent::Started {
@@ -703,9 +746,10 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
     let stdout_reader = if let Some(stdout) = stdout {
         let sink = sink.clone();
         let raw_log = raw_log.clone();
+        let live = live.clone();
         thread::Builder::new()
             .name(format!("{run_id}-stdout"))
-            .spawn(move || read_stream(stdout, sink, raw_log, false))
+            .spawn(move || read_stream(stdout, sink, raw_log, false, live))
             .ok()
     } else { None };
     let stderr_reader = if let Some(stderr) = stderr {
@@ -713,14 +757,20 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
         let raw_log = raw_log.clone();
         thread::Builder::new()
             .name(format!("{run_id}-stderr"))
-            .spawn(move || read_stream(stderr, sink, raw_log, true))
+            .spawn(move || read_stream(stderr, sink, raw_log, true, None))
             .ok()
     } else { None };
 
+    let live_for_wait = live.clone();
     let join = thread::Builder::new()
         .name(format!("{run_id}-wait"))
         .spawn(move || -> Result<RunOutcome> {
-            let status = child.wait().context("failed to wait for provider")?;
+            let status = child.wait().context("failed to wait for provider");
+            if let Some(live) = &live_for_wait {
+                live.close();
+                crate::runtime::live::unregister(&run_id);
+            }
+            let status = status?;
             // Drain output before publishing completion. Otherwise a fast
             // process can finish before its final reply reaches the thread.
             if let Some(reader) = stdout_reader { let _ = reader.join(); }
@@ -762,6 +812,7 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
         pid,
         interrupted,
         join: Some(join),
+        live,
     }))
 }
 
@@ -799,6 +850,7 @@ fn read_stream<R: std::io::Read>(
     sink: EventSink,
     raw_log: RawLog,
     is_stderr: bool,
+    live: Option<Arc<crate::runtime::live::LiveInput>>,
 ) {
     let reader = BufReader::new(reader);
     for line in reader.lines().map_while(Result::ok) {
@@ -816,6 +868,11 @@ fn read_stream<R: std::io::Read>(
         }
         for event in normalize_line(trimmed) {
             sink(event);
+        }
+        if let Some(live) = &live {
+            if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+                live.on_stdout(&value);
+            }
         }
     }
 }
@@ -1245,10 +1302,96 @@ mod tests {
     }
 
     #[test]
-    fn cli_providers_do_not_advertise_live_input() {
+    fn only_claude_advertises_live_input() {
         for adapter in crate::runtime::provider::ProviderRegistry::standard().all() {
-            assert!(!adapter.capabilities().live_input, "{} claims live input", adapter.id());
+            let expected = adapter.id() == "claude-code";
+            assert_eq!(adapter.capabilities().live_input, expected, "{} live_input", adapter.id());
         }
+    }
+
+    #[test]
+    fn claude_starts_with_stream_json_input_and_no_positional_prompt() {
+        let req = StartRun {
+            run_id: "run_args".into(), thread_id: "t".into(), card_id: "c".into(),
+            prompt: "do the thing".into(), cwd: "/tmp".into(), provider: "claude-code".into(),
+            model: None, role: None, agent_id: None, permission_mode: "auto".into(),
+            provider_session_id: None, raw_log_path: None,
+        };
+        let cmd = claude_command(&req);
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let joined = args.join(" ");
+        assert!(joined.contains("--print --input-format stream-json --output-format stream-json"), "{joined}");
+        assert!(!args.iter().any(|a| a == "do the thing"), "prompt goes over stdin: {joined}");
+    }
+
+    /// A fake `claude`: echoes each stdin JSON line, answers the first message
+    /// slowly (a window to steer), and emits a `result` naming the message
+    /// uuids it answered; exits on stdin EOF.
+    #[cfg(unix)]
+    fn fake_live_claude(dir: &std::path::Path) -> std::path::PathBuf {
+        let script = dir.join("fake-claude.py");
+        std::fs::write(&script, r#"import sys, json, time
+first = True
+for line in sys.stdin:
+    msg = json.loads(line)
+    print(json.dumps({"type": "echo", "got": msg}), flush=True)
+    if first:
+        time.sleep(0.8)
+        first = False
+    print(json.dumps({"type": "result", "subtype": "success", "user_message_uuids": [msg.get("uuid")]}), flush=True)
+print(json.dumps({"type": "echo", "eof": True}), flush=True)
+"#).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn live_input_delivers_steering_and_closes_after_the_last_result() {
+        let dir = std::env::temp_dir().join(format!("bark-live-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = fake_live_claude(&dir);
+        let raw = dir.join("raw.log");
+        let mut command = Command::new("python3");
+        command.arg(&script);
+        let request = StartRun {
+            run_id: format!("run_live_{}", uuid::Uuid::new_v4()), thread_id: "t".into(), card_id: "c".into(),
+            prompt: "first task".into(), cwd: dir.to_string_lossy().into_owned(),
+            provider: "claude-code".into(), model: None, role: None, agent_id: None,
+            permission_mode: "auto".into(), provider_session_id: None,
+            raw_log_path: Some(raw.to_string_lossy().into_owned()),
+        };
+        let run_id = request.run_id.clone();
+        let sink: EventSink = Arc::new(|_| {});
+        let handle = spawn_cli_live(command, request, sink).unwrap();
+        handle.steer("steer: also add tests").unwrap();
+        assert!(crate::runtime::live::steer(&run_id, "via registry").is_ok());
+        let outcome = handle.wait().unwrap();
+        assert_eq!(outcome.exit_code, 0, "process exits once stdin closes");
+        let log = std::fs::read_to_string(&raw).unwrap();
+        for text in ["first task", "steer: also add tests", "via registry"] {
+            assert!(log.contains(text), "{text} delivered as a stream-json user message: {log}");
+        }
+        assert!(log.contains("\"role\": \"user\""), "{log}");
+        assert!(log.contains("\"eof\": true"), "stdin was closed after the last result");
+        let after = crate::runtime::live::steer(&run_id, "too late").unwrap_err().to_string();
+        assert!(after.contains("not accepting live input"), "{after}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn one_shot_cli_runs_still_refuse_live_input() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 0.2"]);
+        let request = StartRun {
+            run_id: "cli-oneshot".into(), thread_id: "t".into(), card_id: "c".into(),
+            prompt: "x".into(), cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            provider: "codex".into(), model: None, role: None, agent_id: None,
+            permission_mode: "auto".into(), provider_session_id: None, raw_log_path: None,
+        };
+        let handle = spawn_cli(command, request, Arc::new(|_| {})).unwrap();
+        assert!(handle.steer("hi").unwrap_err().to_string().starts_with("live input not supported"));
+        handle.wait().unwrap();
     }
 
     #[cfg(unix)]

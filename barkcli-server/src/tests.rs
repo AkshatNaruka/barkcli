@@ -1187,3 +1187,44 @@ fn allowed_host_accepts_the_configured_bind_host_but_not_a_wildcard() {
     assert!(!is_allowed_host("evil.com:4321", "127.0.0.1"));
     assert!(is_allowed_host("LOCALHOST:4321", "127.0.0.1"));
 }
+
+// ── Live steering (M4b Task 6) ──
+#[tokio::test]
+async fn steer_run_without_a_live_run_reports_not_delivered() {
+    let Json(body) = steer_run_handler(
+        Path("run_not_live".to_string()),
+        Json(RunSteerRequest { guidance: "focus".into() }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(body["delivered"], false);
+    assert!(body["reason"].as_str().unwrap().contains("no live input channel"), "{body}");
+    assert_eq!(body["run_id"], "run_not_live");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn steer_run_reports_delivered_when_the_running_handle_accepts() {
+    let out = std::env::temp_dir().join(format!("bark-steer-{}-{:?}", std::process::id(), std::time::SystemTime::now()));
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("cat > '{}'", out.display())])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let live = barkcli_core::runtime::live::LiveInput::new(child.stdin.take().unwrap());
+    let run_id = format!("run_srv_{}", std::process::id());
+    barkcli_core::runtime::live::register(&run_id, live.clone());
+    let Json(body) = steer_run_handler(
+        Path(run_id.clone()),
+        Json(RunSteerRequest { guidance: "add tests too".into() }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(body["delivered"], true, "{body}");
+    barkcli_core::runtime::live::unregister(&run_id);
+    drop(live);
+    child.wait().unwrap();
+    let written = std::fs::read_to_string(&out).unwrap();
+    assert!(written.contains("add tests too") && written.contains("\"type\":\"user\""), "{written}");
+    std::fs::remove_file(out).ok();
+}
