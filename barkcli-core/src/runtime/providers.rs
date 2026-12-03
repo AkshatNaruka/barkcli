@@ -222,6 +222,7 @@ fn opencode_capabilities() -> ProviderCapabilities {
         skills: true,
         mcp: true,
         headless: true,
+        live_input: false,
     }
 }
 
@@ -351,6 +352,7 @@ fn claude_capabilities() -> ProviderCapabilities {
         skills: true,
         mcp: true,
         headless: true,
+        live_input: false,
     }
 }
 
@@ -368,6 +370,7 @@ fn codex_capabilities() -> ProviderCapabilities {
         skills: true,
         mcp: true,
         headless: true,
+        live_input: false,
     }
 }
 
@@ -615,6 +618,7 @@ impl ProviderAdapter for HumanProvider {
             skills: false,
             mcp: false,
             headless: false,
+            live_input: false,
         }
     }
     fn start(&self, _req: StartRun, _sink: EventSink) -> Result<Box<dyn RunHandle>> {
@@ -626,6 +630,7 @@ impl ProviderAdapter for HumanProvider {
 
 struct CliHandle {
     run_id: String,
+    provider: String,
     pid: u32,
     interrupted: Arc<AtomicBool>,
     join: Option<thread::JoinHandle<Result<RunOutcome>>>,
@@ -639,10 +644,10 @@ impl RunHandle for CliHandle {
         Some(self.pid)
     }
     fn send(&self, _input: &str) -> Result<()> {
-        Ok(())
+        live_input_unsupported(&self.provider)
     }
     fn steer(&self, _text: &str) -> Result<()> {
-        Ok(())
+        live_input_unsupported(&self.provider)
     }
     fn interrupt(&self) -> Result<()> {
         self.interrupted.store(true, Ordering::SeqCst);
@@ -657,6 +662,13 @@ impl RunHandle for CliHandle {
             None => Err(anyhow!("provider already waited")),
         }
     }
+}
+
+pub(crate) fn live_input_unsupported(provider: &str) -> Result<()> {
+    Err(anyhow!(
+        "live input not supported by '{}': the agent was started one-shot with no input channel",
+        provider
+    ))
 }
 
 fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
@@ -745,6 +757,7 @@ fn spawn_cli(mut cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn
         .map_err(|e| anyhow!("failed to spawn provider waiter: {e}"))?;
 
     Ok(Box::new(CliHandle {
+        provider: req.provider.clone(),
         run_id: req.run_id,
         pid,
         interrupted,
@@ -1222,6 +1235,21 @@ impl ProviderAdapter for ProbeOnlyProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_live_input_error_is_explicit() {
+        let err = super::live_input_unsupported("claude").unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.starts_with("live input not supported"), "got: {msg}");
+        assert!(msg.contains("claude"));
+    }
+
+    #[test]
+    fn cli_providers_do_not_advertise_live_input() {
+        for adapter in crate::runtime::provider::ProviderRegistry::standard().all() {
+            assert!(!adapter.capabilities().live_input, "{} claims live input", adapter.id());
+        }
+    }
 
     #[cfg(unix)]
     #[test]

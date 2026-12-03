@@ -33,6 +33,10 @@ pub struct ProviderCapabilities {
     /// True when the adapter can start work without a terminal UI.
     #[serde(default)]
     pub headless: bool,
+    /// True only when a running handle can receive input/steering live.
+    /// One-shot CLI launches (stdin closed) must leave this false.
+    #[serde(default)]
+    pub live_input: bool,
 }
 
 fn default_true() -> bool {
@@ -154,6 +158,10 @@ impl ProviderRegistry {
                 Arc::new(super::providers::HumanProvider::new()),
             ],
         }
+    }
+
+    pub fn all(&self) -> &[Arc<dyn ProviderAdapter>] {
+        &self.adapters
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn ProviderAdapter>> {
@@ -398,6 +406,7 @@ impl ProviderAdapter for FakeProvider {
             skills: true,
             mcp: true,
             headless: true,
+            live_input: false,
         }
     }
 
@@ -498,11 +507,11 @@ impl RunHandle for FakeHandle {
     }
 
     fn send(&self, _input: &str) -> Result<()> {
-        Ok(())
+        Err(anyhow!("live input not supported by 'fake'"))
     }
 
     fn steer(&self, _text: &str) -> Result<()> {
-        Ok(())
+        Err(anyhow!("live input not supported by 'fake'"))
     }
 
     fn interrupt(&self) -> Result<()> {

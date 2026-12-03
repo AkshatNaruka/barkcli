@@ -9995,7 +9995,17 @@ async fn session_steer_handler(
         let _ = state.thread_tx.send(ev);
     }
     let _ = state.tx.send("reload".to_string());
-    Ok(Json(serde_json::json!({ "ok": true, "session_id": session_id, "guidance": req.guidance })))
+    Ok(Json(steer_response_body(&session_id, &req.guidance)))
+}
+
+fn steer_response_body(session_id: &str, guidance: &str) -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "delivered": false,
+        "reason": "no live input channel to the running agent; guidance recorded in the thread for the next run",
+        "session_id": session_id,
+        "guidance": guidance,
+    })
 }
 
 async fn session_fork_handler(
@@ -10124,6 +10134,14 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
     use tower::ServiceExt;
+
+    #[test]
+    fn steer_reports_not_delivered() {
+        let body = steer_response_body("sess-x", "focus on tests");
+        assert_eq!(body["delivered"], false);
+        assert!(body["reason"].as_str().unwrap().contains("no live input channel"));
+        assert_eq!(body["guidance"], "focus on tests");
+    }
 
     fn test_state(token: Option<&str>) -> Arc<AppState> {
         let (tx, _) = broadcast::channel(8);
