@@ -4,6 +4,7 @@
 - **Evidence + all references:** [`docs/research/2026-12-03-harness-evidence.md`](../docs/research/2026-12-03-harness-evidence.md)
 - **Goal:** reproducible Terminal-Bench 4.1 result — barkcli + DeepSeek V4.1 Flash beats dsh and Claude Code on the same model (anchor: Claude Code 38.5% ± 3.8). Target **2027-03-03**.
 - ★ = benchmark critical path. Each milestone gets its own implementation plan in `docs/superpowers/plans/` before coding.
+- **Plans:** M0 → [`2026-12-03-m0-honesty-baseline.md`](../docs/superpowers/plans/2026-12-03-m0-honesty-baseline.md) · M1a → [`2026-12-03-m1a-kernel-core.md`](../docs/superpowers/plans/2026-12-03-m1a-kernel-core.md) · M1b → [`2026-12-03-m1b-kernel-services.md`](../docs/superpowers/plans/2026-12-03-m1b-kernel-services.md)
 
 ## M0 — Honesty + baseline (week 1)
 - [ ] Remove or honestly label fake features: agent-loop fake tools, no-op `send`/`steer`, echo ACP server, auto-approve
@@ -11,7 +12,7 @@
 - [ ] Claims audit: every `landing-next/src/lib/features.ts` entry → real / partial / stub with code path
 - [ ] Claims CI: features declare code path + test id; site build fails otherwise
 - [ ] Harbor + Modal infra; verify DeepSeek API params against official docs
-- [ ] Baseline arms on dev set (TB 2.x/3.0/CPU): Claude Code + DeepSeek, dsh + DeepSeek
+- [ ] Baseline arms on dev set (TB 2.x/3.0 only — never 4.1 or its CPU subset): Claude Code + DeepSeek, dsh + DeepSeek
 - **Exit:** dev-set baseline reproduced; claims CI live
 
 ## M1 — Kernel ★ (weeks 2–4)

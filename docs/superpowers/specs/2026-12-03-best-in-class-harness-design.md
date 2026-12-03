@@ -322,7 +322,7 @@ Board, threads, timeline, analytics, mind and `project_context.md` are projectio
 
 ## 9. Benchmark protocol
 - Model: dated DeepSeek V4.1 Flash snapshot via first-party API; effort `max`; no web search.
-- Dataset: tune only on TB 2.x/3.0 and `terminal-bench-cpu`; run `terminal-bench@4.1.0` **once**.
+- Dataset: tune only on TB 2.x/3.0 (`terminal-bench-cpu@4.1.0` overlaps 4.1 and is excluded); run `terminal-bench@4.1.0` **once**.
 - Arms: barkcli · Claude Code (Harbor `claude-code`, `ANTHROPIC_BASE_URL` → DeepSeek, all model
   slots = same ID) · dsh (`deepseek-harness-sdk`, profile `sdk-minimal`, effort max, session-log
   upload disabled). Interleaved in time; Modal; default timeouts; k = 5.
