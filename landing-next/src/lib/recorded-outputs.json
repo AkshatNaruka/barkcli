@@ -50,5 +50,13 @@
   "barkcli schedule list": {
     "output": "ID                                     WHEN                   STATUS   NEXT RUN          INTENT\nsched_c5a8b9df3a584dcd87410a089d727e0c every 1d               never    2026-12-05 04:10  Summarize the README",
     "recordedAt": "2026-12-03"
+  },
+  "barkcli skills lock --verify": {
+    "output": "OK    review\nLock: 1 pinned skill(s) verified",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli tools": {
+    "output": "┌───────────────┬─────────────────┬───────────┬─────────────────┬─────────────────┬────────────────┐\n│ Tool          ┆ Role            ┆ Status    ┆ Version / Path  ┆ License         ┆ Install        │\n│               ┆                 ┆           ┆                 ┆                 ┆ Command        │\n╞═══════════════╪═════════════════╪═══════════╪═════════════════╪═════════════════╪════════════════╡\n│ fx            ┆ Agent Backend   ┆ Not Found ┆ —               ┆ Apache-2.0      ┆ curl -fsSL htt │\n│               ┆                 ┆           ┆                 ┆ (Vercel Labs)   ┆ ps://fx.sh/ins │\n│               ┆                 ┆           ┆                 ┆                 ┆ tall | sh      │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ deepsec       ┆ Security Gate   ┆ Not Found ┆ —               ┆ Apache-2.0      ┆ npm i -g       │\n│               ┆                 ┆           ┆                 ┆ (Vercel Labs)   ┆ deepsec        │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ agent-browser ┆ Browser         ┆ Installed ┆ agent-browser   ┆ Apache-2.0      ┆ npm i -g @verc │\n│               ┆ Automation      ┆           ┆ 0.27.0 (/ ┆ (Vercel Labs)   ┆ el/agent-brows │\n│               ┆                 ┆           ┆ you/.l ┆                 ┆ er             │\n│               ┆                 ┆           ┆ ocal/bin/agent- ┆                 ┆                │\n│               ┆                 ┆           ┆ browser)        ┆                 ┆                │\n└───────────────┴─────────────────┴───────────┴─────────────────┴─────────────────┴────────────────┘\nMCP: 101 MCP tools over stdio — run `barkcli mcp` from any MCP client\nToolchain: fx can run as an agent backend; deepsec and agent-browser are detected only.",
+    "recordedAt": "2026-12-03"
   }
 }

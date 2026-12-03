@@ -21,3 +21,16 @@ pub fn builtin_skills() -> Vec<crate::skills::Skill> {
 fn load_builtin(content: &str, filename: &str) -> crate::skills::Skill {
     crate::skills::loader::parse_skill(content, filename, crate::skills::SkillSource::Builtin)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ships_fifteen_builtin_skills() {
+        let skills = super::builtin_skills();
+        assert_eq!(skills.len(), 15);
+        let mut ids: Vec<_> = skills.iter().map(|s| s.id.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 15, "ids are unique");
+    }
+}

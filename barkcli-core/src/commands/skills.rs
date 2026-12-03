@@ -203,8 +203,23 @@ fn install_from_repo(source: &str, args: &[String]) -> Result<()> {
 
 /// `barkcli skills lock` — print the pinned skills table.
 fn run_lock(args: &[String]) -> Result<()> {
-    let _ = args;
     let l = lock::load()?;
+    if args.iter().any(|a| a == "--verify") {
+        let dir = crate::storage::board_dir::find_board_dir()?.join("skills");
+        let drift = lock::verify_dir(&dir, &l);
+        for e in &l.skills {
+            match drift.iter().find(|d| d.id == e.id) {
+                None => println!("{} {}", style::ok("OK   "), e.id),
+                Some(d) if d.actual.is_none() => println!("{} {} (file missing)", style::warn("MISS "), e.id),
+                Some(_) => println!("{} {} (changed since install; not loaded)", style::warn("DRIFT"), e.id),
+            }
+        }
+        if !drift.is_empty() {
+            anyhow::bail!("{} pinned skill(s) do not match skills.lock", drift.len());
+        }
+        println!("{} {} pinned skill(s) verified", style::ok("Lock:"), l.skills.len());
+        return Ok(());
+    }
     if l.skills.is_empty() {
         println!(
             "{} no pinned skills — install with {}",

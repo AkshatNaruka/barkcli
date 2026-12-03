@@ -132,3 +132,13 @@ test("an example may skip recording only with a stated reason", () => {
   const emptyReason = `export const FEATURES_DATA = [ { slug: "chat", cliExamples: [ { cmd: "barkcli chat \\"hi\\"", desc: "d", unrecorded: "" } ] } ];`;
   assert.equal(checkRecordedOutputs(emptyReason, { chat: { status: "shipped" } }, {}).length, 1);
 });
+
+test("recorded outputs never contain a home directory or user path", async () => {
+  const { readFileSync } = await import("node:fs");
+  const recorded = JSON.parse(readFileSync(new URL("../src/lib/recorded-outputs.json", import.meta.url), "utf8"));
+  for (const [cmd, { output }] of Object.entries(recorded)) {
+    assert.ok(!/\/Users\/|\/home\/[a-z]/.test(output), `${cmd} leaks a local path`);
+    const { userInfo } = await import("node:os");
+    assert.ok(!output.includes(userInfo().username), `${cmd} leaks the local user name`);
+  }
+});

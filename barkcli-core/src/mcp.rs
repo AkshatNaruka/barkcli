@@ -2127,6 +2127,15 @@ impl McpServer {
         }
     }
 
+    /// Number of tools `tools/list` advertises.
+    pub fn tool_count(&self) -> usize {
+        let request = JsonRpcRequest { jsonrpc: "2.0".into(), id: None, method: "tools/list".into(), params: serde_json::json!({}) };
+        self.handle_tools_list(request)
+            .result
+            .and_then(|r| r.get("tools").and_then(|t| t.as_array()).map(|a| a.len()))
+            .unwrap_or(0)
+    }
+
     /// Run one tool by name with JSON arguments (what `tools/call` does,
     /// without the JSON-RPC envelope).
     pub fn call_tool(&mut self, tool_name: &str, arguments: Value) -> Result<Value> {

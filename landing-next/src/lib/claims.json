@@ -203,28 +203,56 @@
     ]
   },
   "skills": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
-      "barkcli-core/src/skills/install.rs",
       "barkcli-core/src/skills/lock.rs",
+      "barkcli-core/src/skills/registry.rs",
+      "barkcli-core/src/skills/install.rs",
       "barkcli-core/src/skills/builtin.rs",
-      "barkcli-core/src/mcp.rs"
+      "barkcli-core/src/commands/skills.rs",
+      "barkcli-core/src/commands/toolchain.rs",
+      "barkcli-core/src/agent/toolchain.rs",
+      "barkcli-core/src/mcp.rs",
+      "barkcli-core/src/harness/packet.rs"
     ],
     "tests": [
       {
-        "file": "barkcli-core/tests/skills_install.rs",
-        "name": "skills_install_from_local_repo_pins_lockfile"
+        "file": "barkcli-core/src/skills/builtin.rs",
+        "name": "ships_fifteen_builtin_skills"
       },
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_6_skills_and_toolchain"
+        "file": "barkcli-core/src/skills/install.rs",
+        "name": "resolve_github_shorthand"
+      },
+      {
+        "file": "barkcli-core/src/skills/install.rs",
+        "name": "resolve_local_dir_wins"
+      },
+      {
+        "file": "barkcli-core/src/skills/lock.rs",
+        "name": "skills_lock_verify_reports_drift"
+      },
+      {
+        "file": "barkcli-core/src/skills/registry.rs",
+        "name": "drifted_skill_is_not_loaded"
+      },
+      {
+        "file": "barkcli-core/src/commands/toolchain.rs",
+        "name": "tools_prints_mcp_tool_count"
       },
       {
         "file": "barkcli-core/src/mcp.rs",
-        "name": "tool_list_contains_trust_tools"
+        "name": "stage_scoped_profiles_limit_tools_without_touching_flat"
+      },
+      {
+        "file": "barkcli-core/src/agent/toolchain.rs",
+        "name": "packages_list_contains_all_three"
+      },
+      {
+        "file": "barkcli-core/src/harness/packet.rs",
+        "name": "top_skill_keeps_body_and_rest_become_an_index"
       }
-    ],
-    "gap": "MCP is stdio only (`barkcli mcp`); the server has no JSON-RPC HTTP MCP route. The lockfile is ./skills.lock, not .board/skills.lock. The sha256 is recorded but never re-verified on load, so nothing is 'tamper-proof' or 'cryptographically verified'. `tools list` prints a toolchain table with no MCP count."
+    ]
   },
   "board-traceability": {
     "status": "partial",

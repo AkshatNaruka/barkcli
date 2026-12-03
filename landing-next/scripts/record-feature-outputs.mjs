@@ -11,7 +11,7 @@
 // long-running commands (their startup output is captured, then they stop).
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -104,6 +104,11 @@ function sanitize(text, work) {
     .replace(/\x1b\[[0-9;]*m/g, "")
     .split(realpathSync(work)).join("<repo>")
     .split(work).join("<repo>")
+    // Never publish the recording machine's home directory or user name
+    // (tables can wrap a path across cells, so scrub the pieces too).
+    .split(homedir()).join("~")
+    .replace(/\/Users\/|\/home\//g, "/")
+    .split(userInfo().username).join("you")
     .replace(/\/(private\/)?(var|tmp)\/[^\s'"]*bark-rec-[^\s/'"]+/g, "<repo>")
     .trimEnd();
 }
