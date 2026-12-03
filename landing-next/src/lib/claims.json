@@ -224,8 +224,13 @@
       ".github/workflows/release.yml",
       "scripts/auto_release_on_master.sh"
     ],
-    "tests": [],
-    "gap": "On master push the auto-release only bumps the patch and pushes a tag. The tag is pushed with GITHUB_TOKEN, which does not trigger release.yml. The Release workflow last ran 2026-11-08 (failed); tags v0.4.67-v0.4.72 have no GitHub Release (latest is v0.4.66). No automated tests."
+    "tests": [
+      {
+        "file": "scripts/tests/test_release_workflow.py",
+        "name": "release workflow ok"
+      }
+    ],
+    "gap": "Pipeline fixed on feat/launch-readiness (auto-release dispatches release.yml; Windows dropped; Bark.dmg, Bark-macOS.tar.gz, both installers and a complete SHA256SUMS are published; install-smoke installs the published release on Linux and macOS). The first CI-published release happens when the branch merges to master; until then the latest release is v0.4.66."
   },
   "interactive-threads": {
     "status": "partial",
