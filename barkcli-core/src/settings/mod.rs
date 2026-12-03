@@ -105,10 +105,40 @@ pub struct TerminalSettings {
     pub env_vars: Vec<EnvVar>,
 }
 
+/// The user's login shell when it exists, else the first installed of zsh,
+/// bash, sh. (A fixed `/bin/zsh` broke every Linux box without zsh.)
+pub fn default_shell() -> String {
+    let exists = |p: &str| std::path::Path::new(p).is_file();
+    if let Ok(sh) = std::env::var("SHELL") {
+        if sh.starts_with('/') && exists(&sh) {
+            return sh;
+        }
+    }
+    ["/bin/zsh", "/bin/bash", "/usr/bin/bash", "/bin/sh"]
+        .into_iter()
+        .find(|p| exists(p))
+        .unwrap_or("/bin/sh")
+        .to_string()
+}
+
+impl TerminalSettings {
+    /// The shell to launch: the configured one if it is installed, else
+    /// [`default_shell`] (settings synced from another machine may name a
+    /// shell this one lacks).
+    pub fn resolved_shell(&self) -> String {
+        let configured = self.shell.trim();
+        if configured.starts_with('/') && std::path::Path::new(configured).is_file() {
+            configured.to_string()
+        } else {
+            default_shell()
+        }
+    }
+}
+
 impl Default for TerminalSettings {
     fn default() -> Self {
         Self {
-            shell: "/bin/zsh".into(),
+            shell: default_shell(),
             font_family: "JetBrains Mono".into(),
             font_size: 13,
             line_height: 1.5,
@@ -436,6 +466,20 @@ pub fn save_to(path: &std::path::Path, settings: &StoredSettings) -> Result<Stor
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn default_shell_exists_on_this_machine() {
+        assert!(std::path::Path::new(&default_shell()).is_file(), "{}", default_shell());
+    }
+
+    #[test]
+    fn resolved_shell_falls_back_when_the_configured_shell_is_missing() {
+        // Linux boxes without zsh: a saved `/bin/zsh` must not break the terminal.
+        let t = TerminalSettings { shell: "/nonexistent/zsh".into(), ..TerminalSettings::default() };
+        assert_eq!(t.resolved_shell(), default_shell());
+        let ok = TerminalSettings { shell: "/bin/sh".into(), ..TerminalSettings::default() };
+        assert_eq!(ok.resolved_shell(), "/bin/sh");
+    }
+
     use super::*;
 
     #[test]
@@ -550,7 +594,7 @@ mod tests {
         settings.sanitize();
         assert_eq!(settings.terminal.env_vars[0].key, "BAD_KEY_");
         assert_eq!(settings.terminal.font_size, 24);
-        assert_eq!(settings.terminal.shell, "/bin/zsh");
+        assert_eq!(settings.terminal.shell, default_shell());
     }
 
     #[test]
@@ -621,7 +665,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(settings.general.default_editor, "sublime");
-        assert_eq!(settings.terminal.shell, "/bin/zsh");
+        assert_eq!(settings.terminal.shell, default_shell());
         assert_eq!(settings.api_keys.ollama_endpoint, "http://127.0.0.1:11434");
         assert_eq!(settings.api_keys.default_backend, "");
     }
@@ -671,7 +715,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bark-settings-{}", uuid::Uuid::new_v4()));
         let settings = load_from(&dir.join("settings.json"));
         assert_eq!(settings.general.default_editor, "vscode");
-        assert_eq!(settings.terminal.shell, "/bin/zsh");
+        assert_eq!(settings.terminal.shell, default_shell());
     }
 
     #[test]

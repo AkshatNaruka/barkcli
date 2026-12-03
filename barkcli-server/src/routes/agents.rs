@@ -502,11 +502,7 @@ pub(crate) async fn exec_handler(
     let timeout_secs = req.timeout_secs.unwrap_or(120).clamp(1, 600);
     let started = Instant::now();
     let settings = barkcli_core::settings::load();
-    let shell = if settings.terminal.shell.trim().is_empty() {
-        "sh".to_string()
-    } else {
-        settings.terminal.shell.trim().to_string()
-    };
+    let shell = settings.terminal.resolved_shell();
     let mut child_cmd = tokio::process::Command::new(shell);
     child_cmd.arg("-lc").arg(command);
     for (key, value) in settings.env_for_runs() {
