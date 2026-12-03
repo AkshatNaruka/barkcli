@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
@@ -27,6 +27,17 @@ use crate::sandbox::OsSandbox;
 
 pub const KEEP_EACH: usize = 5_000;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
+/// A partial line longer than this is flushed to the bounded buffer, so a
+/// single huge line without a newline cannot grow memory without limit.
+const MAX_PENDING: usize = 8 * 1024;
+/// Only these variables reach the sandboxed shell; secrets such as API keys
+/// and tokens are never inherited.
+const ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TZ"];
+
+fn clamp_timeout(secs: Option<u64>) -> Duration {
+    secs.map(Duration::from_secs).map(|d| d.min(MAX_TIMEOUT)).unwrap_or(DEFAULT_TIMEOUT)
+}
 
 struct Shell {
     child: Child,
@@ -139,9 +150,13 @@ impl BashTool {
     async fn spawn(&self) -> Result<Shell, String> {
         let argv = self.sandbox.wrap(&["/bin/bash".to_string(), "--noprofile".to_string(), "--norc".to_string()]);
         let mut cmd = Command::new(&argv[0]);
-        cmd.args(&argv[1..])
-            .current_dir(&self.cwd)
-            .env("TERM", "dumb")
+        cmd.args(&argv[1..]).current_dir(&self.cwd).env_clear();
+        for key in ENV_ALLOWLIST {
+            if let Some(v) = std::env::var_os(key) {
+                cmd.env(key, v);
+            }
+        }
+        cmd.env("TERM", "dumb")
             .env("PAGER", "cat")
             .env("GIT_PAGER", "cat")
             .stdin(Stdio::piped())
@@ -192,18 +207,30 @@ impl BashTool {
         let mut out = Bounded::new(KEEP_EACH);
         let outcome = {
             let read = async {
-                let mut line = String::new();
+                let mut pending = String::new();
+                let mut chunk = vec![0u8; 16 * 1024];
                 loop {
-                    line.clear();
-                    match shell.out.read_line(&mut line).await {
-                        Ok(0) => return Outcome::ShellExited,
-                        Ok(_) => {
-                            if let Some(rest) = line.strip_prefix(sentinel.as_str()) {
-                                return Outcome::Done(rest.trim().parse().unwrap_or(-1));
-                            }
-                            out.push(&line);
+                    let n = match shell.out.read(&mut chunk).await {
+                        Ok(0) => {
+                            out.push(&pending);
+                            return Outcome::ShellExited;
                         }
+                        Ok(n) => n,
                         Err(e) => return Outcome::Io(e.to_string()),
+                    };
+                    pending.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                    while let Some(nl) = pending.find('\n') {
+                        let line: String = pending.drain(..=nl).collect();
+                        if let Some(rest) = line.strip_prefix(sentinel.as_str()) {
+                            return Outcome::Done(rest.trim().parse().unwrap_or(-1));
+                        }
+                        out.push(&line);
+                    }
+                    // Sentinel lines are short and newline-terminated, so a long
+                    // partial line can never be one: flush it.
+                    if pending.len() > MAX_PENDING {
+                        out.push(&pending);
+                        pending.clear();
                     }
                 }
             };
@@ -256,7 +283,7 @@ impl Tool for BashTool {
     fn call<'a>(&'a self, args: &'a Value, scope: &'a CancelScope) -> BoxFut<'a, Result<String, String>> {
         Box::pin(async move {
             let command = args["command"].as_str().ok_or("bash needs a string `command`")?;
-            let timeout = args["timeout_secs"].as_u64().map(Duration::from_secs).unwrap_or(DEFAULT_TIMEOUT);
+            let timeout = clamp_timeout(args["timeout_secs"].as_u64());
             let restart = args["restart"].as_bool().unwrap_or(false);
             self.exec(command, timeout, restart, scope).await
         })
@@ -394,6 +421,32 @@ mod tests {
         assert!(out.contains("inside") && out.contains("ok"), "{out}");
         let denied = run(&t, json!({"command": "echo x > /tmp/barkcli-escape-$$.txt"})).await.unwrap_err();
         assert!(denied.contains("Operation not permitted") || denied.contains("[exit code: 1]"), "{denied}");
+    }
+
+    #[tokio::test]
+    async fn secrets_are_not_inherited_by_the_shell() {
+        std::env::set_var("BARKCLI_TEST_API_KEY", "sk-should-not-leak");
+        std::env::set_var("GH_TOKEN", "ghp-should-not-leak");
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let out = run(&t, json!({"command": "env"})).await.unwrap();
+        assert!(!out.contains("should-not-leak"), "{out}");
+        assert!(out.contains("PATH="), "PATH must still be passed: {out}");
+    }
+
+    #[tokio::test]
+    async fn a_giant_line_without_newline_stays_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        let out = run(&t, json!({"command": "head -c 3000000 /dev/zero | tr '\\0' 'a'; echo"})).await.unwrap();
+        assert!(out.len() < 12_000, "len {}", out.len());
+        assert!(out.contains("omitted"));
+    }
+
+    #[test]
+    fn timeout_is_capped() {
+        assert_eq!(clamp_timeout(Some(10_000_000)), MAX_TIMEOUT);
+        assert_eq!(clamp_timeout(None), DEFAULT_TIMEOUT);
     }
 
     #[test]
