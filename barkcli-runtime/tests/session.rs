@@ -421,3 +421,18 @@ async fn session_start_logged_once_with_cwd() {
     assert_eq!(starts.len(), 1);
     assert_eq!(starts[0].payload["cwd"], h.root.display().to_string());
 }
+
+#[tokio::test]
+async fn continue_nudges_are_capped() {
+    let h = h();
+    let cut = || {
+        let mut r = text("partial");
+        r.stop_reason = StopReason::MaxTokens;
+        Ok(r)
+    };
+    let p = Scripted::new((0..10).map(|_| cut()).collect());
+    let mut s = session(&h, &p, BudgetLimits::default());
+    let out = s.run_turn("endless", &CancelScope::root()).await.unwrap();
+    assert_eq!(out.reason, TurnEndReason::MaxTokens);
+    assert_eq!(p.requests.lock().unwrap().len(), 4, "1 call + 3 continue nudges");
+}

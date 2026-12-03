@@ -230,3 +230,15 @@ async fn continuing_a_tainted_session_cannot_write_memory() {
     let result = cap.bodies.lock().unwrap()[3]["messages"].to_string();
     assert!(result.contains("memory writes are disabled"), "taint must carry over --continue: {result}");
 }
+
+#[tokio::test]
+async fn max_usd_requires_a_known_price() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let mut a = args("http://127.0.0.1:1", dir.path());
+    a.provider = Some("anthropic".into());
+    a.model = Some("some-unpriced-model".into());
+    a.max_usd = Some(1.0);
+    let err = run_agent(a).await.unwrap_err();
+    assert!(err.contains("price"), "a USD cap must not be silently unenforced: {err}");
+}

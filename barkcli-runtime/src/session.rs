@@ -41,6 +41,8 @@ pub const CONTINUE_NUDGE: &str = "Your previous response was cut off by the outp
 const TOOL_CEILING_TIMEOUT: Duration = Duration::from_secs(5 * 3600);
 /// Steps without a plan update before the plan is recited again (logged).
 pub const RECITE_EVERY: u32 = 8;
+/// Continue-after-truncation nudges allowed per turn before ending with MaxTokens.
+pub const MAX_CONTINUE_NUDGES: u32 = 3;
 const MAX_INLINE_BYTES: usize = 30_000;
 
 #[derive(Debug, Clone)]
@@ -451,6 +453,7 @@ impl NativeSession {
         let mut verify_left = self.cfg.verify_rounds;
         let mut final_text = String::new();
         let mut since_plan = 0u32;
+        let mut continues = 0u32;
         let system_hash = sha256_hex(self.cfg.system_prompt.as_bytes());
         let tools_hash = sha256_hex(serde_json::to_string(&self.tools.specs).unwrap_or_default().as_bytes());
         loop {
@@ -530,7 +533,13 @@ impl NativeSession {
                 continue;
             }
             match resp.stop_reason {
-                StopReason::MaxTokens => self.append(CoreEvent::UserMessage { text: CONTINUE_NUDGE.into() }).await?,
+                StopReason::MaxTokens if continues >= MAX_CONTINUE_NUDGES => {
+                    return self.finish(turn, None, TurnEndReason::MaxTokens, Tally { steps, usage, cost, final_text }).await;
+                }
+                StopReason::MaxTokens => {
+                    continues += 1;
+                    self.append(CoreEvent::UserMessage { text: CONTINUE_NUDGE.into() }).await?;
+                }
                 StopReason::Refusal => return self.finish(turn, None, TurnEndReason::Blocked, Tally { steps, usage, cost, final_text }).await,
                 _ if verify_left > 0 => {
                     verify_left -= 1;

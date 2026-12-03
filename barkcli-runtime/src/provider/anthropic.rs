@@ -84,8 +84,9 @@ impl AnthropicProvider {
                     Effort::High => 8_192,
                     _ => 32_000,
                 };
-                // budget_tokens must be below max_tokens and at least 1024.
-                let budget = want.min(req.max_tokens.saturating_sub(1)).max(1_024);
+                // budget_tokens must be ≥1024 and leave ≥4096 tokens for the
+                // visible answer / tool call.
+                let budget = want.min(req.max_tokens.saturating_sub(4_096)).max(1_024);
                 body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
             }
         }

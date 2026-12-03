@@ -178,3 +178,12 @@ async fn anthropic_dialect_sets_cache_breakpoints_deepseek_does_not() {
     let body = cap.bodies.lock().unwrap()[1].clone();
     assert!(!body.to_string().contains("cache_control"), "DeepSeek caches prefixes automatically");
 }
+
+#[test]
+fn anthropic_thinking_budget_leaves_room_for_output() {
+    let p = AnthropicProvider::new("http://x".into(), "k".into(), Dialect::Anthropic);
+    let mut r = req(Effort::Max);
+    r.max_tokens = 32_000;
+    let b = p.body(&r)["thinking"]["budget_tokens"].as_u64().unwrap();
+    assert!(b + 4_096 <= 32_000, "budget {b} leaves no room for the answer");
+}

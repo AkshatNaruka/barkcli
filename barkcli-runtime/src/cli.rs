@@ -254,6 +254,9 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
     let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
     let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
     let tools = Toolset::standard(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox);
+    if a.max_usd.is_some() && price_for(&model).is_none() {
+        return Err(format!("--max-usd needs a known price for model '{model}', and none is known; omit --max-usd (an 8h wall-clock limit still applies) or use a priced model"));
+    }
     if a.continue_session.is_some() && a.handoff_from.is_some() {
         return Err("--continue and --handoff are mutually exclusive".into());
     }
