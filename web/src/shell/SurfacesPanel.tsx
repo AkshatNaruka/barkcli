@@ -6,7 +6,7 @@ import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEd
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
 import { readLocal, writeLocal } from "../lib/drafts";
 import { checkState, isActiveRun } from "../lib/run-state";
-import { normalizeBrowserUrl, toInbuiltBrowserUrl } from "../lib/inbuiltBrowser";
+import { normalizeBrowserUrl, toInbuiltBrowserUrl, browserSandbox } from "../lib/inbuiltBrowser";
 
 function VsCodeIcon({ size = 15 }: { size?: number }) {
   return (
@@ -940,7 +940,7 @@ export function SurfacesPanel({
               key={`${browserUrl}:${browserKey}`}
               src={toInbuiltBrowserUrl(browserUrl)}
               title="Surface browser preview"
-              sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+              sandbox={browserSandbox(browserUrl)}
               className="h-full w-full flex-1 border-0 bg-white"
             />
           ) : (

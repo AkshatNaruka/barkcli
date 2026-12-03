@@ -340,7 +340,7 @@ pub(crate) async fn health_handler() -> Result<Json<serde_json::Value>, ServerEr
 
 #[derive(Deserialize)]
 pub(crate) struct BrowserProxyQuery {
-    url: String,
+    pub(crate) url: String,
 }
 
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
@@ -411,6 +411,14 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
             headers.remove(header::HeaderName::from_static("content-security-policy-report-only"));
             headers.remove(header::HeaderName::from_static("cross-origin-opener-policy"));
             headers.remove(header::HeaderName::from_static("cross-origin-embedder-policy"));
+            // Proxied pages are served from Bark's own origin. A CSP sandbox
+            // without allow-same-origin gives them an opaque origin even when
+            // opened outside the iframe, so they cannot call /api/* or read
+            // Bark's storage.
+            headers.insert(
+                header::CONTENT_SECURITY_POLICY,
+                header::HeaderValue::from_static("sandbox allow-scripts allow-forms allow-popups"),
+            );
             headers.insert(
                 header::HeaderName::from_static("access-control-allow-origin"),
                 header::HeaderValue::from_static("*"),

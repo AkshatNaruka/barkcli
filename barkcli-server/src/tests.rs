@@ -1239,3 +1239,33 @@ fn non_loopback_bind_without_token_gets_a_generated_token() {
     assert!(generated.len() >= 32 && generated.chars().all(|c| c.is_ascii_alphanumeric()), "{generated}");
     assert_ne!(effective_token("0.0.0.0", None), Some(generated), "random per start");
 }
+
+// ── Inbuilt browser security (launch Waves 1-3, Task 1) ──
+#[tokio::test]
+async fn proxied_pages_get_an_opaque_origin() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = "<html><head></head><body>ok</body></html>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url: format!("http://{addr}/") })).await;
+    let csp = res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(csp.starts_with("sandbox"), "proxied page must be sandboxed: {csp:?}");
+    assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
+}

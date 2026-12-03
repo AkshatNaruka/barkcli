@@ -51,7 +51,7 @@ import { useRouteState, updateRouteState } from "../lib/hashnav";
 import { PANEL_TO_TAB, TAB_TO_PANEL, WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { ChecksPanel } from "./ChecksPanel";
 import { QuietSelect } from "../components/QuietSelect";
-import { normalizeBrowserUrl, toInbuiltBrowserUrl } from "../lib/inbuiltBrowser";
+import { normalizeBrowserUrl, toInbuiltBrowserUrl, browserSandbox } from "../lib/inbuiltBrowser";
 
 export interface SurfaceItem {
   id: string;
@@ -1797,7 +1797,7 @@ export function InspectorPane({
                 ref={browserIframeRef}
                 src={toInbuiltBrowserUrl(browserUrl)}
                 title="Surface browser preview"
-                sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+                sandbox={browserSandbox(browserUrl)}
                 className="h-full w-full flex-1 border-0 bg-white"
               />
             ) : (
@@ -2115,7 +2115,7 @@ export function InspectorPane({
                   key={`device:${browserUrl}:${browserKey}`}
                   src={toInbuiltBrowserUrl(browserUrl || "http://localhost:5173")}
                   title="Device emulator preview"
-                  sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+                  sandbox={browserSandbox(browserUrl || "http://localhost:5173")}
                   className="w-full h-full border-0 bg-white"
                 />
                 <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-1 bg-white/40 rounded-full pointer-events-none" />

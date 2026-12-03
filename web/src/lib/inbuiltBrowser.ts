@@ -63,3 +63,16 @@ export function openInbuiltBrowser(url: string): void {
     })
   );
 }
+
+/**
+ * iframe `sandbox` for a browser URL. Proxied external pages are served from
+ * Bark's own origin, so they never get `allow-same-origin`: without it they
+ * run in an opaque origin and cannot call `/api/*` or read Bark's storage.
+ * Local dev servers load directly on their own origin and keep it (HMR,
+ * cookies, local storage).
+ */
+export function browserSandbox(url: string): string {
+  return isLocalhostUrl(url)
+    ? "allow-scripts allow-forms allow-same-origin allow-popups"
+    : "allow-scripts allow-forms allow-popups";
+}

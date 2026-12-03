@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  browserSandbox,
   isLocalhostUrl,
   normalizeBrowserUrl,
   toInbuiltBrowserUrl,
@@ -30,5 +31,15 @@ describe("inbuiltBrowser", () => {
     expect(toInbuiltBrowserUrl("google.com")).toBe(
       "/api/proxy?url=https%3A%2F%2Fgoogle.com"
     );
+  });
+
+  it("proxied external pages never get Bark's origin (security)", () => {
+    // External pages are served from Bark's own origin via /api/proxy; with
+    // allow-same-origin they could call /api/exec or read the token.
+    expect(browserSandbox("https://example.com")).not.toContain("allow-same-origin");
+    expect(browserSandbox("example.com/path")).not.toContain("allow-same-origin");
+    expect(browserSandbox("https://example.com")).toContain("allow-scripts");
+    // Local dev servers load directly on their own origin; keep it so HMR works.
+    expect(browserSandbox("http://localhost:5173")).toContain("allow-same-origin");
   });
 });
