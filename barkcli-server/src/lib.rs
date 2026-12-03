@@ -1751,7 +1751,7 @@ async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Respon
 
 async fn agent_loop_tools_handler() -> Result<Json<serde_json::Value>, ServerError> {
     let registry = barkcli_core::agent::agent_loop::default_registry();
-    Ok(Json(serde_json::json!({ "tools": registry.list() })))
+    Ok(Json(serde_json::json!({ "tools": registry.describe() })))
 }
 
 #[derive(Deserialize)]

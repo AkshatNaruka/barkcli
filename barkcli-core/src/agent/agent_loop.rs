@@ -6,7 +6,7 @@
 //! - **Turn** = one user intent (card + prompt).
 //! - **Step** = one model request + the tools it calls.
 //! - **Inbox** = queued messages that can steer a running turn.
-//! - **Tool registry** = named tools with approval seam.
+//! - **Tool registry** = named tools with approval seam (built-ins are planned for M2; see ToolStatus).
 //! - **Session log** = append-only events (threads) as source of truth.
 //! - **Compaction** = summarize old events when a thread grows.
 //! - **Subagents** = fork-in-process child runs.
@@ -46,12 +46,21 @@ impl InboxMessage {
     }
 }
 
+/// Whether a registered tool actually does its job today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolStatus {
+    Implemented,
+    /// Declared so clients can see the planned surface; calling it errors.
+    Planned { milestone: &'static str },
+}
+
 /// Tool definition in the loop's registry.
 #[derive(Clone)]
 pub struct ToolDef {
     pub name: String,
     pub description: String,
     pub requires_approval: bool,
+    pub status: ToolStatus,
     pub handler: Arc<dyn Fn(&serde_json::Value) -> Result<serde_json::Value> + Send + Sync>,
 }
 
@@ -69,7 +78,33 @@ impl ToolDef {
             name: name.into(),
             description: description.into(),
             requires_approval,
+            status: ToolStatus::Implemented,
             handler: Arc::new(handler),
+        }
+    }
+
+    /// A declared-but-not-yet-implemented tool. Calling it returns an error
+    /// that names the milestone, so no caller mistakes it for a real result.
+    pub fn planned(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        requires_approval: bool,
+        milestone: &'static str,
+    ) -> Self {
+        let name = name.into();
+        let err_name = name.clone();
+        Self {
+            name,
+            description: description.into(),
+            requires_approval,
+            status: ToolStatus::Planned { milestone },
+            handler: Arc::new(move |_| {
+                anyhow::bail!(
+                    "tool '{}' is not implemented yet (planned for {}: native runtime)",
+                    err_name,
+                    milestone
+                )
+            }),
         }
     }
 }
@@ -95,53 +130,36 @@ impl ToolRegistry {
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
     }
+    pub fn describe(&self) -> serde_json::Value {
+        let rows: Vec<serde_json::Value> = self
+            .list()
+            .iter()
+            .filter_map(|name| self.tools.get(name))
+            .map(|t| {
+                let (status, milestone) = match t.status {
+                    ToolStatus::Implemented => ("implemented", None),
+                    ToolStatus::Planned { milestone } => ("planned", Some(milestone)),
+                };
+                serde_json::json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "requires_approval": t.requires_approval,
+                    "status": status,
+                    "milestone": milestone,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(rows)
+    }
 }
 
 /// Default registry with barkcli's built-in primitives.
 pub fn default_registry() -> ToolRegistry {
     let mut registry = ToolRegistry::default();
-    registry.register(ToolDef::new(
-        "bash",
-        "Run a shell command inside the worktree (sandboxed to cwd)",
-        true,
-        |input| {
-            let cmd = input.get("command").and_then(|v| v.as_str()).unwrap_or("");
-            if cmd.is_empty() {
-                anyhow::bail!("bash tool needs `command`");
-            }
-            if cmd.contains("rm -rf /") || cmd.contains("mkfs") {
-                anyhow::bail!("bash tool refused dangerous command");
-            }
-            Ok(serde_json::json!({ "echo": cmd, "status": "dry-run" }))
-        },
-    ));
-    registry.register(ToolDef::new(
-        "read_file",
-        "Read a file (first 200 lines) from the workspace",
-        false,
-        |input| {
-            let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(serde_json::json!({ "path": path, "content": "" }))
-        },
-    ));
-    registry.register(ToolDef::new(
-        "search",
-        "Search code symbols",
-        false,
-        |input| {
-            let query = input.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(serde_json::json!({ "query": query, "results": [] }))
-        },
-    ));
-    registry.register(ToolDef::new(
-        "todo",
-        "Todo tracking for the turn",
-        false,
-        |input| {
-            let item = input.get("item").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(serde_json::json!({ "todo": item, "status": "recorded" }))
-        },
-    ));
+    registry.register(ToolDef::planned("bash", "Run a shell command inside the worktree", true, "M2"));
+    registry.register(ToolDef::planned("read_file", "Read a file window from the workspace", false, "M2"));
+    registry.register(ToolDef::planned("search", "Search the workspace and summarize matches", false, "M2"));
+    registry.register(ToolDef::planned("todo", "Maintain the turn plan", false, "M2"));
     registry
 }
 
@@ -362,10 +380,17 @@ impl AgentLoop {
     pub fn call_tool(&self, name: &str, input: serde_json::Value) -> Result<serde_json::Value> {
         let tool = self.registry.get(name).ok_or_else(|| anyhow::anyhow!("unknown tool '{}'", name))?;
         if tool.requires_approval {
-            // Approval seam: in headless mode this is a no-op (log + proceed).
-            // UI callers intercept by registering a tool with approval handling.
-            let ev = ThreadEvent::new(&self.card_id, ThreadEventKind::ApprovalRequested, "agent-loop", format!("Approval for tool '{}'", name), Some(serde_json::json!({ "tool": name, "auto_approved": true })));
+            // No approver is wired into the headless loop yet: deny by default
+            // (an unanswerable approval is a denial — spec §3.4).
+            let ev = ThreadEvent::new(
+                &self.card_id,
+                ThreadEventKind::ApprovalRequested,
+                "agent-loop",
+                format!("Approval for tool '{}' denied: no approver configured", name),
+                Some(serde_json::json!({ "tool": name, "approved": false, "reason": "no_approver" })),
+            );
             let _ = append_event(&self.card_id, &ev);
+            anyhow::bail!("approval required for tool '{}': no approver configured", name);
         }
         (tool.handler)(&input)
     }
@@ -460,6 +485,49 @@ mod tests {
         let summary = summarize_events(&events);
         assert!(summary.contains("3 events"));
         assert!(summary.contains("1 tool"));
+    }
+
+    #[test]
+    fn builtin_tools_are_marked_planned_not_fake() {
+        let r = default_registry();
+        for name in r.list() {
+            let tool = r.get(&name).expect("listed tool exists");
+            assert!(
+                matches!(tool.status, ToolStatus::Planned { milestone: "M2" }),
+                "{name} must be marked planned until the native runtime ships"
+            );
+        }
+    }
+
+    #[test]
+    fn planned_tool_errors_instead_of_faking_success() {
+        let r = default_registry();
+        let tool = r.get("read_file").expect("read_file registered");
+        let err = (tool.handler)(&serde_json::json!({"path": "Cargo.toml"})).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("not implemented"), "got: {msg}");
+        assert!(msg.contains("M2"), "got: {msg}");
+    }
+
+    #[test]
+    fn describe_reports_status_and_milestone() {
+        let v = default_registry().describe();
+        let bash = v.as_array().unwrap().iter().find(|t| t["name"] == "bash").unwrap();
+        assert_eq!(bash["status"], "planned");
+        assert_eq!(bash["milestone"], "M2");
+        assert_eq!(bash["requires_approval"], true);
+    }
+
+    #[test]
+    fn approval_required_tool_is_denied_without_approver() {
+        let mut registry = ToolRegistry::default();
+        registry.register(ToolDef::new("danger", "needs approval", true, |_| {
+            Ok(serde_json::json!({"ran": true}))
+        }));
+        let provider = Arc::new(FakeProvider::new());
+        let agent_loop = AgentLoop::new("card-approval", provider).with_registry(registry);
+        let err = agent_loop.call_tool("danger", serde_json::json!({})).unwrap_err();
+        assert!(err.to_string().contains("approval required"), "got: {err}");
     }
 
     #[test]

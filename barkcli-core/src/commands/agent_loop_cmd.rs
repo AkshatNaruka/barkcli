@@ -68,7 +68,11 @@ fn tools() -> Result<()> {
     let registry = crate::agent::agent_loop::default_registry();
     for name in registry.list() {
         if let Some(tool) = registry.get(&name) {
-            println!("  {} — {} (approval={})", name, tool.description, tool.requires_approval);
+            let status = match tool.status {
+                crate::agent::agent_loop::ToolStatus::Implemented => "implemented".to_string(),
+                crate::agent::agent_loop::ToolStatus::Planned { milestone } => format!("planned ({milestone})"),
+            };
+            println!("  {} — {} (approval={}, {})", name, tool.description, tool.requires_approval, status);
         }
     }
     Ok(())

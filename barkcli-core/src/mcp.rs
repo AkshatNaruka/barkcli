@@ -3688,7 +3688,7 @@ impl McpServer {
     }
     fn tool_agent_loop_tools(&self, _args: Value) -> Result<Value> {
         let registry = crate::agent::agent_loop::default_registry();
-        Ok(serde_json::json!({ "tools": registry.list() }))
+        Ok(serde_json::json!({ "tools": registry.describe() }))
     }
     fn tool_agent_loop_status(&self, args: Value) -> Result<Value> {
         let card_id = args.get("card_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("card_id required"))?;
