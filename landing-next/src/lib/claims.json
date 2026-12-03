@@ -220,14 +220,42 @@
     "gap": "No merge driver or .gitattributes, so there is no 'conflict-free resolution' of concurrent .board edits. `spec trace` has no test. Card-to-code mapping is fuzzy (context scan), not a bi-directional sync. The real add output is \"Added card 'Implement JWT auth' (id: implement-jwt-auth) to 'dev'\"."
   },
   "agent-queue": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/agent/queue.rs",
+      "barkcli-core/src/agent/gate.rs",
       "barkcli-core/src/commands/run_cmd.rs",
-      "barkcli-core/src/runtime/merge_train.rs",
+      "barkcli-core/src/mcp.rs",
+      "barkcli-server/src/routes/tasks.rs",
+      "barkcli-core/src/harness/packet.rs",
+      "barkcli-core/src/harness/leantoken.rs",
       "barkcli-core/src/agent/team.rs"
     ],
     "tests": [
+      {
+        "file": "barkcli-core/src/agent/queue.rs",
+        "name": "test_lease_expiry_releases_task"
+      },
+      {
+        "file": "barkcli-core/tests/task_complete_gate.rs",
+        "name": "mcp_task_complete_refuses_failing_gate"
+      },
+      {
+        "file": "barkcli-core/src/commands/run_cmd.rs",
+        "name": "failed_attempts_are_classified"
+      },
+      {
+        "file": "barkcli-core/src/harness/packet.rs",
+        "name": "budget_drops_context_but_never_the_task_or_verdict"
+      },
+      {
+        "file": "barkcli-core/src/harness/leantoken.rs",
+        "name": "parses_the_documented_payload"
+      },
+      {
+        "file": "barkcli-core/src/agent/team.rs",
+        "name": "builtins_cover_first_release_roles"
+      },
       {
         "file": "barkcli-core/tests/runner_loop.rs",
         "name": "run_loop_parallel_pool_agents_two"
@@ -237,11 +265,10 @@
         "name": "run_loop_merge_train_conflict_redispatches"
       },
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_8_agent_queue_and_review"
+        "file": "barkcli-server/src/tests.rs",
+        "name": "review_queue_returns_json_array"
       }
-    ],
-    "gap": "Cursor cannot be dispatched (ProbeOnlyProvider; agent/backend.rs only knows opencode/claude/codex/fx/human). `dispatch --role builder` ignores --role and runs one ScrumMaster cycle. Roles are builder/reviewer/qa/etc.; there is no Tester/Verifier. There is no failure-mode classification, only a retry prompt with diagnostics. Sample outputs are invented."
+    ]
   },
   "memory": {
     "status": "shipped",

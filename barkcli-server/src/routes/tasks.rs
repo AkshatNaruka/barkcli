@@ -251,6 +251,12 @@ pub(crate) async fn claim_task_handler(
 
 #[derive(Deserialize)]
 pub(crate) struct CompleteTaskRequest {
+    /// Worktree to gate (default: project root).
+    #[serde(default)]
+    path: Option<String>,
+    /// Test command override (default: detected).
+    #[serde(default)]
+    command: Option<String>,
     files_changed: Option<Vec<String>>,
     commit_sha: Option<String>,
     summary: Option<String>,
@@ -267,6 +273,14 @@ pub(crate) async fn complete_task_handler(
         .map_err(|e| ServerError::internal(e.to_string()))?
         .join("tasks")
         .join(format!("{}.json", board_name));
+
+    // The test gate decides, not the caller's own tests_passed flag.
+    let gate_path = req.path.clone().map(std::path::PathBuf::from).unwrap_or_else(project_root_or_cwd);
+    let command = req.command.clone();
+    tokio::task::spawn_blocking(move || barkcli_core::agent::gate::completion_gate(&gate_path, command.as_deref()))
+        .await
+        .map_err(|e| ServerError::internal(e.to_string()))?
+        .map_err(|e| ServerError::bad(e.to_string()))?;
 
     let mut queue = TaskQueue::load(&tasks_path).map_err(|e| ServerError::internal(e.to_string()))?;
 

@@ -154,6 +154,10 @@ pub struct TaskOutcome {
     /// What this attempt spent, when the backend reports it.
     #[serde(default, skip_serializing_if = "UsageTotals::is_empty")]
     pub usage: UsageTotals,
+    /// Why a non-merged task ended: gate_failed | timed_out | merge_conflict |
+    /// agent_error | no_changes (set from the run's evidence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -546,6 +550,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                 transcript: None,
                 note: None,
                             usage: UsageTotals::default(),
+                            failure_kind: None,
 })
             .collect();
         let n = tasks.len() as u32;
@@ -675,6 +680,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                         transcript: None,
                         note: Some("retry ceiling reached".into()),
                                             usage: UsageTotals::default(),
+                                            failure_kind: None,
 });
                 }
                 DispatchNext::HardFail(task_id, note) => {
@@ -693,6 +699,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                             note
                         )),
                                             usage: UsageTotals::default(),
+                                            failure_kind: None,
 });
                 }
                 // Requeued for a later attempt, or nothing pending at all:
@@ -791,6 +798,9 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
     for outcome in &outcomes {
         // Sum, not max: each attempt is its own process.
         usage_total.merge(&outcome.usage);
+    }
+    for o in outcomes.iter_mut() {
+        o.failure_kind = classify_failure(o).map(str::to_string);
     }
     let completed = outcomes.iter().filter(|o| o.status == "completed").count() as u32;
 
@@ -1548,6 +1558,7 @@ fn handle_done(
             transcript: transcript_path,
             note: Some(err),
                     usage: done.usage.clone(),
+                    failure_kind: None,
 });
         return Ok(HandleSignal::SoloClear(task_id));
     }
@@ -1631,6 +1642,7 @@ fn handle_done(
             transcript: transcript_path,
             note: Some("agent made no changes".into()),
             usage: done.usage.clone(),
+            failure_kind: None,
         });
         return Ok(HandleSignal::SoloClear(task_id));
     }
@@ -1656,6 +1668,7 @@ fn handle_done(
                     branch
                 )),
                             usage: done.usage.clone(),
+                            failure_kind: None,
 });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1724,6 +1737,7 @@ fn handle_done(
                 transcript: transcript_path,
                 note: Some(note),
                             usage: done.usage.clone(),
+                            failure_kind: None,
 });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1784,6 +1798,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: Some(note),
                     usage: done.usage.clone(),
+                    failure_kind: None,
                 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -1844,6 +1859,7 @@ fn handle_done(
                 transcript: transcript_path,
                 note: Some(note),
                 usage: done.usage.clone(),
+                failure_kind: None,
             });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1907,6 +1923,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: None,
                                     usage: done.usage.clone(),
+                                    failure_kind: None,
 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -1941,6 +1958,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: Some("final attempt hit a merge conflict".into()),
                                     usage: done.usage.clone(),
+                                    failure_kind: None,
 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -2010,6 +2028,7 @@ fn handle_done(
         transcript: transcript_path,
         note: Some("final attempt failed the gate".into()),
             usage: done.usage.clone(),
+            failure_kind: None,
 });
     Ok(HandleSignal::SoloClear(task_id))
 }
@@ -2119,6 +2138,24 @@ fn run_verifier(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Classify why a task did not merge, from its outcome evidence.
+fn classify_failure(o: &TaskOutcome) -> Option<&'static str> {
+    if o.status == "no-changes" {
+        return Some("no_changes");
+    }
+    if o.status != "failed" {
+        return None;
+    }
+    if o.note.as_deref().is_some_and(|n| n.contains("merge conflict")) {
+        return Some("merge_conflict");
+    }
+    match &o.gate {
+        Some(g) if !g.ok && g.tail.contains("timed out") => Some("timed_out"),
+        Some(g) if !g.ok => Some("gate_failed"),
+        _ => Some("agent_error"),
+    }
+}
+
 /// A card is finished when each of its tasks either merged (`Completed`) or
 /// had nothing to change (`Cancelled` with a note), and at least one merged.
 fn card_finished(q: &TaskQueue, card_id: &str) -> bool {
@@ -2684,10 +2721,11 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
             "queued" | "no-changes" => style::muted("·"),
             _ => style::warn("✘"),
         };
-        println!(
-            "  {} {} ({} attempts, {})",
-            mark, t.title, t.attempts, t.status
-        );
+        let status = match &t.failure_kind {
+            Some(kind) if t.status == "failed" => format!("failed: {kind}"),
+            _ => t.status.clone(),
+        };
+        println!("  {} {} ({} attempts, {})", mark, t.title, t.attempts, status);
         if let Some(g) = &t.gate {
             if let Some(cmd) = &g.cmd {
                 println!("      gate: {}", style::muted(cmd));
@@ -2731,6 +2769,37 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    fn outcome(status: &str, gate_ok: Option<bool>, tail: &str, note: Option<&str>) -> TaskOutcome {
+        TaskOutcome {
+            task_id: "t".into(),
+            title: "T".into(),
+            attempts: 1,
+            status: status.into(),
+            merged: false,
+            gate: gate_ok.map(|ok| GateResult { cmd: Some("npm test".into()), ok, skipped: false, tail: tail.into(), duration_ms: 1 }),
+            transcript: None,
+            note: note.map(str::to_string),
+            usage: UsageTotals::default(),
+            failure_kind: None,
+        }
+    }
+
+    #[test]
+    fn failed_attempts_are_classified() {
+        assert_eq!(classify_failure(&outcome("failed", Some(false), "1 test failed", None)), Some("gate_failed"));
+        assert_eq!(
+            classify_failure(&outcome("failed", Some(false), "gate command timed out after 600s", None)),
+            Some("timed_out")
+        );
+        assert_eq!(
+            classify_failure(&outcome("failed", Some(true), "", Some("final attempt hit a merge conflict"))),
+            Some("merge_conflict")
+        );
+        assert_eq!(classify_failure(&outcome("failed", Some(true), "", Some("agent exited 2"))), Some("agent_error"));
+        assert_eq!(classify_failure(&outcome("no-changes", Some(true), "", None)), Some("no_changes"));
+        assert_eq!(classify_failure(&outcome("completed", Some(true), "", None)), None);
+    }
+
     use super::*;
 
     /// Temp dir removed on drop (barkcli-core has no tempfile dev-dep).

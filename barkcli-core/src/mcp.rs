@@ -633,10 +633,18 @@ impl McpServer {
             }),
             serde_json::json!({
                 "name": "task_complete",
-                "description": "Mark a task as completed",
+                "description": "Mark a task as completed after the project's test gate passes (refused when the gate fails)",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Worktree to gate (default: project root)"
+                        },
+                        "command": {
+                            "type": "string",
+                            "description": "Test command override (default: detected)"
+                        },
                         "board": {
                             "type": "string",
                             "description": "Board name (optional)"
@@ -2092,8 +2100,37 @@ impl McpServer {
         let arguments = request.params.get("arguments")
             .cloned()
             .unwrap_or(serde_json::json!({}));
+        let tool_name = tool_name.to_string();
+        let result = self.call_tool(&tool_name, arguments);
 
-        let result = match tool_name {
+        match result {
+            Ok(value) => {
+                let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+                JsonRpcResponse {
+                    jsonrpc: "2.0".to_string(),
+                    id: request.id,
+                    result: Some(serde_json::json!({
+                        "content": [{
+                            "type": "text",
+                            "text": text
+                        }]
+                    })),
+                    error: None,
+                }
+            }
+            Err(e) => JsonRpcResponse {
+                jsonrpc: "2.0".to_string(),
+                id: request.id,
+                result: None,
+                error: Some(JsonRpcError::new(-32000, e.to_string())),
+            },
+        }
+    }
+
+    /// Run one tool by name with JSON arguments (what `tools/call` does,
+    /// without the JSON-RPC envelope).
+    pub fn call_tool(&mut self, tool_name: &str, arguments: Value) -> Result<Value> {
+        match tool_name {
             // Board management
             "board_list" => self.tool_board_list(),
             "board_get" => self.tool_board_get(arguments),
@@ -2206,29 +2243,6 @@ impl McpServer {
             "rules_get" => self.tool_rules_get(arguments),
             "rules_add" => self.tool_rules_add(arguments),
             _ => Err(anyhow::anyhow!("Unknown tool: {}", tool_name)),
-        };
-
-        match result {
-            Ok(value) => {
-                let text = serde_json::to_string_pretty(&value).unwrap_or_default();
-                JsonRpcResponse {
-                    jsonrpc: "2.0".to_string(),
-                    id: request.id,
-                    result: Some(serde_json::json!({
-                        "content": [{
-                            "type": "text",
-                            "text": text
-                        }]
-                    })),
-                    error: None,
-                }
-            }
-            Err(e) => JsonRpcResponse {
-                jsonrpc: "2.0".to_string(),
-                id: request.id,
-                result: None,
-                error: Some(JsonRpcError::new(-32000, e.to_string())),
-            },
         }
     }
 
@@ -2714,6 +2728,15 @@ impl McpServer {
             .join("tasks")
             .join(format!("{}.json", board_name));
 
+        // The test gate decides before a task can be marked done.
+        let gate_path = args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .map(std::path::PathBuf::from)
+            .map(Ok)
+            .unwrap_or_else(crate::storage::board_dir::find_project_root)?;
+        let verdict = crate::agent::gate::completion_gate(&gate_path, args.get("command").and_then(|v| v.as_str()))?;
+
         let mut queue = TaskQueue::load(&tasks_path)?;
         queue.complete(task_id)?;
         queue.save(&tasks_path)?;
@@ -2731,7 +2754,11 @@ impl McpServer {
             }
         }
 
-        Ok(serde_json::json!({ "completed": true }))
+        Ok(serde_json::json!({
+            "completed": true,
+            "gate": if verdict.passed { "passed" } else { "unverified (no tests detected)" },
+            "summary": verdict.summary,
+        }))
     }
 
     fn tool_task_fail(&self, args: Value) -> Result<Value> {
