@@ -141,17 +141,11 @@ fn generate_mechanical_sections(board: &str) -> Result<Vec<GeneratedSection>> {
         body: active_body,
     });
 
-    // ── Architecture map ── (staleness = share of drifted indexed files)
-    let (arch_body, arch_stale) = architecture_section(&code_ctx);
-    if !arch_body.is_empty() {
-        sections.push(GeneratedSection {
-            id: "architecture",
-            title: "Architecture map",
-            src: "code-index".into(),
-            staleness: arch_stale,
-            body: arch_body,
-        });
-    }
+    // Architecture map: intentionally not generated. Auto-generated repo
+    // overviews did not improve agent success and cost >20% more tokens
+    // (evidence ledger §5, arXiv 2602.11988); agents retrieve structure on
+    // demand (search / code graph) instead.
+    let _ = architecture_section;
 
     // ── Conventions ── (facts + high-tier memory)
     let conv_body = conventions_section(&memory);
@@ -189,17 +183,9 @@ fn generate_mechanical_sections(board: &str) -> Result<Vec<GeneratedSection>> {
         });
     }
 
-    // ── Recent sessions ── (staleness 0 — the evidence itself)
-    let sess_body = sessions_section(&sessions);
-    if !sess_body.is_empty() {
-        sections.push(GeneratedSection {
-            id: "sessions",
-            title: "Recent agent sessions",
-            src: "session-log".into(),
-            staleness: 0.0,
-            body: sess_body,
-        });
-    }
+    // Recent agent sessions: intentionally not generated (noise in a
+    // read-first context file; session history is searchable instead).
+    let _ = (sessions_section, &sessions);
 
     Ok(sections)
 }

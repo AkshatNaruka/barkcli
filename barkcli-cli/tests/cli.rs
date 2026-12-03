@@ -961,3 +961,21 @@ fn agent_run_without_api_key_fails_clearly() {
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(err.contains("BARKCLI_TEST_UNSET_KEY_XYZ"), "{err}");
 }
+
+#[test]
+fn digest_omits_architecture_map_and_session_list() {
+    let dir = in_temp_dir();
+    let _ = Command::new("git").args(["init", "-q"]).current_dir(&dir).status();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    run_board(&["init"], &dir);
+    run_board(&["create", "dev"], &dir);
+    run_board(&["context", "scan"], &dir);
+    run_board(&["session", "log", "--agent", "opencode", "--summary", "did x", "--files", "src/main.rs"], &dir);
+    let (out, err, ok) = run_board(&["context", "digest"], &dir);
+    assert!(ok, "digest failed: {out}\n{err}");
+    let text = std::fs::read_to_string(dir.join("project_context.md")).unwrap();
+    assert!(text.contains("## Snapshot"), "{text}");
+    assert!(!text.contains("## Architecture map"), "auto-generated repo overviews are omitted (evidence: no gain, +20% cost)");
+    assert!(!text.contains("## Recent agent sessions"), "session lists are omitted");
+}
