@@ -138,8 +138,10 @@ async fn completes_simple_turn_with_one_verify_round() {
     assert_eq!(reqs.len(), 2);
     assert!(user_texts(&reqs[1]).iter().any(|t| t == VERIFY_NUDGE), "exactly one verify nudge before accepting");
     let k = kinds(&h);
-    assert_eq!(k.first().map(String::as_str), Some("session/start"));
-    assert_eq!(k.get(1).map(String::as_str), Some("turn/start"));
+    let core: Vec<&String> = k.iter().filter(|x| !x.starts_with("plugin:")).collect();
+    assert_eq!(core.first().map(|s| s.as_str()), Some("session/start"));
+    assert_eq!(core.get(1).map(|s| s.as_str()), Some("turn/start"));
+    assert!(k.contains(&"plugin:taint/network".to_string()), "unsandboxed sessions are tainted");
     assert_eq!(k.last().map(String::as_str), Some("turn/end"));
     assert_eq!(k.iter().filter(|x| *x == "assistant/attempt").count(), 2);
     assert!(k.contains(&"request/header".to_string()));
