@@ -10135,6 +10135,53 @@ mod tests {
     use axum::body::to_bytes;
     use tower::ServiceExt;
 
+    /// Every `.route(path, methods)` in the production router assembly, one
+    /// normalized line each, sorted. Pins paths *and* handler bindings so the
+    /// server split (M4b) is provably a pure move.
+    fn route_table_from_source(src: &str) -> Vec<String> {
+        let start = src.find("pub async fn run_with_shutdown").expect("router fn");
+        let body = &src[start..];
+        let end = body.find("\n}\n").expect("router fn end");
+        let body = &body[..end];
+        let mut out = Vec::new();
+        let mut rest = body;
+        while let Some(i) = rest.find(".route(") {
+            let after = &rest[i + ".route(".len()..];
+            let mut depth = 1usize;
+            let mut j = 0usize;
+            for (k, c) in after.char_indices() {
+                match c {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            j = k;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let inner: String = after[..j].split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push(inner);
+            rest = &after[j..];
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn route_table_snapshot() {
+        let routes = route_table_from_source(include_str!("lib.rs")).join("\n") + "\n";
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/route_table.snapshot");
+        if std::env::var_os("BARK_UPDATE_SNAPSHOT").is_some() {
+            std::fs::write(path, &routes).unwrap();
+        }
+        let expected = std::fs::read_to_string(path).expect("committed snapshot");
+        assert_eq!(routes, expected, "route table changed; if intended, rerun with BARK_UPDATE_SNAPSHOT=1");
+        assert!(routes.lines().count() >= 200, "parser found too few routes");
+    }
+
     #[test]
     fn steer_reports_not_delivered() {
         let body = steer_response_body("sess-x", "focus on tests");
