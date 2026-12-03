@@ -526,6 +526,18 @@ pub fn merge(
             blocks.push(b);
         }
     }
+    // Previously generated sections that are no longer generated (retired)
+    // are dropped unless the user pinned them; otherwise they would linger
+    // frozen forever while the file claims to be fresh.
+    let retired: Vec<String> = existing
+        .iter()
+        .filter(|(id, b)| !b.meta.manual && !state.manual.iter().any(|m| m == *id))
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in retired {
+        existing.remove(&id);
+        state.generated.remove(&id);
+    }
     let mut leftovers: Vec<Block> = existing.into_values().collect();
     leftovers.sort_by(|a, b| a.meta.id.cmp(&b.meta.id));
     blocks.extend(leftovers);
@@ -722,6 +734,27 @@ mod tests {
         // ...and it stays preserved on the next run too.
         let report2 = merge(&mut edited, vec![sec()], &mut state, "2026-10-25T02:00Z");
         assert!(report2.preserved_manual.contains(&"snapshot".to_string()));
+    }
+
+    #[test]
+    fn retired_generated_sections_are_dropped_but_manual_ones_kept() {
+        // A file digested before "architecture"/"sessions" stopped being generated.
+        let old = vec![
+            GeneratedSection { id: "snapshot", title: "Snapshot", src: "t".into(), staleness: 0.0, body: vec!["- s".into()] },
+            GeneratedSection { id: "architecture", title: "Architecture map", src: "t".into(), staleness: 0.0, body: vec!["- arch".into()] },
+            GeneratedSection { id: "sessions", title: "Recent agent sessions", src: "t".into(), staleness: 0.0, body: vec!["- sess".into()] },
+        ];
+        let mut parsed = ParsedFile::default();
+        let mut state = FileState { version: 1, budget_tokens: 100_000, ..Default::default() };
+        merge(&mut parsed, old, &mut state, "2026-12-01T00:00Z");
+        // The user pinned "sessions" by hand.
+        parsed.blocks.iter_mut().find(|b| b.meta.id == "sessions").unwrap().meta.manual = true;
+        let fresh = vec![GeneratedSection { id: "snapshot", title: "Snapshot", src: "t".into(), staleness: 0.0, body: vec!["- s2".into()] }];
+        merge(&mut parsed, fresh, &mut state, "2026-12-03T00:00Z");
+        let ids: Vec<&str> = parsed.blocks.iter().map(|b| b.meta.id.as_str()).collect();
+        assert!(!ids.contains(&"architecture"), "retired generated section must be dropped: {ids:?}");
+        assert!(ids.contains(&"sessions"), "manually pinned sections are kept: {ids:?}");
+        assert!(!state.generated.contains_key("architecture"));
     }
 
     #[test]
