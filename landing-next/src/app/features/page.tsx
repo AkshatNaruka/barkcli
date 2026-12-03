@@ -3,7 +3,7 @@
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
 import React, { useState } from "react";
 import Link from "next/link";
-import { FEATURES_DATA } from "@/lib/features";
+import { FEATURES_DATA, claimFor } from "@/lib/features";
 import { Footer } from "@/components/Footer";
 import {
   Brain,
@@ -113,6 +113,11 @@ export default function FeaturesPage() {
                 className="text-xs font-mono px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[#B8845C]/40 hover:text-[#E5AA7A] transition-all flex items-center gap-1.5"
               >
                 <span>{feat.title}</span>
+                {claimFor(feat.slug).status !== "shipped" && (
+                  <span className="ml-2 rounded border border-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-white/50">
+                    {claimFor(feat.slug).status === "partial" ? "Partial" : `Planned · ${claimFor(feat.slug).milestone}`}
+                  </span>
+                )}
                 <span className="text-[#B8845C]">→</span>
               </Link>
             ))}

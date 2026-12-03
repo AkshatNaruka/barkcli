@@ -1,0 +1,92 @@
+{
+  "collective-memory": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "real-local-agent-chat": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "quick-open": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "automations": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "mind": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "skills": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "board-traceability": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "agent-queue": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "memory": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "codebase-brain": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "continuous-releases": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "interactive-threads": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "inbuilt-browser": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "modern-analytics": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  },
+  "worktree-cleanup": {
+    "status": "planned",
+    "code": [],
+    "tests": [],
+    "milestone": "M0"
+  }
+}

@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { FEATURES_DATA, getFeatureBySlug } from "@/lib/features";
+import { FEATURES_DATA, claimFor, getFeatureBySlug } from "@/lib/features";
 import { Footer } from "@/components/Footer";
 import {
   Brain,
@@ -128,6 +128,13 @@ export default async function FeatureDetailPage({ params }: PageProps) {
           <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white mb-6">
             {feature.title}
           </h1>
+          {claimFor(feature.slug).status !== "shipped" && (
+            <p className="mb-6">
+              <span className="rounded border border-white/10 px-2 py-0.5 text-xs uppercase tracking-wide text-white/50">
+                {claimFor(feature.slug).status === "partial" ? "Partial" : `Planned · ${claimFor(feature.slug).milestone}`}
+              </span>
+            </p>
+          )}
 
           <p className="text-lg md:text-xl text-white/75 max-w-2xl mx-auto leading-relaxed mb-8">
             {feature.description}

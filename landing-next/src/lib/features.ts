@@ -1,4 +1,18 @@
 import { MCP_TOOL_COUNT } from "./mcp";
+import claimsJson from "./claims.json";
+
+export type ClaimStatus = "shipped" | "partial" | "planned";
+export interface Claim {
+  status: ClaimStatus;
+  code: string[];
+  tests: { file: string; name: string }[];
+  gap?: string;
+  milestone?: string;
+}
+const CLAIMS = claimsJson as Record<string, Claim>;
+export function claimFor(slug: string): Claim {
+  return CLAIMS[slug] ?? { status: "planned", code: [], tests: [], milestone: "M0" };
+}
 
 export interface FeatureDetail {
   slug: string;
