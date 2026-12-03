@@ -882,6 +882,10 @@ fn main() {
                 return;
             }
             #[cfg(feature = "protocol")]
+            "acp" if rest.len() == 1 || rest.get(1).map(|s| s.as_str()) == Some("serve") => {
+                // Real ACP stdio server driving the native agent.
+                std::process::exit(barkcli_runtime::acp::main());
+            }
             "acp" => {
                 if let Err(e) = barkcli_protocol::cli::run(&rest[1..].to_vec()) {
                     eprintln!("error: {}", e);

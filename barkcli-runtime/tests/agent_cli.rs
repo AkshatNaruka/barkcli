@@ -212,3 +212,21 @@ async fn network_taint_is_recorded_per_run_and_carried_through_handoff() {
     let seen = cap.bodies.lock().unwrap()[8]["messages"].to_string();
     assert!(seen.contains("0 matches"), "tainted session (continued unsandboxed) and its handoff must be excluded: {seen}");
 }
+
+#[tokio::test]
+async fn continuing_a_tainted_session_cannot_write_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "online work"), text_response("a2", "verified"),
+        tool_response("b1", "m", "memory", json!({"action": "add", "kind": "rule", "text": "use make"})), text_response("b2", "x"), text_response("b3", "verified"),
+    ]).await;
+    let mut first = args(&url, dir.path());
+    first.no_sandbox = true;
+    let s1 = run_agent(first).await.unwrap();
+    let mut cont = args(&url, dir.path()); // sandbox on this time
+    cont.continue_session = Some(s1.session);
+    run_agent(cont).await.unwrap();
+    let result = cap.bodies.lock().unwrap()[3]["messages"].to_string();
+    assert!(result.contains("memory writes are disabled"), "taint must carry over --continue: {result}");
+}

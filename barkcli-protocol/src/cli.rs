@@ -8,11 +8,12 @@ const HELP: &str = "\
 barkcli acp — Agent Client Protocol v1 server
 
 Usage:
+  barkcli acp                          Serve ACP over stdio (drives barkcli's native agent)
   barkcli acp --help
-  barkcli acp --demo <json-rpc-line>   Process one request and print the response
+  barkcli acp --demo <json-rpc-line>   Debug: process one request with the stub runtime
 
-Status: protocol handshake and sessions only. Prompts return an error until the
-native runtime ships (M2). Do not register this as a working agent yet.
+`barkcli acp` (no flags) is the real server: register it as an agent in an
+ACP client. `--demo` uses a stub runtime that returns an error for prompts.
 ";
 
 pub fn run(args: &[String]) -> Result<()> {
