@@ -92,6 +92,7 @@ fn dispatch(cmd: &str, cmd_args: &[String]) -> Result<()> {
         "pin" => handle_pin(cmd_args)?,
         "unpin" => handle_unpin(cmd_args)?,
 
+        "merge-driver" => commands::merge::run_merge_driver(cmd_args)?,
         "link" => handle_link(cmd_args)?,
         "unlink" => handle_unlink(cmd_args)?,
         "tree" => handle_tree(cmd_args)?,

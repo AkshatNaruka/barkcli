@@ -263,13 +263,45 @@
     ]
   },
   "board-traceability": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/storage/board_file.rs",
+      "barkcli-core/src/storage/board_merge.rs",
+      "barkcli-core/src/commands/merge.rs",
+      "barkcli-core/src/commands/init.rs",
+      "barkcli-core/src/commands/card/add.rs",
       "barkcli-core/src/storage/specs.rs",
       "barkcli-core/src/commands/spec.rs"
     ],
     "tests": [
+      {
+        "file": "barkcli-cli/tests/cli.rs",
+        "name": "add_with_spec_sets_spec_id"
+      },
+      {
+        "file": "barkcli-cli/tests/cli.rs",
+        "name": "spec_link_test_shows_in_trace"
+      },
+      {
+        "file": "barkcli-cli/tests/cli.rs",
+        "name": "init_installs_board_merge_driver"
+      },
+      {
+        "file": "barkcli-cli/tests/cli.rs",
+        "name": "concurrent_card_adds_on_two_branches_merge_cleanly"
+      },
+      {
+        "file": "barkcli-core/src/storage/board_merge.rs",
+        "name": "board_merge_driver_merges_concurrent_card_adds"
+      },
+      {
+        "file": "barkcli-core/src/storage/board_merge.rs",
+        "name": "one_sided_moves_and_deletions_merge"
+      },
+      {
+        "file": "barkcli-core/src/storage/board_merge.rs",
+        "name": "board_merge_driver_surfaces_real_conflicts"
+      },
       {
         "file": "barkcli-core/tests/features_matrix.rs",
         "name": "test_feature_7_board_and_spec_traceability"
@@ -278,8 +310,7 @@
         "file": "barkcli-cli/tests/cli.rs",
         "name": "test_add_and_list_cards"
       }
-    ],
-    "gap": "No merge driver or .gitattributes, so there is no 'conflict-free resolution' of concurrent .board edits. `spec trace` has no test. Card-to-code mapping is fuzzy (context scan), not a bi-directional sync. The real add output is \"Added card 'Implement JWT auth' (id: implement-jwt-auth) to 'dev'\"."
+    ]
   },
   "agent-queue": {
     "status": "shipped",

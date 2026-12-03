@@ -597,3 +597,23 @@ mod tests {
         assert_eq!(result.added[0].id, "new-card");
     }
 }
+
+/// `barkcli merge-driver <base> <ours> <theirs>` — git merge driver for
+/// `.board` files (installed by `barkcli init`). Writes the merged board to
+/// `<ours>` and succeeds, or fails (git marks the file conflicted) when the
+/// same card changed differently on both sides.
+pub fn run_merge_driver(args: &[String]) -> Result<()> {
+    let [base, ours, theirs] = args else {
+        anyhow::bail!("usage: barkcli merge-driver <base> <ours> <theirs>");
+    };
+    let read = |p: &String| std::fs::read_to_string(p).with_context(|| format!("cannot read {p}"));
+    match crate::storage::board_merge::merge_boards(&read(base)?, &read(ours)?, &read(theirs)?)? {
+        crate::storage::board_merge::BoardMerge::Clean(merged) => {
+            std::fs::write(ours, merged).with_context(|| format!("cannot write {ours}"))?;
+            Ok(())
+        }
+        crate::storage::board_merge::BoardMerge::Conflict(ids) => {
+            anyhow::bail!("board conflict: changed on both sides: {}", ids.join(", "))
+        }
+    }
+}

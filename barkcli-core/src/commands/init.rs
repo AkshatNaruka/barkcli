@@ -42,6 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
     append_gitignore_entry(&gitignore_path, ".board/")?;
 
     install_git_hooks(project_root)?;
+    install_board_merge_driver(project_root);
 
     // First-run bootstrap: an agent can only read the living context if the
     // file exists *and* its own instruction file points at it. Do both now so
@@ -248,6 +249,19 @@ jobs:
         println!("  {} .github/workflows/bark-gate.yml", style::ok("Created"));
     }
     Ok(())
+}
+
+/// Let git merge `.board` files card-by-card (`barkcli merge-driver`), so two
+/// branches that each add a card merge without a conflict. Only in git repos.
+fn install_board_merge_driver(root: &Path) {
+    if !root.join(".git").exists() {
+        return;
+    }
+    let attrs = root.join(".gitattributes");
+    let _ = append_gitignore_entry(&attrs, "*.board merge=barkcli");
+    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(root).output();
+    let _ = git(&["config", "merge.barkcli.name", "barkcli board merge"]);
+    let _ = git(&["config", "merge.barkcli.driver", "barkcli merge-driver %O %A %B"]);
 }
 
 fn install_git_hooks(root: &Path) -> Result<()> {
