@@ -157,6 +157,14 @@
       {
         "file": "barkcli-core/src/commands/run_cmd.rs",
         "name": "run_cli_fails_when_tasks_fail"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "schedules_created_elsewhere_are_not_trusted"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "serve_skips_schedules_not_created_here"
       }
     ]
   },

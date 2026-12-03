@@ -79,6 +79,42 @@ pub fn parse_every(value: &str) -> Result<u64> {
     Ok(amount * multiplier)
 }
 
+/// Per-user record of schedules created on this machine, kept outside any
+/// repository: `~/.board/trusted-schedules.json` (or BARKCLI_TRUST_FILE).
+/// `barkcli serve` only auto-runs trusted schedules, so a repository that
+/// ships a `.board/schedules.json` cannot make it run agents on open.
+pub fn trust_file() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("BARKCLI_TRUST_FILE") {
+        return Some(p.into());
+    }
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".board").join("trusted-schedules.json"))
+}
+
+fn root_key(root: &std::path::Path) -> String {
+    std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()).to_string_lossy().to_string()
+}
+
+fn read_trust(trust_file: &std::path::Path) -> std::collections::BTreeMap<String, Vec<String>> {
+    std::fs::read_to_string(trust_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn trust_schedule_at(trust_file: &std::path::Path, root: &std::path::Path, id: &str) -> Result<()> {
+    let mut map = read_trust(trust_file);
+    let ids = map.entry(root_key(root)).or_default();
+    if !ids.iter().any(|x| x == id) {
+        ids.push(id.to_string());
+    }
+    if let Some(parent) = trust_file.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(trust_file, serde_json::to_string_pretty(&map)?)?;
+    Ok(())
+}
+
+pub fn is_trusted_at(trust_file: &std::path::Path, root: &std::path::Path, id: &str) -> bool {
+    read_trust(trust_file).get(&root_key(root)).is_some_and(|ids| ids.iter().any(|x| x == id))
+}
+
 /// When a schedule fires: a fixed interval or a cron expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum When {
@@ -128,6 +164,10 @@ pub fn add_schedule(board: &str, intent: &str, when: &When, backend: &str) -> Re
     let mut entries = read_schedules()?;
     entries.push(entry.clone());
     write_schedules(&entries)?;
+    // Created here, by this user: barkcli serve may run it.
+    if let (Some(trust), Ok(root)) = (trust_file(), crate::storage::board_dir::find_project_root()) {
+        let _ = trust_schedule_at(&trust, &root, &entry.id);
+    }
     Ok(entry)
 }
 
@@ -293,12 +333,22 @@ pub fn run_due_once() -> Result<usize> {
 pub fn run_due_at(
     board_dir: &std::path::Path,
     now: DateTime<Utc>,
+    runner: impl FnMut(&ScheduleEntry) -> Result<bool>,
+) -> Result<usize> {
+    run_due_filtered_at(board_dir, now, |_| true, runner)
+}
+
+/// [`run_due_at`] for entries `allow` accepts; others are left untouched.
+pub fn run_due_filtered_at(
+    board_dir: &std::path::Path,
+    now: DateTime<Utc>,
+    allow: impl Fn(&ScheduleEntry) -> bool,
     mut runner: impl FnMut(&ScheduleEntry) -> Result<bool>,
 ) -> Result<usize> {
     let mut entries = read_schedules_at(board_dir)?;
     let mut ran = 0;
     for entry in entries.iter_mut() {
-        if !entry.enabled || now < entry.next_run {
+        if !entry.enabled || now < entry.next_run || !allow(entry) {
             continue;
         }
         entry.last_run = Some(now);
@@ -344,6 +394,16 @@ pub fn run_schedule(args: &[String]) -> Result<()> {
             );
             Ok(())
         }
+        Some("trust") => {
+            let id = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: barkcli schedule trust <id>"))?;
+            if !read_schedules()?.iter().any(|e| &e.id == id) {
+                bail!("schedule '{id}' was not found");
+            }
+            let trust = trust_file().ok_or_else(|| anyhow::anyhow!("no home directory for the trust file"))?;
+            trust_schedule_at(&trust, &crate::storage::board_dir::find_project_root()?, id)?;
+            println!("{} {id} — barkcli serve will run it", style::ok("Trusted:"));
+            Ok(())
+        }
         Some("remove") | Some("rm") | Some("delete") => {
             let id = args
                 .get(1)
@@ -369,7 +429,7 @@ pub fn run_schedule(args: &[String]) -> Result<()> {
             }
         }
         _ => {
-            bail!("usage: barkcli schedule <list|add|remove|run> [args]");
+            bail!("usage: barkcli schedule <list|add|trust|remove|run> [args]");
         }
     }
 }
@@ -445,6 +505,21 @@ mod tests {
         let fri = chrono::Local.with_ymd_and_hms(2026, 12, 4, 17, 45, 0).unwrap();
         assert_eq!(expr.next_after(fri).unwrap().format("%a %H:%M").to_string(), "Mon 09:00");
         assert!(CronExpr::parse("61 * * * *").is_err());
+    }
+
+    #[test]
+    fn schedules_created_elsewhere_are_not_trusted() {
+        // A repo can ship a .board/schedules.json; serve must not auto-run it.
+        let dir = std::env::temp_dir().join(format!("bark-trust-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let trust = dir.join("trusted-schedules.json");
+        let (root_a, root_b) = (dir.join("a"), dir.join("b"));
+        assert!(!is_trusted_at(&trust, &root_a, "sched_1"));
+        trust_schedule_at(&trust, &root_a, "sched_1").unwrap();
+        assert!(is_trusted_at(&trust, &root_a, "sched_1"));
+        assert!(!is_trusted_at(&trust, &root_b, "sched_1"), "trust is per project");
+        assert!(!is_trusted_at(&trust, &root_a, "sched_2"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

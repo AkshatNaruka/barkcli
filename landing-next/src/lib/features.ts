@@ -183,7 +183,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "Interval (`--every 30m`, `1h`, `1d`) or cron (`--cron \"0 9 * * 1-5\"`, local time) schedules",
       "The first run happens at the first scheduled time, not on creation",
-      "Due schedules run inside `barkcli serve` and the desktop app every 30 seconds; `barkcli schedule run` also works on its own",
+      "Due schedules run inside `barkcli serve` and the desktop app every 30 seconds — only schedules created on this machine (others need `barkcli schedule trust <id>`); `barkcli schedule run` also works on its own",
       "Each run uses `barkcli run --yes`: worktree → test gate → merge train; failed tasks are not merged",
       "Last-run status shows passed or failed (a run with failed tasks exits non-zero), in `schedule list` and the Automations view",
       "Unknown flags are rejected instead of being added to the agent's instructions",

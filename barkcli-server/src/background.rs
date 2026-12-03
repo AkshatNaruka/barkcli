@@ -336,12 +336,14 @@ pub(crate) async fn reconcile_context_files(board_name: &Option<String>) {
     }
 }
 
-/// One scheduler pass over `board_dir` (what `barkcli serve` runs every 30 s).
+/// One scheduler pass over `board_dir` (what `barkcli serve` runs every
+/// 30 s): only schedules `allow` accepts (trusted ones) run.
 pub(crate) fn scheduler_tick(
     board_dir: &std::path::Path,
+    allow: impl Fn(&barkcli_core::commands::schedule::ScheduleEntry) -> bool,
     runner: impl FnMut(&barkcli_core::commands::schedule::ScheduleEntry) -> anyhow::Result<bool>,
 ) -> anyhow::Result<usize> {
-    barkcli_core::commands::schedule::run_due_at(board_dir, chrono::Utc::now(), runner)
+    barkcli_core::commands::schedule::run_due_filtered_at(board_dir, chrono::Utc::now(), allow, runner)
 }
 
 /// Run due schedules while the server is up, so automations need no separate
@@ -355,7 +357,22 @@ pub(crate) fn spawn_scheduler() {
                 let root = barkcli_core::storage::board_dir::find_project_root()?;
                 let board_dir = barkcli_core::storage::board_dir::find_board_dir()?;
                 let exe = barkcli_core::commands::schedule::barkcli_exe();
-                scheduler_tick(&board_dir, |entry| {
+                let trust = barkcli_core::commands::schedule::trust_file();
+                let allow = |entry: &barkcli_core::commands::schedule::ScheduleEntry| {
+                    let ok = trust.as_deref().is_some_and(|t| barkcli_core::commands::schedule::is_trusted_at(t, &root, &entry.id));
+                    if !ok {
+                        static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+                        let first = WARNED.get_or_init(Default::default).lock().map(|mut w| w.insert(entry.id.clone())).unwrap_or(false);
+                        if first {
+                            eprintln!(
+                                "schedule {} was not created on this machine; run `barkcli schedule trust {}` to let barkcli serve run it",
+                                entry.id, entry.id
+                            );
+                        }
+                    }
+                    ok
+                };
+                scheduler_tick(&board_dir, allow, |entry| {
                     let status = std::process::Command::new(&exe)
                         .args(["run", &entry.intent, "--yes", "--backend", &entry.backend, "-b", &entry.board])
                         .current_dir(&root)

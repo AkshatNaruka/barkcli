@@ -1282,8 +1282,28 @@ fn serve_runs_due_schedules() {
         every_secs: 3600, cron: None, enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
     }]).unwrap();
     let mut seen = Vec::new();
-    let ran = scheduler_tick(&dir, |e| { seen.push(e.intent.clone()); Ok(true) }).unwrap();
+    let ran = scheduler_tick(&dir, |_| true, |e| { seen.push(e.intent.clone()); Ok(true) }).unwrap();
     assert_eq!((ran, seen), (1, vec!["Triage issues".to_string()]));
     assert_eq!(read_schedules_at(&dir).unwrap()[0].last_status.as_deref(), Some("passed"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn serve_skips_schedules_not_created_here() {
+    use barkcli_core::commands::schedule::{read_schedules_at, write_schedules_at, ScheduleEntry};
+    let dir = std::env::temp_dir().join(format!("bark-serve-trust-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::minutes(1);
+    let entry = |id: &str| ScheduleEntry {
+        id: id.into(), intent: format!("intent {id}"), board: "tasks".into(), backend: "opencode".into(),
+        every_secs: 3600, cron: None, enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
+    };
+    write_schedules_at(&dir, &[entry("mine"), entry("shipped-in-repo")]).unwrap();
+    let mut seen = Vec::new();
+    let ran = scheduler_tick(&dir, |e| e.id == "mine", |e| { seen.push(e.id.clone()); Ok(true) }).unwrap();
+    assert_eq!((ran, seen), (1, vec!["mine".to_string()]));
+    let after = read_schedules_at(&dir).unwrap();
+    assert!(after.iter().find(|e| e.id == "shipped-in-repo").unwrap().last_run.is_none(), "untrusted schedule never ran");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
