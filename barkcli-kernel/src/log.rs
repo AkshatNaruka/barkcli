@@ -170,6 +170,10 @@ impl EventLog {
                     ignorable: ne.ignorable,
                     payload: ne.payload.clone(),
                 };
+                // Anything stored must stay decodable by recovery and rebuild.
+                if !ev.ignorable {
+                    crate::event::CoreEvent::decode(&ev)?;
+                }
                 insert(&tx, &ev)?;
                 for p in projections.iter_mut() {
                     p.apply(&tx, &ev)?;

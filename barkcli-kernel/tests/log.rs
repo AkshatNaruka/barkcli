@@ -75,3 +75,17 @@ fn payload_and_flags_survive_storage() {
     assert_eq!(ev.payload, ne.payload);
     assert!(ev.ts_ms > 0);
 }
+
+#[test]
+fn malformed_core_events_are_refused_on_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut log = EventLog::open(&dir.path().join("events.sqlite")).unwrap();
+    let bad_payload = NewEvent { kind: "tool/call".into(), ver: 1, ignorable: false, payload: serde_json::json!({}) };
+    assert!(log.append_batch(&[("a".into(), vec![bad_payload])], &mut []).is_err());
+    let mut too_new = CoreEvent::TurnStart { turn: 1 }.to_new().unwrap();
+    too_new.ver = barkcli_kernel::event::CORE_EVENT_VERSION + 1;
+    assert!(log.append_batch(&[("a".into(), vec![too_new])], &mut []).is_err());
+    assert_eq!(log.last_seq("a").unwrap(), 0, "rejected events must not be stored");
+    // Recovery over the session still works.
+    assert!(log.recover_session("a", &mut []).unwrap().is_empty());
+}
