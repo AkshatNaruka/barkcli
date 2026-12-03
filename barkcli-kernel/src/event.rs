@@ -116,11 +116,13 @@ pub enum CoreEvent {
     ToolCall { call_id: String, name: String, arguments: String },
     #[serde(rename = "tool/result")]
     ToolResult { call_id: String, content: String, is_error: bool, status: ToolStatus },
+    #[serde(rename = "llm/retry")]
+    LlmRetry { attempt: u32, delay_ms: u64, failure: crate::retry::LlmFailure },
 }
 
 pub const CORE_KINDS: &[&str] = &[
     "session/start", "turn/start", "turn/end", "step/start", "step/end",
-    "user/message", "assistant/attempt", "tool/call", "tool/result",
+    "user/message", "assistant/attempt", "tool/call", "tool/result", "llm/retry",
 ];
 
 impl CoreEvent {

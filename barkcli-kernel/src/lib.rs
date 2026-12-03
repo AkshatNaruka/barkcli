@@ -10,6 +10,7 @@ pub mod event;
 pub mod log;
 pub mod projection;
 pub mod recover;
+pub mod retry;
 pub mod stream;
 pub mod writer;
 
