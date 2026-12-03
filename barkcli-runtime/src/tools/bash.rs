@@ -207,30 +207,38 @@ impl BashTool {
         let mut out = Bounded::new(KEEP_EACH);
         let outcome = {
             let read = async {
-                let mut pending = String::new();
+                // Raw bytes: lines are decoded only when complete, so multi-byte
+                // characters split across reads are never corrupted.
+                let mut pending: Vec<u8> = Vec::new();
                 let mut chunk = vec![0u8; 16 * 1024];
                 loop {
                     let n = match shell.out.read(&mut chunk).await {
                         Ok(0) => {
-                            out.push(&pending);
+                            out.push(&String::from_utf8_lossy(&pending));
                             return Outcome::ShellExited;
                         }
                         Ok(n) => n,
                         Err(e) => return Outcome::Io(e.to_string()),
                     };
-                    pending.push_str(&String::from_utf8_lossy(&chunk[..n]));
-                    while let Some(nl) = pending.find('\n') {
-                        let line: String = pending.drain(..=nl).collect();
+                    pending.extend_from_slice(&chunk[..n]);
+                    while let Some(nl) = pending.iter().position(|b| *b == b'\n') {
+                        let raw: Vec<u8> = pending.drain(..=nl).collect();
+                        let line = String::from_utf8_lossy(&raw);
                         if let Some(rest) = line.strip_prefix(sentinel.as_str()) {
                             return Outcome::Done(rest.trim().parse().unwrap_or(-1));
                         }
                         out.push(&line);
                     }
                     // Sentinel lines are short and newline-terminated, so a long
-                    // partial line can never be one: flush it.
+                    // partial line can never be one: flush it up to the last
+                    // complete UTF-8 character.
                     if pending.len() > MAX_PENDING {
-                        out.push(&pending);
-                        pending.clear();
+                        let valid = match std::str::from_utf8(&pending) {
+                            Ok(_) => pending.len(),
+                            Err(e) => e.valid_up_to().max(1),
+                        };
+                        let raw: Vec<u8> = pending.drain(..valid).collect();
+                        out.push(&String::from_utf8_lossy(&raw));
                     }
                 }
             };
@@ -441,6 +449,15 @@ mod tests {
         let out = run(&t, json!({"command": "head -c 3000000 /dev/zero | tr '\\0' 'a'; echo"})).await.unwrap();
         assert!(out.len() < 12_000, "len {}", out.len());
         assert!(out.contains("omitted"));
+    }
+
+    #[tokio::test]
+    async fn multibyte_output_is_not_corrupted() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tool(dir.path());
+        // 40k multibyte characters: crosses many 16 KiB read boundaries.
+        let out = run(&t, json!({"command": "python3 -c \"print('é世🙂' * 3000)\" 2>/dev/null || printf 'é世🙂%.0s' $(seq 1 3000)"})).await.unwrap();
+        assert!(!out.contains('\u{FFFD}'), "replacement characters in output");
     }
 
     #[test]
