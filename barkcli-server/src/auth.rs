@@ -56,6 +56,23 @@ pub(crate) async fn auth_layer(
         }
     }
 
+    // DNS-rebinding guard: with no token, a page on any domain that resolves
+    // to 127.0.0.1 would otherwise pass the same-origin check below (its
+    // Origin equals its Host). Without a token, the Host must name this
+    // server: a loopback name or the configured (non-wildcard) bind host.
+    // Browsers always send Host; an absent one is a non-browser client.
+    if state.token.is_none() {
+        if let Some(host_hdr) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) {
+            if !is_allowed_host(host_hdr, &state.host) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({"error": "request Host does not name this server (set a token to serve other host names)"})),
+                )
+                    .into_response());
+            }
+        }
+    }
+
     // Same-origin check: strictly enforced whenever an Origin header is present
     // to prevent cross-origin drive-by CSRF / execution from malicious sites targeting localhost.
     if let Some(origin) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
@@ -108,6 +125,18 @@ pub(crate) fn is_allowed_origin(origin_authority: &str, host_hdr: &str, server_h
     }
 
     false
+}
+
+/// True when the `Host` header names this server: a loopback name, or the
+/// configured bind host when it is a concrete address (not 0.0.0.0 / ::).
+pub(crate) fn is_allowed_host(host_hdr: &str, server_host: &str) -> bool {
+    let (host, _) = split_host_port(host_hdr.trim());
+    let host = host.to_ascii_lowercase();
+    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]" | "::1") {
+        return true;
+    }
+    let wildcard = matches!(server_host, "0.0.0.0" | "::" | "[::]" | "");
+    !wildcard && host == server_host.to_ascii_lowercase()
 }
 
 pub(crate) fn split_host_port(authority: &str) -> (&str, Option<&str>) {

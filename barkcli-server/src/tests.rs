@@ -1142,3 +1142,48 @@ async fn usage_endpoint_reports_token_consumption_and_limits() {
     assert!(value["daily"].is_array());
     assert!(value["limits"].is_array());
 }
+
+// ── DNS rebinding (security review): without a token, the Host header must
+// name this server, not whatever domain a rebinding page resolved to us. ──
+fn exec_post(host: &str, origin: Option<&str>) -> Request {
+    let mut b = Request::builder().method("POST").uri("/api/exec").header(header::HOST, host);
+    if let Some(o) = origin {
+        b = b.header(header::ORIGIN, o);
+    }
+    b.body(axum::body::Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn dns_rebinding_host_is_rejected_without_a_token() {
+    let app = test_router(test_state(None));
+    let res = app.oneshot(exec_post("evil.com:4321", Some("http://evil.com:4321"))).await.unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let app = test_router(test_state(None));
+    let res = app.oneshot(exec_post("evil.com:4321", None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN, "no Origin (simple form post) is no excuse");
+}
+
+#[tokio::test]
+async fn loopback_hosts_are_accepted_without_a_token() {
+    for host in ["localhost:4321", "127.0.0.1:4321", "[::1]:4321"] {
+        let app = test_router(test_state(None));
+        let res = app.oneshot(exec_post(host, Some(&format!("http://{host}")))).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn token_mode_is_protected_by_the_token_not_the_host() {
+    let app = test_router(test_state(Some("s3cret")));
+    let mut req = exec_post("bark.lan:4321", Some("http://bark.lan:4321"));
+    req.headers_mut().insert(header::AUTHORIZATION, "Bearer s3cret".parse().unwrap());
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::OK);
+}
+
+#[test]
+fn allowed_host_accepts_the_configured_bind_host_but_not_a_wildcard() {
+    assert!(is_allowed_host("192.168.1.5:4321", "192.168.1.5"));
+    assert!(!is_allowed_host("evil.com:4321", "0.0.0.0"));
+    assert!(!is_allowed_host("evil.com:4321", "127.0.0.1"));
+    assert!(is_allowed_host("LOCALHOST:4321", "127.0.0.1"));
+}
