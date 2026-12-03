@@ -753,7 +753,7 @@ fn main() {
     if let Some(first) = rest.first() {
         match first.as_str() {
             "--version" | "-V" | "version" => { print_version(); return; }
-            "update" | "upgrade" => { version::do_update(); return; }
+            "update" | "upgrade" if version::is_self_update(rest) => { version::do_update(); return; }
             "config" if rest.get(1).map(|s| s.as_str()) == Some("dump") => {
                 let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
                 let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -1062,6 +1062,15 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
             let path = args.get(3).ok_or_else(|| anyhow::anyhow!("usage: barkcli spec link-code <spec-id> <req-id> <path>"))?;
             barkcli_core::commands::spec::link_code(board, spec_id, req_id, path)
         }
+        Some("link-test") => {
+            let board = args.iter().position(|s| s == "-b" || s == "--board")
+                .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
+            let usage = || anyhow::anyhow!("usage: barkcli spec link-test <spec-id> <req-id> <path>");
+            let spec_id = args.get(1).ok_or_else(usage)?;
+            let req_id = args.get(2).ok_or_else(usage)?;
+            let path = args.get(3).ok_or_else(usage)?;
+            barkcli_core::commands::spec::link_test(board, spec_id, req_id, path)
+        }
         Some("link-task") => {
             let board = args.iter().position(|s| s == "-b" || s == "--board")
                 .and_then(|i| args.get(i + 1)).map(|s| s.as_str());
@@ -1091,7 +1100,7 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
             barkcli_core::commands::spec::scan_stale(board, &files)
         }
         _ => {
-            eprintln!("usage: barkcli spec <list|show|create|update|delete|add-req|link-code|link-task|trace|coverage|scan-stale>");
+            eprintln!("usage: barkcli spec <list|show|create|update|delete|add-req|link-code|link-test|link-task|trace|coverage|scan-stale>");
             eprintln!();
             eprintln!("Commands:");
             eprintln!("  list              List all specs");
@@ -1101,6 +1110,7 @@ fn run_spec_cmd(args: &[String]) -> anyhow::Result<()> {
             eprintln!("  delete <id>       Delete a spec");
             eprintln!("  add-req <spec> <title>  Add a requirement");
             eprintln!("  link-code <spec> <req> <path>   Link code to requirement");
+            eprintln!("  link-test <spec> <req> <path>   Link a test to requirement");
             eprintln!("  link-task <spec> <req> <task>   Link task to requirement");
             eprintln!("  trace <id>        Show full traceability");
             eprintln!("  coverage          Show coverage stats");
