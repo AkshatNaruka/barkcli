@@ -6,6 +6,7 @@
 pub mod budget;
 pub mod bus;
 pub mod cancel;
+pub mod config;
 pub mod error;
 pub mod event;
 pub mod log;
