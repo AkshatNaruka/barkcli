@@ -155,6 +155,7 @@ barkcli mcp    # Start MCP JSON-RPC server on stdio
 | `barkcli status` | Cross-board column summary |
 | `barkcli validate` | Validate all `.board` files |
 | `barkcli doctor` | Validate + auto-fix |
+| `barkcli config dump --origin` | Resolved layered config with the source of each value |
 | `barkcli export <name> [json\|yaml]` | Export board to stdout |
 | `barkcli import <name> [file]` | Import board from stdin/file |
 | `barkcli today` | Agenda: overdue/today/next 7 days |

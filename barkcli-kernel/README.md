@@ -6,7 +6,7 @@ state**; everything else is derived from it.
 
 Design: [spec §3](../docs/superpowers/specs/2026-12-03-best-in-class-harness-design.md#3-architecture) ·
 evidence: [ledger §2–§3](../docs/research/2026-12-03-harness-evidence.md#2-kernel-rules-from-harness-source).
-Status: M1 in progress (core landed; services in M1b).
+Status: M1 complete (core + services). Not yet wired into the server/CLI run paths (strangler migration, spec §6.3).
 
 ## Modules
 
@@ -20,6 +20,21 @@ Status: M1 in progress (core landed; services in M1b).
 | `bus` | Never-blocking fan-out with one bounded queue per subscriber; slow subscribers are evicted |
 | `stream` | Per-session reader: catch up from the log, follow the bus, resume after eviction with no gaps/duplicates |
 | `cancel` | Cancellation tree (root → session → turn → tool) with typed causes |
+| `retry` | The only retry owner: exponential backoff with jitter, honors retry-after, `llm/retry` event |
+| `budget` | Token / USD / wall-time ledger rolled up across sub-agent trees; price table |
+| `tool` | `Tool` contract and `ToolCall` shared by built-in, MCP and out-of-process tools |
+| `registry` | Tool registry; every registration returns a `Disposer`; dispose waits for in-flight calls |
+| `spill` | Oversize output to `0600` files with opaque locators; UTF-8-safe head/tail |
+| `pipeline` | The one path every tool call takes (see below) |
+| `config` | Layered config with per-key provenance; untrusted projects cannot loosen security keys |
+| `plugin_host` | Out-of-process plugins: JSON-RPC 2.0 over stdio, versioned `hello` handshake, process-group kill |
+| `protocol` | Wire protocol v1 types; JSON Schema (`protocol/v1.schema.json`) and TS (`bindings/`) generated and CI-checked |
+
+## Tool pipeline order
+
+log `tool/call` → cancelled? → session allowlist → registry lookup → policy (allow/deny/ask) → approval
+(absent ⇒ deny) → deny-only guards → sandbox enforcement check (`None` refuses unless authorized) →
+dispatch with timeout + cancellation + panic capture → bound/spill → log `tool/result`.
 
 ## Invariants
 

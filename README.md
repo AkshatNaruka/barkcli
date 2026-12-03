@@ -379,6 +379,7 @@ Evaluation (Phase 0 eval foundation)
   barkcli verify-gate oracle pin|check | contract init | lint <files>
   barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
   barkcli acp --demo <json-rpc>  ACP v1 handshake + sessions only; prompts error until the native runtime (M2)
+  barkcli config dump --origin   Show resolved config with the layer each value came from
   barkcli claims acquire|release|plan|verify
   barkcli graph index|search|traverse|slice|mask|memory retrieve
   barkcli eval --help           Full flag reference
