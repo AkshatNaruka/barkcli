@@ -110,7 +110,7 @@ pub fn parse_args(argv: &[String]) -> Result<AgentArgs, String> {
     Ok(a)
 }
 
-fn default_db() -> PathBuf {
+pub fn default_db() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
@@ -164,8 +164,42 @@ pub async fn run_agent(a: AgentArgs) -> Result<AgentSummary, String> {
     out
 }
 
-/// Run under a caller-owned cancellation scope (used by the ACP server).
+/// A long-lived event-log writer shared by many runs (e.g. ACP sessions), so
+/// concurrent runs never contend for the exclusive writer lock.
+#[derive(Clone)]
+pub struct SharedLog {
+    pub db: PathBuf,
+    pub writer: LogWriter,
+}
+
+impl SharedLog {
+    pub async fn open(db: PathBuf) -> Result<(SharedLog, std::thread::JoinHandle<()>), String> {
+        let (writer, handle) = open_writer(db.clone()).await?;
+        Ok((SharedLog { db, writer }, handle))
+    }
+}
+
+async fn open_writer(db: PathBuf) -> Result<(LogWriter, std::thread::JoinHandle<()>), String> {
+    if let Some(parent) = db.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    // EventLog::open may wait for a finishing writer: keep it off the async worker.
+    let path = db.clone();
+    let log = tokio::task::spawn_blocking(move || EventLog::open(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("event log {}: {e}", db.display()))?;
+    let projections: Vec<Box<dyn barkcli_kernel::projection::Projection>> = vec![Box::new(barkcli_kernel::projection::FtsProjection)];
+    LogWriter::spawn(log, projections, Bus::new(256)).map_err(|e| e.to_string())
+}
+
+/// Run under a caller-owned cancellation scope, with its own writer.
 pub async fn run_agent_with(a: AgentArgs, scope: CancelScope) -> Result<AgentSummary, String> {
+    run_agent_shared(a, scope, None).await
+}
+
+/// Run under a caller-owned scope; `shared` reuses a long-lived writer.
+pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<SharedLog>) -> Result<AgentSummary, String> {
     let cwd = a.cwd.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let cwd = cwd.canonicalize().map_err(|e| format!("--cwd {}: {e}", cwd.display()))?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -205,13 +239,14 @@ pub async fn run_agent_with(a: AgentArgs, scope: CancelScope) -> Result<AgentSum
         .ok_or_else(|| format!("provider '{provider_name}' needs --model (no default model is assumed)"))?;
     let effort = a.effort.clone().or_else(|| cfg_str("model.effort")).and_then(|e| Effort::parse(&e)).unwrap_or(Effort::Max);
 
-    let db = a.db.clone().unwrap_or_else(default_db);
-    if let Some(parent) = db.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-    }
-    let log = EventLog::open(&db).map_err(|e| format!("event log {}: {e}", db.display()))?;
-    let projections: Vec<Box<dyn barkcli_kernel::projection::Projection>> = vec![Box::new(barkcli_kernel::projection::FtsProjection)];
-    let (writer, writer_thread) = LogWriter::spawn(log, projections, Bus::new(256)).map_err(|e| e.to_string())?;
+    let (db, writer, writer_thread) = match shared {
+        Some(s) => (s.db, s.writer, None),
+        None => {
+            let db = a.db.clone().unwrap_or_else(default_db);
+            let (writer, handle) = open_writer(db.clone()).await?;
+            (db, writer, Some(handle))
+        }
+    };
 
     let mut roots = vec![cwd.clone(), std::env::temp_dir()];
     roots.extend(a.writable.iter().cloned());
@@ -259,7 +294,9 @@ pub async fn run_agent_with(a: AgentArgs, scope: CancelScope) -> Result<AgentSum
     // Release the event-log writer lock before returning so the same log can be
     // reopened immediately (e.g. `--continue`).
     drop(session);
-    let _ = tokio::task::spawn_blocking(move || writer_thread.join()).await;
+    if let Some(handle) = writer_thread {
+        let _ = tokio::task::spawn_blocking(move || handle.join()).await;
+    }
     let out = out?;
     let input = out.usage.input_cached + out.usage.input_uncached;
     let cache_hit_rate = if input == 0 { 0.0 } else { out.usage.input_cached as f64 / input as f64 };

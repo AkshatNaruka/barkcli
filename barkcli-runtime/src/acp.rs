@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 
 use barkcli_kernel::cancel::{CancelCause, CancelScope};
 
-use crate::cli::{run_agent_with, AgentArgs};
+use crate::cli::{run_agent_shared, AgentArgs, SharedLog};
 
 pub const ACP_PROTOCOL_VERSION: u32 = 1;
 
@@ -74,8 +74,8 @@ async fn write<W: AsyncWrite + Unpin>(w: &Writer<W>, v: &Value) -> std::io::Resu
 }
 
 /// Run one prompt to completion (or cancellation) and send its update + result.
-async fn run_prompt<W: AsyncWrite + Unpin + Send + 'static>(id: Value, sid: String, args: AgentArgs, scope: CancelScope, sessions: Sessions, writer: Writer<W>) {
-    let result = run_agent_with(args, scope).await;
+async fn run_prompt<W: AsyncWrite + Unpin + Send + 'static>(id: Value, sid: String, args: AgentArgs, scope: CancelScope, log: SharedLog, sessions: Sessions, writer: Writer<W>) {
+    let result = run_agent_shared(args, scope, Some(log)).await;
     let reply = match result {
         Ok(summary) => {
             {
@@ -115,6 +115,9 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let writer: Writer<W> = Arc::new(Mutex::new(writer));
+    // One writer for the whole server: concurrent sessions share it.
+    let db = cfg.base.db.clone().unwrap_or_else(crate::cli::default_db);
+    let (log, log_thread) = SharedLog::open(db).await.map_err(std::io::Error::other)?;
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
     let mut tasks = Vec::new();
     let mut counter = 0u64;
@@ -126,6 +129,8 @@ where
             for t in tasks {
                 let _ = t.await;
             }
+            drop(log);
+            let _ = tokio::task::spawn_blocking(move || log_thread.join()).await;
             return Ok(());
         }
         if line.trim().is_empty() {
@@ -174,7 +179,8 @@ where
                         args.task = text;
                         args.continue_session = s.barkcli_session.clone();
                         drop(map);
-                        tasks.push(tokio::spawn(run_prompt(id.clone(), sid, args, scope, Arc::clone(&sessions), Arc::clone(&writer))));
+                        tasks.retain(|t: &tokio::task::JoinHandle<()>| !t.is_finished());
+                        tasks.push(tokio::spawn(run_prompt(id.clone(), sid, args, scope, log.clone(), Arc::clone(&sessions), Arc::clone(&writer))));
                         None
                     }
                 }
