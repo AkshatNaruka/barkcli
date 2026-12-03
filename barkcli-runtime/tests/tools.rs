@@ -176,3 +176,35 @@ async fn python_checker_does_not_execute_workspace_code() {
         assert!(err.unwrap_err().contains("syntax check failed"));
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn edits_do_not_write_through_hardlinks() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let victim = outside.path().join("victim.txt");
+    std::fs::write(&victim, "original secret").unwrap();
+    if std::fs::hard_link(&victim, r.join("link.txt")).is_err() {
+        return; // different filesystems: hardlinks impossible, nothing to test
+    }
+    let e = EditTool::new(r.clone());
+    call(&e, json!({"path": r.join("link.txt"), "old_string": "original", "new_string": "changed"})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "original secret", "the outside file must be untouched");
+    assert_eq!(std::fs::read_to_string(r.join("link.txt")).unwrap(), "changed secret");
+    let w = WriteTool::new(r.clone());
+    std::fs::hard_link(&victim, r.join("link2.txt")).unwrap();
+    call(&w, json!({"path": r.join("link2.txt"), "content": "overwritten"})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "original secret");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn edit_preserves_file_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, r) = root();
+    let p = r.join("run.sh");
+    std::fs::write(&p, "echo a\n").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    call(&EditTool::new(r.clone()), json!({"path": p, "old_string": "echo a", "new_string": "echo b"})).await.unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o755);
+}

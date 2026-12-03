@@ -169,3 +169,20 @@ async fn summary_discloses_memory_and_snapshot_is_in_system_prompt() {
     let sys = cap.bodies.lock().unwrap()[3]["system"].to_string();
     assert!(sys.contains("always run make lint") && sys.contains("project-memory"), "{sys}");
 }
+
+#[tokio::test]
+async fn network_sessions_are_not_surfaced_by_memory_search() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let (url, cap) = serve(vec![
+        text_response("a1", "fetched the quokka page"), text_response("a2", "verified"),
+        tool_response("b1", "s1", "memory_search", json!({"query": "quokka"})), text_response("b2", "x"), text_response("b3", "verified"),
+    ]).await;
+    let mut first = args(&url, dir.path());
+    first.task = "read about quokka online".into();
+    first.network = true;
+    run_agent(first).await.unwrap();
+    run_agent(args(&url, dir.path())).await.unwrap();
+    let seen = cap.bodies.lock().unwrap()[3]["messages"].to_string();
+    assert!(seen.contains("0 matches"), "content from a network session must not reach other sessions: {seen}");
+}

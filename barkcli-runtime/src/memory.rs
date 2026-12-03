@@ -345,7 +345,9 @@ impl MemorySearchTool {
         let log = EventLog::open_read_only(&self.db).map_err(|e| format!("episodic index unavailable: {e}"))?;
         let conn = log.connection();
         let mut stmt = conn
-            .prepare("SELECT DISTINCT session_id FROM events WHERE kind = 'session/start' AND json_extract(payload, '$.cwd') = ?1")
+            // Sessions that had network access may hold untrusted external
+            // content; they are never surfaced to other sessions.
+            .prepare("SELECT DISTINCT session_id FROM events WHERE kind = 'session/start' AND json_extract(payload, '$.cwd') = ?1 AND COALESCE(json_extract(payload, '$.profile'), '') NOT LIKE '%network%'")
             .map_err(|e| e.to_string())?;
         let root = self.root.to_string_lossy().to_string();
         let sessions: Vec<String> = stmt

@@ -192,21 +192,42 @@ impl EditTool {
     }
 }
 
-/// Write without following a symlink at the final component (closes the
-/// check-then-write race for an already-resolved path).
+/// Replace a file's contents atomically: write a fresh temp file in the same
+/// directory (exclusive create, no symlink following) and rename it over the
+/// target. A rename replaces the directory entry, so it never writes through
+/// a symlink or a hardlink to a file outside the workspace. Existing file
+/// permissions are preserved.
 pub(crate) async fn write_nofollow(path: &Path, content: &str) -> std::io::Result<()> {
     let path = path.to_path_buf();
     let content = content.to_string();
     tokio::task::spawn_blocking(move || {
         use std::io::Write;
+        let dir = path.parent().ok_or_else(|| std::io::Error::other("path has no parent"))?;
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let tmp = dir.join(format!(".{name}.barkcli-{nonce}.tmp"));
         let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(libc::O_NOFOLLOW);
+            opts.custom_flags(libc::O_NOFOLLOW).mode(0o644);
         }
-        opts.open(&path)?.write_all(content.as_bytes())
+        let result = (|| {
+            let mut f = opts.open(&tmp)?;
+            f.write_all(content.as_bytes())?;
+            f.sync_all()?;
+            if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                if meta.file_type().is_file() {
+                    std::fs::set_permissions(&tmp, meta.permissions())?;
+                }
+            }
+            std::fs::rename(&tmp, &path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
     })
     .await
     .map_err(std::io::Error::other)?

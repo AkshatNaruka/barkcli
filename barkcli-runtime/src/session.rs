@@ -411,7 +411,8 @@ impl NativeSession {
         let events = self.events()?;
         let turn = self.next_turn(&events);
         if !events.iter().any(|e| e.kind == "session/start") {
-            self.append(CoreEvent::SessionStart { cwd: self.tools.root.display().to_string(), profile: "native".into() }).await?;
+            let profile = if self.tools.sandbox.policy().network { "native+network" } else { "native" };
+            self.append(CoreEvent::SessionStart { cwd: self.tools.root.display().to_string(), profile: profile.into() }).await?;
         }
         self.append(CoreEvent::TurnStart { turn }).await?;
         self.append(CoreEvent::UserMessage { text: prompt.to_string() }).await?;
