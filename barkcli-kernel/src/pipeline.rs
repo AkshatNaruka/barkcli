@@ -139,16 +139,26 @@ impl ToolPipeline {
                 return deny(format!("denied: tool '{}' is outside this session's allowlist", call.name));
             }
         }
-        let Some((tool, _inflight)) = self.parts.registry.get(&call.name) else {
+        let Some((tool, inflight)) = self.parts.registry.get(&call.name) else {
             return deny(format!("unknown tool '{}'", call.name));
         };
         match self.parts.policy.decide(call) {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { reason } => return deny(format!("denied by policy: {reason}")),
             PolicyDecision::Ask => {
-                let approved = match &self.parts.approver {
-                    Some(approver) => approver.approve(call).await,
-                    None => false,
+                let Some(approver) = &self.parts.approver else {
+                    return deny("denied: approval required and not granted".into());
+                };
+                // An approval that never comes is a denial (spec §3.4).
+                let approved = tokio::select! {
+                    v = approver.approve(call) => v,
+                    _ = scope.cancelled() => {
+                        return ToolResultRecord::error(id, "aborted before dispatch".into(), ToolStatus::AbortedBeforeDispatch);
+                    }
+                    _ = inflight.scope().cancelled() => {
+                        return ToolResultRecord::error(id, "aborted before dispatch: tool unloaded".into(), ToolStatus::AbortedBeforeDispatch);
+                    }
+                    _ = tokio::time::sleep(self.parts.ceiling.timeout()) => false,
                 };
                 if !approved {
                     return deny("denied: approval required and not granted".into());
@@ -175,6 +185,7 @@ impl ToolPipeline {
                 Err(_) => Err(("tool panicked".to_string(), ToolStatus::Error)),
             },
             _ = scope.cancelled() => Err(("aborted".to_string(), ToolStatus::Aborted)),
+            _ = inflight.scope().cancelled() => Err(("aborted: tool unloaded".to_string(), ToolStatus::Aborted)),
             _ = tokio::time::sleep(timeout) => Err((format!("timed out after {timeout:?}"), ToolStatus::Error)),
         };
         match outcome {

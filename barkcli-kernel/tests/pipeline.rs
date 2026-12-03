@@ -280,3 +280,62 @@ proptest! {
         })?;
     }
 }
+
+struct NeverApprover;
+impl Approver for NeverApprover {
+    fn approve<'a>(&'a self, _c: &'a ToolCall) -> BoxFut<'a, bool> {
+        Box::pin(std::future::pending())
+    }
+}
+
+fn pipeline_with_approver(h: &Harness, approver: Arc<dyn Approver>, ceiling: SessionCeiling) -> ToolPipeline {
+    ToolPipeline::new(PipelineParts {
+        registry: Arc::clone(&h.registry),
+        policy: Arc::new(FixedPolicy(|| PolicyDecision::Ask)),
+        approver: Some(approver),
+        guards: vec![],
+        sandbox: Arc::new(FixedSandbox(Enforcement::Full)),
+        ceiling,
+        spill: Spill::new(h.db.parent().unwrap().join("spill")),
+        writer: h.writer.clone(),
+        session: "s".into(),
+    })
+}
+
+#[tokio::test]
+async fn unanswered_approval_is_a_denial_and_respects_cancellation() {
+    let mut h = harness();
+    h.add(echo());
+    let short = SessionCeiling::new(None, false, Duration::from_millis(100), 1_000);
+    let p = pipeline_with_approver(&h, Arc::new(NeverApprover), short);
+    let r = tokio::time::timeout(Duration::from_secs(5), p.call(call("echo"), &CancelScope::root())).await.expect("hung on approval").unwrap();
+    assert!(r.is_error && r.content.contains("approval"), "{}", r.content);
+
+    let long = SessionCeiling::new(None, false, Duration::from_secs(60), 1_000);
+    let p = pipeline_with_approver(&h, Arc::new(NeverApprover), long);
+    let scope = CancelScope::root();
+    let canceller = scope.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        canceller.cancel(CancelCause::User);
+    });
+    let r = tokio::time::timeout(Duration::from_secs(5), p.call(call("echo"), &scope)).await.expect("cancel ignored during approval").unwrap();
+    assert_eq!(r.status, ToolStatus::AbortedBeforeDispatch);
+}
+
+#[tokio::test]
+async fn dispose_cancels_in_flight_calls() {
+    let mut h = harness();
+    let ran = Arc::new(AtomicBool::new(false));
+    let disposer = h.registry.register(Arc::new(SlowTool(Arc::clone(&ran)))).unwrap();
+    let p = Arc::new(h.pipeline(PolicyDecision::Allow, None, vec![], Enforcement::Full, SessionCeiling::new(None, false, Duration::from_secs(60), 1_000)));
+    let p2 = Arc::clone(&p);
+    let call_task = tokio::spawn(async move { p2.call(call("slow"), &CancelScope::root()).await.unwrap() });
+    while !ran.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::timeout(Duration::from_secs(5), disposer.dispose()).await.expect("dispose waited for a 30s tool instead of cancelling it");
+    let r = call_task.await.unwrap();
+    assert_eq!(r.status, ToolStatus::Aborted);
+    let _ = &mut h.disposers;
+}

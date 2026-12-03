@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::Notify;
 
+use crate::cancel::{CancelCause, CancelScope};
 use crate::error::{KernelError, Result};
 use crate::tool::Tool;
 
@@ -15,12 +16,22 @@ struct InFlight {
     idle: Notify,
 }
 
-pub struct InFlightGuard(Arc<InFlight>);
+pub struct InFlightGuard {
+    inflight: Arc<InFlight>,
+    scope: CancelScope,
+}
+
+impl InFlightGuard {
+    /// Cancelled (cause `Disposed`) when the registration is disposed.
+    pub fn scope(&self) -> &CancelScope {
+        &self.scope
+    }
+}
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        if self.0.count.fetch_sub(1, Ordering::SeqCst) == 1 {
-            self.0.idle.notify_waiters();
+        if self.inflight.count.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.inflight.idle.notify_waiters();
         }
     }
 }
@@ -28,6 +39,7 @@ impl Drop for InFlightGuard {
 struct Entry {
     tool: Arc<dyn Tool>,
     inflight: Arc<InFlight>,
+    scope: CancelScope,
 }
 
 #[derive(Default)]
@@ -54,15 +66,19 @@ impl Registry {
             return Err(KernelError::AlreadyRegistered(name));
         }
         let inflight = Arc::new(InFlight { count: AtomicUsize::new(0), idle: Notify::new() });
-        tools.insert(name.clone(), Entry { tool, inflight: Arc::clone(&inflight) });
-        Ok(Disposer { registry: Arc::downgrade(self), name: Some(name), inflight })
+        let scope = CancelScope::root();
+        tools.insert(name.clone(), Entry { tool, inflight: Arc::clone(&inflight), scope: scope.clone() });
+        Ok(Disposer { registry: Arc::downgrade(self), name: Some(name), inflight, scope })
     }
 
     pub fn get(&self, name: &str) -> Option<(Arc<dyn Tool>, InFlightGuard)> {
         let tools = self.lock();
         let entry = tools.get(name)?;
         entry.inflight.count.fetch_add(1, Ordering::SeqCst);
-        Some((Arc::clone(&entry.tool), InFlightGuard(Arc::clone(&entry.inflight))))
+        Some((
+            Arc::clone(&entry.tool),
+            InFlightGuard { inflight: Arc::clone(&entry.inflight), scope: entry.scope.clone() },
+        ))
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -80,14 +96,17 @@ pub struct Disposer {
     registry: Weak<Registry>,
     name: Option<String>,
     inflight: Arc<InFlight>,
+    scope: CancelScope,
 }
 
 impl Disposer {
-    /// Unregister, then wait until every in-flight call has finished.
+    /// Unregister, cancel in-flight calls, then wait until they have finished
+    /// (spec §3.5: unregister → cancel → await).
     pub async fn dispose(mut self) {
         if let (Some(name), Some(reg)) = (self.name.take(), self.registry.upgrade()) {
             reg.remove(&name);
         }
+        self.scope.cancel(CancelCause::Disposed);
         loop {
             // Created before the check: notify_waiters reaches futures created earlier.
             let notified = self.inflight.idle.notified();
@@ -104,6 +123,7 @@ impl Drop for Disposer {
         if let (Some(name), Some(reg)) = (self.name.take(), self.registry.upgrade()) {
             reg.remove(&name);
         }
+        self.scope.cancel(CancelCause::Disposed);
     }
 }
 
