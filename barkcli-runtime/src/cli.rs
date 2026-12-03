@@ -251,9 +251,9 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
         }
     };
 
-    // The shell gets a fresh owner-only temp dir as TMPDIR and full writable
-    // root; the host temp dir (macOS: per-user $TMPDIR holding other apps'
-    // unix sockets) is file-writable only, its sockets unreachable.
+    // The shell gets a fresh owner-only temp dir as TMPDIR and writable root;
+    // the host temp dir (macOS: per-user $TMPDIR holding other apps' unix
+    // sockets; Linux: /tmp) is never writable from the sandbox.
     let private_tmp = PrivateTmp::create().map_err(|e| format!("cannot create private temp dir: {e}"))?;
     let policy = agent_policy(&cwd, private_tmp.path(), &a.writable, a.network);
     let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
@@ -404,14 +404,11 @@ fn sandbox_roots(cwd: &Path, private_tmp: &Path, extra: &[PathBuf]) -> Vec<PathB
     roots
 }
 
-/// The agent's sandbox policy. The host temp dir stays file-writable (macOS
-/// `mktemp` ignores `TMPDIR`) but its unix sockets are unreachable.
+/// The agent's sandbox policy. The host temp dir is not writable at all: it
+/// holds other programs' unix sockets, and write access would let one be
+/// renamed into a socket-enabled root.
 fn agent_policy(cwd: &Path, private_tmp: &Path, extra: &[PathBuf], network: bool) -> SandboxPolicy {
-    SandboxPolicy {
-        writable_roots: sandbox_roots(cwd, private_tmp, extra),
-        file_only_roots: vec![std::env::temp_dir()],
-        network,
-    }
+    SandboxPolicy { writable_roots: sandbox_roots(cwd, private_tmp, extra), network }
 }
 
 /// An owner-only (0700) temp directory removed when dropped.
@@ -458,9 +455,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_policy_keeps_host_temp_file_writable_without_sockets() {
+    fn agent_policy_never_makes_the_host_temp_dir_writable() {
         let policy = agent_policy(&PathBuf::from("/work"), &PathBuf::from("/p"), &[], false);
-        assert_eq!(policy.file_only_roots, vec![std::env::temp_dir()]);
+        assert_eq!(policy.writable_roots, vec![PathBuf::from("/work"), PathBuf::from("/p")]);
         assert!(!policy.writable_roots.contains(&std::env::temp_dir()));
     }
 

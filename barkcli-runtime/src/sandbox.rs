@@ -16,12 +16,10 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SandboxPolicy {
-    /// Writable for files, and unix sockets inside them are reachable.
+    /// Writable, and unix sockets inside them are reachable. Never a shared
+    /// directory holding other programs' sockets (e.g. the host temp dir): a
+    /// writable shared dir lets a socket be renamed into reach.
     pub writable_roots: Vec<PathBuf>,
-    /// Writable for files only: unix sockets inside stay unreachable. For
-    /// shared dirs like the macOS per-user temp dir, which holds other apps'
-    /// sockets but which `mktemp` uses regardless of `TMPDIR`.
-    pub file_only_roots: Vec<PathBuf>,
     pub network: bool,
 }
 
@@ -93,9 +91,6 @@ pub fn seatbelt_profile(policy: &SandboxPolicy) -> String {
         p.push_str(&format!("(allow network-outbound (remote unix-socket (subpath {q})))\n"));
         p.push_str(&format!("(allow network-bind (local unix-socket (subpath {q})))\n"));
     }
-    for root in &policy.file_only_roots {
-        p.push_str(&format!("(allow file-write* (subpath {}))\n", sbpl_quote(root)));
-    }
     if policy.network {
         p.push_str("(allow network-outbound (remote ip))\n(allow network-inbound (local ip))\n(allow network-bind (local ip))\n(allow system-socket)\n");
         p.push_str("(allow network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))\n");
@@ -123,9 +118,7 @@ fn bwrap_args_with(bwrap: &str, policy: &SandboxPolicy, argv: &[String]) -> Vec<
         .iter()
         .map(|s| s.to_string())
         .collect();
-    // Linux: socket dirs are already hidden by the tmpfs mounts above, so a
-    // file-only root is a plain writable bind.
-    for root in policy.writable_roots.iter().chain(&policy.file_only_roots) {
+    for root in &policy.writable_roots {
         let r = root.to_string_lossy().to_string();
         a.extend(["--bind".to_string(), r.clone(), r]);
     }
@@ -144,7 +137,6 @@ impl OsSandbox {
     pub fn detect(policy: SandboxPolicy) -> Self {
         let policy = SandboxPolicy {
             writable_roots: policy.writable_roots.iter().map(|p| canonical(p)).collect(),
-            file_only_roots: policy.file_only_roots.iter().map(|p| canonical(p)).collect(),
             network: policy.network,
         };
         let kind = if cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).is_file() {
@@ -194,47 +186,33 @@ mod tests {
     use super::*;
 
     fn policy(root: &std::path::Path, network: bool) -> SandboxPolicy {
-        SandboxPolicy { writable_roots: vec![root.to_path_buf()], network, ..Default::default() }
-    }
-
-    #[test]
-    fn file_only_roots_are_writable_but_carry_no_unix_socket_rules() {
-        let p = seatbelt_profile(&SandboxPolicy {
-            writable_roots: vec!["/w".into()],
-            file_only_roots: vec!["/host/T".into()],
-            network: false,
-        });
-        assert!(p.contains("(allow file-write* (subpath \"/host/T\"))"), "{p}");
-        assert!(!p.contains("unix-socket (subpath \"/host/T\")"), "host temp sockets must stay unreachable: {p}");
-        assert!(p.contains("unix-socket (subpath \"/w\")"), "{p}");
-        let a = bwrap_args(&SandboxPolicy { file_only_roots: vec!["/host/T".into()], ..Default::default() }, &["x".into()]).join(" ");
-        assert!(a.contains("--bind /host/T /host/T"), "{a}");
+        SandboxPolicy { writable_roots: vec![root.to_path_buf()], network }
     }
 
     #[test]
     fn seatbelt_profile_denies_writes_outside_roots_and_network() {
-        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/work/a \"b\"".into()], network: false, ..Default::default() });
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/work/a \"b\"".into()], network: false });
         assert!(p.contains("(allow file-write* (subpath \"/work/a \\\"b\\\"\"))"), "{p}");
         assert!(p.contains("(deny default)") && !p.contains("(remote ip)"), "network denied by default: {p}");
-        let open = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true, ..Default::default() });
+        let open = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
         assert!(open.contains("(allow network-outbound (remote ip))"));
     }
 
     #[test]
     fn bwrap_args_bind_roots_and_unshare_net() {
-        let a = bwrap_args(&SandboxPolicy { writable_roots: vec!["/w".into()], network: false, ..Default::default() }, &["bash".into(), "-c".into(), "ls".into()]);
+        let a = bwrap_args(&SandboxPolicy { writable_roots: vec!["/w".into()], network: false }, &["bash".into(), "-c".into(), "ls".into()]);
         let s = a.join(" ");
         assert!(s.starts_with("bwrap --ro-bind / /"), "{s}");
         assert!(s.contains("--bind /w /w"));
         assert!(s.contains("--unshare-all") && !s.contains("--share-net"));
         assert!(s.ends_with("-- bash -c ls"));
-        let net = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true, ..Default::default() }, &["x".into()]);
+        let net = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]);
         assert!(net.join(" ").contains("--share-net"));
     }
 
     #[test]
     fn unavailable_sandbox_reports_none_and_passes_argv_through() {
-        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![], network: false, ..Default::default() });
+        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![], network: false });
         assert_eq!(sb.enforcement(), Enforcement::None);
         assert_eq!(sb.wrap(&["echo".into(), "hi".into()]), vec!["echo".to_string(), "hi".to_string()]);
     }
@@ -259,7 +237,7 @@ mod tests {
 
     #[test]
     fn seatbelt_profile_is_deny_default() {
-        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/w".into()], network: true, ..Default::default() });
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec!["/w".into()], network: true });
         assert!(p.contains("(deny default)"), "{p}");
         assert!(!p.contains("(allow default)"));
         assert!(!p.contains("(remote unix-socket))"), "must not allow every unix socket: {p}");
@@ -267,25 +245,25 @@ mod tests {
 
     #[test]
     fn keychain_and_network_fetching_services_are_gated() {
-        let offline = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false, ..Default::default() });
+        let offline = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false });
         assert!(!offline.contains("SecurityServer") && !offline.contains("trustd") && !offline.contains("ocspd"), "{offline}");
-        let online = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true, ..Default::default() });
+        let online = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
         assert!(online.contains("com.apple.trustd") && !online.contains("SecurityServer"));
     }
 
     #[test]
     fn no_terminal_devices_and_host_socket_dirs_hidden() {
-        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false, ..Default::default() });
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false });
         assert!(!p.contains("ttys") && !p.contains("pseudo-tty") && !p.contains("\"/dev/tty\""), "{p}");
-        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true, ..Default::default() }, &["x".into()]).join(" ");
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]).join(" ");
         assert!(s.contains("--tmpfs /run") && s.contains("--tmpfs /var/run"), "{s}");
     }
 
     #[test]
     fn bwrap_uses_new_session_and_unshares_everything() {
-        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true, ..Default::default() }, &["x".into()]).join(" ");
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]).join(" ");
         assert!(s.contains("--new-session") && s.contains("--unshare-all") && s.contains("--share-net"), "{s}");
-        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: false, ..Default::default() }, &["x".into()]).join(" ");
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: false }, &["x".into()]).join(" ");
         assert!(s.contains("--unshare-all") && !s.contains("--share-net"), "{s}");
     }
 

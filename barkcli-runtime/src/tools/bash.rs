@@ -33,6 +33,8 @@ const MAX_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
 const MAX_PENDING: usize = 8 * 1024;
 /// Only these variables reach the sandboxed shell; secrets such as API keys
 /// and tokens are never inherited.
+const MKTEMP_SHIM: &str = r#"() { local a; for a in "$@"; do case "$a" in /*) command mktemp "$@"; return;; esac; done; command mktemp -p "$TMPDIR" "$@"; }"#;
+
 const ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TZ"];
 
 fn clamp_timeout(secs: Option<u64>) -> Duration {
@@ -174,6 +176,13 @@ impl BashTool {
         }
         if let Some(dir) = &self.tmpdir {
             cmd.env("TMPDIR", dir);
+            // macOS mktemp ignores TMPDIR (it prefers the per-user temp dir,
+            // which the sandbox does not make writable). An exported bash
+            // function adds `-p "$TMPDIR"` unless an absolute path was given;
+            // bash children inherit it.
+            if cfg!(target_os = "macos") {
+                cmd.env("BASH_FUNC_mktemp%%", MKTEMP_SHIM);
+            }
         }
         cmd.env("TERM", "dumb")
             .env("PAGER", "cat")
@@ -348,7 +357,7 @@ mod tests {
     use std::sync::Arc;
 
     fn tool(root: &std::path::Path) -> BashTool {
-        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![root.to_path_buf()], network: false, ..Default::default() });
+        let sb = OsSandbox::none(SandboxPolicy { writable_roots: vec![root.to_path_buf()], network: false });
         BashTool::new(root.to_path_buf(), Arc::new(sb))
     }
 
@@ -455,7 +464,7 @@ mod tests {
     #[tokio::test]
     async fn works_under_the_real_os_sandbox() {
         let dir = tempfile::tempdir().unwrap();
-        let sb = OsSandbox::detect(SandboxPolicy { writable_roots: vec![dir.path().to_path_buf()], network: false, ..Default::default() });
+        let sb = OsSandbox::detect(SandboxPolicy { writable_roots: vec![dir.path().to_path_buf()], network: false });
         let t = BashTool::new(dir.path().to_path_buf(), Arc::new(sb));
         let out = run(&t, json!({"command": "echo inside > a.txt && cat a.txt && git --version >/dev/null 2>&1; echo ok"})).await.unwrap();
         assert!(out.contains("inside") && out.contains("ok"), "{out}");
@@ -465,26 +474,31 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[tokio::test]
-    async fn host_temp_sockets_are_unreachable_but_mktemp_works_under_the_real_sandbox() {
+    async fn host_temp_dir_is_out_of_reach_but_mktemp_works_under_the_real_sandbox() {
         use std::os::unix::net::UnixListener;
         let work = tempfile::tempdir().unwrap();
-        let private = tempfile::tempdir_in(work.path()).unwrap();
+        let private = tempfile::tempdir().unwrap();
         let sb = OsSandbox::detect(SandboxPolicy {
-            writable_roots: vec![work.path().to_path_buf()],
-            file_only_roots: vec![std::env::temp_dir()],
-            network: false,
+            writable_roots: vec![work.path().to_path_buf(), private.path().to_path_buf()],
+            ..Default::default()
         });
         let t = BashTool::new(work.path().to_path_buf(), Arc::new(sb)).with_tmpdir(private.path().to_path_buf());
-        // macOS mktemp ignores TMPDIR and uses the per-user temp dir.
-        let out = run(&t, json!({"command": "f=$(mktemp) && echo hi > \"$f\" && cat \"$f\" && rm \"$f\""})).await.unwrap();
-        assert!(out.contains("hi"), "{out}");
-        // A host daemon's socket in the per-user temp dir must stay unreachable.
+        // Bare mktemp (and in a child bash script) lands in the private dir.
+        let out = run(&t, json!({"command": "f=$(mktemp) && g=$(bash -c 'mktemp -d') && echo hi > \"$f\" && cat \"$f\" && echo \"$f $g\""})).await.unwrap();
+        let p = format!("{}/tmp.", private.path().display());
+        assert!(out.contains("hi") && out.matches(&*p).count() == 2, "both temp paths in the private dir: {out}");
+        // A host daemon's socket in the per-user temp dir: not connectable,
+        // and cannot be moved or linked into a writable root.
         let host = tempfile::Builder::new().prefix("bk").tempdir_in(std::env::temp_dir()).unwrap();
         let sock = host.path().join("s");
         let _listener = UnixListener::bind(&sock).unwrap();
-        let probe = format!("/usr/bin/python3 -c \"import socket;s=socket.socket(socket.AF_UNIX);s.connect('{}');print('CONNECTED')\" 2>&1; true", sock.display());
+        let probe = format!(
+            "mv '{s}' ./moved 2>&1; ln '{s}' ./linked 2>&1; /usr/bin/python3 -c \"import socket\nfor p in ['{s}','moved','linked']:\n  try:\n    s=socket.socket(socket.AF_UNIX);s.connect(p);print('CONNECTED',p)\n  except Exception: pass\" 2>&1; true",
+            s = sock.display()
+        );
         let out = run(&t, json!({"command": probe})).await.unwrap_or_else(|e| e);
         assert!(!out.contains("CONNECTED"), "{out}");
+        assert!(sock.exists(), "socket must not have been moved: {out}");
     }
 
     #[tokio::test]
