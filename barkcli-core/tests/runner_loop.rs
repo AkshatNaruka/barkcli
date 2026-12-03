@@ -146,6 +146,20 @@ exit 0
             && g_ok_pass(t));
     assert!(gate_ran, "gate must run and pass");
 
+    // Receipts name the backend that actually ran (launch Wave 0): with
+    // BARKCLI_AGENT_CMD set that is the script, never a detected CLI.
+    let receipts: Vec<_> = std::fs::read_dir(root.join(".board/receipts"))
+        .expect("a merged task writes receipts")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    assert!(!receipts.is_empty(), "a merged task writes a receipt");
+    for p in &receipts {
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        assert_eq!(v["agent"]["provider"], "agent-cmd", "receipt names the backend that ran: {}", p.display());
+    }
+
     // History shows the merge on main.
     let log = String::from_utf8(
         std::process::Command::new("git")

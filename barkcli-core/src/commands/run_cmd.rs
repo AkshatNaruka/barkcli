@@ -2084,6 +2084,22 @@ fn run_verifier(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Whether `BARKCLI_AGENT_CMD` drives this run (the same check backend
+/// selection uses).
+fn agent_cmd_injected() -> bool {
+    std::env::var("BARKCLI_AGENT_CMD").is_ok_and(|c| !c.trim().is_empty())
+}
+
+/// The backend that actually runs a task, for receipts and records:
+/// `agent-cmd` when a script is injected (even if a CLI is also installed),
+/// else the session backend, else `human`.
+fn provider_label(injected: bool, backend: Option<&SessionBackend>) -> String {
+    if injected {
+        return "agent-cmd".to_string();
+    }
+    backend.map(|b| b.as_str().to_string()).unwrap_or_else(|| "human".to_string())
+}
+
 fn write_merge_receipt(
     root: &Path,
     board_name: &str,
@@ -2109,7 +2125,7 @@ fn write_merge_receipt(
         run_id: None,
         thread_id: None,
         agent: AgentEvidence {
-            provider: session.backend.as_str().to_string(),
+            provider: provider_label(agent_cmd_injected(), Some(&session.backend)),
             model: None,
             role: task.metadata.role.clone(),
             agent_id: Some(session.agent_id.clone()),
