@@ -602,7 +602,7 @@
     ]
   },
   "modern-analytics": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "web/src/components/ReportsView.tsx",
       "barkcli-cli/src/report.rs"
@@ -610,14 +610,25 @@
     "tests": [
       {
         "file": "web/src/components/ReportsView.test.tsx",
+        "name": "donut includes every priority"
+      },
+      {
+        "file": "web/src/components/ReportsView.test.tsx",
+        "name": "tooltip uses theme colors"
+      },
+      {
+        "file": "web/src/components/ReportsView.test.tsx",
         "name": "toggles chart view mode between All, Cards, and Effort"
       },
       {
         "file": "web/src/components/ReportsView.test.tsx",
-        "name": "renders priority distribution breakdown"
+        "name": "renders executive delivery metrics and chart sections"
+      },
+      {
+        "file": "barkcli-cli/src/report.rs",
+        "name": "report_since_filters_and_prints_rates"
       }
-    ],
-    "gap": "The web Reports surface matches the claims. `barkcli report` prints a markdown Board Report table (Completed/In Progress/Blocked/To Do), not 'Completion Rate / Delivered Effort'. The sub-millisecond claim is unmeasured."
+    ]
   },
   "worktree-cleanup": {
     "status": "shipped",

@@ -628,41 +628,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Modern Delivery Analytics",
     category: "Metrics & Throughput",
     description:
-      "Interactive column throughput and effort metrics with SVG linear gradients, view filters (All, Cards, Effort), glassmorphic tooltips, and Donut priority charts with centered totals.",
-    code: "$ barkcli report # or view Reports surface in app",
+      "See what got delivered: cards and effort per column, a priority breakdown, and a terminal report with completion rate and delivered effort for any time window.",
+    code: "$ barkcli report 7d",
     gradient: "from-emerald-500/20 to-indigo-500/20",
     iconName: "BarChart3",
     overview:
-      "Bark delivers executive-grade delivery metrics designed for modern engineering teams and autonomous fleets. The Reports surface provides real-time throughput analysis, story point effort distributions, priority breakdowns, and completion velocity with responsive dark-mode styling.",
+      "The Reports view in the web and desktop app charts cards and effort points per column (switch between All, Cards and Effort) and a donut of cards by priority that includes every priority on the board. `barkcli report [since]` prints the same numbers in the terminal for a window like `7d`, `2w` or a date: the cards completed in that window, the effort they delivered, and the board's completion rate. Everything is computed from your board files.",
     capabilities: [
-      "Interactive dual-gradient Column Throughput & Effort Chart (emerald cards, indigo story points)",
-      "Segmented view mode filters (All, Cards, Effort) to drill into volume vs complexity",
-      "Custom glassmorphic tooltips displaying percentage shares of board totals and average complexity per card",
-      "Modern Donut Priority Distribution chart with dynamic centered card count labels",
-      "Zero-glare dark-mode cursor highlight eliminating light-theme hover artifacts",
+      "Column chart of cards and effort points, with All / Cards / Effort views",
+      "Priority donut and legend built from every priority on the board (critical, high, custom ones), in theme colors",
+      "`barkcli report [since]` — window as `7d`, `2w`, `7 days ago` or a date; lists only cards completed in it",
+      "Completion rate and delivered effort in the report, and in `--json` for scripts",
+      "`barkcli report --sprint <name>` shows a sprint's effort burndown",
     ],
     cliExamples: [
       {
-        cmd: "barkcli report",
-        desc: "Generate terminal delivery and throughput report.",
-      },
-      {
-        cmd: "barkcli serve --open # navigate to Reports",
-        desc: "View interactive graphical delivery analytics in web/desktop app.",
+        cmd: "barkcli report 7d",
+        desc: "What got done this week, with completion rate and delivered effort.",
+        setup: ['barkcli add "Ship the health endpoint" -c done --effort 3'],
       },
     ],
     architecture: [
       {
-        title: "Real-Time Aggregation Engine",
-        description: "Computes column card throughput, total and completed story points, and priority counts directly from YAML boards.",
+        title: "Board-file aggregation",
+        description: "Counts and effort come straight from the `.board` YAML; a card counts as completed in a window when it is in done and was last updated inside it.",
       },
       {
-        title: "T3-Style Visual Aesthetics",
-        description: "Utilizes Recharts with SVG linear gradient fills, rounded caps, segmented pills, and dark-theme rgba cursor boundaries.",
-      },
-      {
-        title: "Story Point Velocity & Ratio Analysis",
-        description: "Calculates live complexity ratios (average points per card) to help engineering leads identify bloated epics.",
+        title: "Theme-aware charts",
+        description: "Recharts with colors from the app's theme variables, so charts and tooltips follow light and dark themes.",
       },
     ],
     docsHref: "/docs/web-app-guide",

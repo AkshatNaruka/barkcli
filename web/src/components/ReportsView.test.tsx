@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ReportsView } from "./ReportsView";
+import { ReportsView, PieTooltip, priorityDistribution } from "./ReportsView";
 import type { Board as BoardType, Sprint } from "../lib/types";
 
 vi.mock("../lib/api", () => ({
@@ -122,8 +122,29 @@ describe("ReportsView", () => {
       render(<ReportsView board={mockBoard} sprints={mockSprints} />);
     });
 
-    expect(screen.getByText(/High \(/i)).toBeInTheDocument();
-    expect(screen.getByText(/Med \(/i)).toBeInTheDocument();
-    expect(screen.getByText(/Low \(/i)).toBeInTheDocument();
+    expect(screen.getByText(/^High \(/)).toBeInTheDocument();
+    expect(screen.getByText(/^Medium \(/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Low \(/)).toBeNull(); // only priorities present on the board
+  });
+
+  it("donut includes every priority", async () => {
+    const dist = priorityDistribution({ medium: 3, critical: 1, high: 2, someday: 1, low: 0 });
+    expect(dist.map((d) => d.name)).toEqual(["Critical", "High", "Medium", "Someday"]);
+    expect(dist.reduce((n, d) => n + d.value, 0)).toBe(7);
+    const board = { ...mockBoard, cards: [...mockBoard.cards, { ...mockBoard.cards[0], id: "c3", priority: "critical" }] };
+    await act(async () => {
+      render(<ReportsView board={board} sprints={mockSprints} />);
+    });
+    expect(screen.getByText("Critical (1)")).toBeInTheDocument();
+  });
+
+  it("tooltip uses theme colors", () => {
+    const { container } = render(
+      <PieTooltip active payload={[{ name: "High", value: 2, payload: { color: "var(--priority-high)" } }]} />
+    );
+    const box = container.firstElementChild as HTMLElement;
+    expect(box.className).not.toMatch(/#[0-9a-f]{6}/i);
+    expect(box.className).toContain("bg-surface");
+    expect(container.innerHTML).toContain("var(--priority-high)");
   });
 });
