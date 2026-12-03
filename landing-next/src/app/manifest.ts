@@ -11,8 +11,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "The management layer for AI agents — intent, plans, isolated worktrees, a test gate, and a merge train. CLI, terminal UI, and web app — one binary, no cloud.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0A0A0A",
-    theme_color: "#8B5E3C",
+    background_color: "#0b0c0e",
+    theme_color: "#0B0C0E",
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },

@@ -96,7 +96,7 @@ export const integrations: Integration[] = [
       "Integrate barkcli with OpenCode via MCP so an OpenCode session can read tasks, claim work, update progress, and run orchestration cycles from inside your repo.",
     icon: "AI",
     logo: "/logos/opencode.svg",
-    brandColor: "#D99C57",
+    brandColor: "#f2a93b",
     setupSteps: [
       "Install barkcli and run `barkcli init` in your repo",
       "Add barkcli as an MCP server in your OpenCode config",

@@ -77,9 +77,9 @@ export default async function FeatureDetailPage({ params }: PageProps) {
   const nextFeature = currentIndex < FEATURES_DATA.length - 1 ? FEATURES_DATA[currentIndex + 1] : null;
 
   return (
-    <div className="min-h-screen bg-[#060709] text-white selection:bg-[#B8845C]/30 selection:text-white">
+    <div className="min-h-screen bg-[#0b0c0e] text-white selection:bg-[#f2a93b]/30 selection:text-white">
       {/* Navigation Bar */}
-      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#060709]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#0b0c0e]/85 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/#features" className="flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors">
             <ArrowLeft className="w-4 h-4" />
@@ -87,12 +87,12 @@ export default async function FeatureDetailPage({ params }: PageProps) {
           </Link>
 
           <div className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#B8845C]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#f2a93b]" />
             <Link href="/" className="font-semibold tracking-tight text-white hover:text-white/80">
               barkcli
             </Link>
             <span className="text-white/30">/</span>
-            <Link href="/features" className="text-xs font-mono text-[#E5AA7A] hover:underline">
+            <Link href="/features" className="text-xs font-mono text-[#f5bd63] hover:underline">
               features
             </Link>
             <span className="text-white/30">/</span>
@@ -116,13 +116,13 @@ export default async function FeatureDetailPage({ params }: PageProps) {
       <section className="pt-20 pb-16 px-6 relative overflow-hidden">
         <div className="absolute inset-0 bg-radial-gradient pointer-events-none opacity-40" />
         <div className="max-w-4xl mx-auto relative z-10 text-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[#B8845C]/30 bg-[#B8845C]/10 text-xs font-mono text-[#E5AA7A] mb-6">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#E5AA7A]" />
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[#f2a93b]/30 bg-[#f2a93b]/10 text-xs font-mono text-[#f5bd63] mb-6">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#f5bd63]" />
             {feature.category.toUpperCase()}
           </div>
 
-          <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 mx-auto flex items-center justify-center mb-6 shadow-xl shadow-[#B8845C]/10">
-            <Icon className="w-8 h-8 text-[#B8845C]" />
+          <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 mx-auto flex items-center justify-center mb-6 shadow-xl shadow-[#f2a93b]/10">
+            <Icon className="w-8 h-8 text-[#f2a93b]" />
           </div>
 
           <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white mb-6">
@@ -141,7 +141,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
           </p>
 
           {/* Quick Terminal Snippet */}
-          <div className="max-w-xl mx-auto bg-black/60 border border-white/15 rounded-xl p-3 sm:p-4 text-left font-mono text-xs sm:text-sm text-[#E5AA7A] flex items-center justify-between shadow-2xl backdrop-blur-md">
+          <div className="max-w-xl mx-auto bg-black/60 border border-white/15 rounded-xl p-3 sm:p-4 text-left font-mono text-xs sm:text-sm text-[#f5bd63] flex items-center justify-between shadow-2xl backdrop-blur-md">
             <span className="truncate">{feature.code}</span>
             <span className="text-white/30 text-[11px] ml-2 shrink-0">Terminal</span>
           </div>
@@ -153,7 +153,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
         {/* Deep Overview */}
         <section className="border border-white/10 rounded-2xl p-8 bg-white/[0.02] backdrop-blur-sm">
           <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <Cpu className="w-5 h-5 text-[#B8845C]" />
+            <Cpu className="w-5 h-5 text-[#f2a93b]" />
             Architecture Overview
           </h2>
           <p className="text-white/70 leading-relaxed text-base mb-6">
@@ -173,7 +173,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
         {/* Key Capabilities */}
         <section className="border border-white/10 rounded-2xl p-8 bg-white/[0.02] backdrop-blur-sm">
           <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-            <Code2 className="w-5 h-5 text-[#B8845C]" />
+            <Code2 className="w-5 h-5 text-[#f2a93b]" />
             Key Capabilities
           </h2>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -189,7 +189,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
         {/* CLI Usage & Live Outputs */}
         <section className="border border-white/10 rounded-2xl p-8 bg-white/[0.02] backdrop-blur-sm">
           <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-            <Terminal className="w-5 h-5 text-[#B8845C]" />
+            <Terminal className="w-5 h-5 text-[#f2a93b]" />
             Command Line Workflows
           </h2>
           <div className="space-y-6">
@@ -200,7 +200,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
                   <span className="text-white/30 font-mono">Example #{i + 1}</span>
                 </div>
                 <div className="p-4 space-y-2">
-                  <div className="text-[#E5AA7A] font-semibold">$ {ex.cmd}</div>
+                  <div className="text-[#f5bd63] font-semibold">$ {ex.cmd}</div>
                   {ex.output && (
                     <pre className="text-white/60 whitespace-pre-wrap leading-relaxed border-t border-white/5 pt-2 font-mono">
                       {ex.output}
@@ -213,14 +213,14 @@ export default async function FeatureDetailPage({ params }: PageProps) {
         </section>
 
         {/* Documentation Link Callout */}
-        <div className="flex flex-col sm:flex-row items-center justify-between p-6 rounded-2xl border border-[#B8845C]/30 bg-[#B8845C]/10 gap-4">
+        <div className="flex flex-col sm:flex-row items-center justify-between p-6 rounded-2xl border border-[#f2a93b]/30 bg-[#f2a93b]/10 gap-4">
           <div>
             <div className="font-semibold text-white text-base mb-1">Want to dive deeper into the code?</div>
             <div className="text-xs text-white/60">Read technical guides, MCP schemas, and configuration options.</div>
           </div>
           <Link
             href={feature.docsHref}
-            className="px-4 py-2 bg-[#B8845C] hover:bg-[#a5764f] text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
+            className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
           >
             <span>Read Docs</span>
             <ExternalLink className="w-3.5 h-3.5" />

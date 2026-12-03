@@ -474,6 +474,12 @@ heuristic fallback) · `--bug` / `--feature` · `--test-cmd <cmd>` (override gat
 detection) · `--max-minutes` / `--idle-minutes` / `--max-attempts` · `--no-spec`
 · `--dry-run` · `--json`.
 
+The gate passes exactly when the test command exits 0 (gate v2 runs it with
+no retry and no cache). A suite is killed, and the gate fails, only after
+`timeout_secs` when you set it in `.board/gate.json`; otherwise a 2-hour guard
+stops a truly hung suite. When the runner reports zero executed tests, the gate still follows the
+exit code but appends a `note (gate v2): zero tests ran` line.
+
 Set `BARKCLI_AGENT_CMD="<script>"` to drive tasks with any command instead of a
 detected backend — the script runs inside the worktree with the prompt-file
 path as `$1` (also exposed as `BARKCLI_PROMPT_FILE`).

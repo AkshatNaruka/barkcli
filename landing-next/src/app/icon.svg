@@ -3,7 +3,7 @@
     <!-- Dark Obsidian Canvas Gradient -->
     <linearGradient id="bark-bg" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#181A20"/>
-      <stop offset="100%" stop-color="#0A0B0E"/>
+      <stop offset="100%" stop-color="#0b0c0e"/>
     </linearGradient>
 
     <!-- Squircle Subtle Bevel Rim -->
@@ -15,14 +15,14 @@
 
     <!-- Warm Caramel / Amber App Accent Gradient -->
     <linearGradient id="bark-accent" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#E5AA7A"/>
-      <stop offset="100%" stop-color="#B8845C"/>
+      <stop offset="0%" stop-color="#f5bd63"/>
+      <stop offset="100%" stop-color="#f2a93b"/>
     </linearGradient>
 
     <!-- Core Ambient Glow -->
     <radialGradient id="bark-glow" cx="50%" cy="48%" r="48%">
-      <stop offset="0%" stop-color="#B8845C" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#B8845C" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#f2a93b" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f2a93b" stop-opacity="0"/>
     </radialGradient>
   </defs>
 
@@ -31,7 +31,7 @@
   <rect x="1" y="1" width="98" height="98" rx="22" fill="url(#bark-glow)"/>
   <rect x="1" y="1" width="98" height="98" rx="22" stroke="url(#bark-rim)" stroke-width="1.4"/>
 
-  <!-- Minimalist Professional Dog Outline (App Accent Color #B8845C) -->
+  <!-- Minimalist Professional Dog Outline (App Accent Color #f2a93b) -->
   <g stroke="url(#bark-accent)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
     <!-- Head Crown -->
     <path d="M 30 25 C 42 18, 58 18, 70 25" />

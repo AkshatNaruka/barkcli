@@ -49,7 +49,7 @@ export default function OgImage() {
             width: 440,
             height: 440,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(184, 132, 92, 0.18) 0%, rgba(184, 132, 92, 0) 70%)",
+            background: "radial-gradient(circle, rgba(242, 169, 59, 0.18) 0%, rgba(242, 169, 59, 0) 70%)",
           }}
         />
 
@@ -65,7 +65,7 @@ export default function OgImage() {
               height={280}
               style={{
                 borderRadius: 62,
-                boxShadow: "0 28px 60px -12px rgba(0,0,0,0.85), 0 0 35px rgba(184, 132, 92, 0.25)",
+                boxShadow: "0 28px 60px -12px rgba(0,0,0,0.85), 0 0 35px rgba(242, 169, 59, 0.25)",
               }}
             />
           ) : (
@@ -75,7 +75,7 @@ export default function OgImage() {
                 height: 280,
                 borderRadius: 62,
                 backgroundColor: "#181A20",
-                border: "2px solid rgba(184, 132, 92, 0.4)",
+                border: "2px solid rgba(242, 169, 59, 0.4)",
               }}
             />
           )}
@@ -98,9 +98,9 @@ export default function OgImage() {
                   alignItems: "center",
                   padding: "6px 14px",
                   borderRadius: 9999,
-                  backgroundColor: "rgba(184, 132, 92, 0.12)",
-                  border: "1px solid rgba(184, 132, 92, 0.3)",
-                  color: "#E5AA7A",
+                  backgroundColor: "rgba(242, 169, 59, 0.12)",
+                  border: "1px solid rgba(242, 169, 59, 0.3)",
+                  color: "#f5bd63",
                   fontSize: 15,
                   fontWeight: 600,
                   letterSpacing: 0.8,

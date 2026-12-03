@@ -80,9 +80,9 @@ git push`}</code></pre>
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">
         <h3 className="mb-2 text-lg font-semibold">Related</h3>
         <div className="flex gap-4 text-sm">
-          <Link href="/docs/commands/init" className="text-[#B8845C] hover:underline">init command</Link>
-          <Link href="/docs/concepts/boards" className="text-[#B8845C] hover:underline">Boards</Link>
-          <Link href="/docs/advanced" className="text-[#B8845C] hover:underline">Advanced</Link>
+          <Link href="/docs/commands/init" className="text-[#f2a93b] hover:underline">init command</Link>
+          <Link href="/docs/concepts/boards" className="text-[#f2a93b] hover:underline">Boards</Link>
+          <Link href="/docs/advanced" className="text-[#f2a93b] hover:underline">Advanced</Link>
         </div>
       </div>
     </>

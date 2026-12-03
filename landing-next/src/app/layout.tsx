@@ -1,23 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, Italiana, Marck_Script } from "next/font/google";
+import { Schibsted_Grotesk, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+// One sans family for display and body; a mono for code and the run log.
+const sans = Schibsted_Grotesk({
+  variable: "--font-schibsted",
   subsets: ["latin"],
+  display: "swap",
 });
 
-const italiana = Italiana({
-  weight: "400",
-  variable: "--font-italiana",
+const mono = JetBrains_Mono({
+  variable: "--font-jetbrains",
   subsets: ["latin"],
-});
-
-const marck = Marck_Script({
-  weight: "400",
-  variable: "--font-marck",
-  subsets: ["latin"],
+  display: "swap",
 });
 
 const SITE_URL = "https://akshatnaruka.github.io/barkcli";
@@ -109,7 +105,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#8B5E3C",
+  themeColor: "#0B0C0E",
 };
 
 const structuredData = {
@@ -247,12 +243,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${manrope.variable} ${italiana.variable} ${marck.variable}`}
+      className={`${sans.variable} ${mono.variable}`}
     >
       <head>
         <link rel="canonical" href={SITE_URL} />
-        <meta name="theme-color" content="#8B5E3C" />
-        <meta name="msapplication-TileColor" content="#8B5E3C" />
+        <meta name="theme-color" content="#0B0C0E" />
+        <meta name="msapplication-TileColor" content="#0B0C0E" />
       </head>
       <body>
         <script

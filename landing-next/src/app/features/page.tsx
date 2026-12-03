@@ -50,14 +50,14 @@ export default function FeaturesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060709] text-white selection:bg-[#B8845C]/30 selection:text-white">
+    <div className="min-h-screen bg-[#0b0c0e] text-white selection:bg-[#f2a93b]/30 selection:text-white">
       {/* Navigation */}
-      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#060709]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#0b0c0e]/85 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#B8845C] shadow-[0_0_10px_#B8845C]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#f2a93b] shadow-[0_0_10px_#f2a93b]" />
             <span className="font-semibold tracking-tight text-lg text-white">barkcli</span>
-            <span className="text-[11px] font-mono uppercase tracking-widest px-2 py-0.5 rounded border border-[#B8845C]/30 text-[#E5AA7A] bg-[#B8845C]/10">
+            <span className="text-[11px] font-mono uppercase tracking-widest px-2 py-0.5 rounded border border-[#f2a93b]/30 text-[#f5bd63] bg-[#f2a93b]/10">
               features
             </span>
           </Link>
@@ -95,7 +95,7 @@ export default function FeaturesPage() {
       <section className="pt-20 pb-16 px-6 text-center relative overflow-hidden">
         <div className="absolute inset-0 bark-radial-glow pointer-events-none" />
         <div className="max-w-4xl mx-auto relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#B8845C]/30 bg-[#B8845C]/10 text-xs font-mono text-[#E5AA7A] mb-6">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#f2a93b]/30 bg-[#f2a93b]/10 text-xs font-mono text-[#f5bd63] mb-6">
             CAPABILITIES & ARCHITECTURE
           </div>
           <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-white mb-6">
@@ -110,7 +110,7 @@ export default function FeaturesPage() {
               <Link
                 key={feat.slug}
                 href={`/features/${feat.slug}`}
-                className="text-xs font-mono px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[#B8845C]/40 hover:text-[#E5AA7A] transition-all flex items-center gap-1.5"
+                className="text-xs font-mono px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[#f2a93b]/40 hover:text-[#f5bd63] transition-all flex items-center gap-1.5"
               >
                 <span>{feat.title}</span>
                 {claimFor(feat.slug).status !== "shipped" && (
@@ -118,7 +118,7 @@ export default function FeaturesPage() {
                     {claimFor(feat.slug).status === "partial" ? "Partial" : `Planned · ${claimFor(feat.slug).milestone}`}
                   </span>
                 )}
-                <span className="text-[#B8845C]">→</span>
+                <span className="text-[#f2a93b]">→</span>
               </Link>
             ))}
           </div>
@@ -131,7 +131,7 @@ export default function FeaturesPage() {
         <section id="collective-memory" className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="flex flex-col lg:flex-row gap-8 lg:items-center justify-between">
             <div className="max-w-xl">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
                 <Brain className="w-4 h-4" />
                 <span>PERSISTENT CONTEXT</span>
               </div>
@@ -164,9 +164,9 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli memory search \"auth errors\"" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli analyze && barkcli contribute --title &quot;oauth retry pattern&quot; --kind hypothesis</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli analyze && barkcli contribute --title &quot;oauth retry pattern&quot; --kind hypothesis</p>
               <p className="text-white/50 mb-3">✓ Node recorded with SHA and acceptance score</p>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli memory search &quot;auth errors&quot;</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli memory search &quot;auth errors&quot;</p>
               <p className="text-emerald-400">Match (0.91): OAuth token refresh race condition resolved by worktree #4a</p>
             </div>
           </div>
@@ -176,7 +176,7 @@ export default function FeaturesPage() {
         <section id="mind" className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="flex flex-col lg:flex-row gap-8 lg:items-center justify-between">
             <div className="max-w-xl">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
                 <Sparkles className="w-4 h-4" />
                 <span>COMPILED SNAPSHOT</span>
               </div>
@@ -209,7 +209,7 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli mind sync && barkcli overview" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli mind sync && barkcli overview</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli mind sync && barkcli overview</p>
               <p className="text-white/70">Health: 94% · 3 Active Worktrees · 1 Awaiting Review</p>
               <p className="text-white/50">Next suggested action: review the API endpoint card</p>
             </div>
@@ -220,7 +220,7 @@ export default function FeaturesPage() {
         <section id="automations" className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="flex flex-col lg:flex-row gap-8 lg:items-center justify-between">
             <div className="max-w-xl">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
                 <Clock className="w-4 h-4" />
                 <span>AUTONOMOUS SCHEDULING</span>
               </div>
@@ -249,7 +249,7 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli schedule add \"summarize the README\" --every 1h" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli schedule add &quot;clean dead dependencies&quot; --every 24h</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli schedule add &quot;clean dead dependencies&quot; --every 24h</p>
               <p className="text-emerald-400">✓ Scheduled automation registered (.board/automations.json)</p>
               <p className="text-white/50">Next execution in 23h 59m</p>
             </div>
@@ -260,7 +260,7 @@ export default function FeaturesPage() {
         <section id="skills" className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="flex flex-col lg:flex-row gap-8 lg:items-center justify-between">
             <div className="max-w-xl">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
                 <Layers className="w-4 h-4" />
                 <span>ECOSYSTEM INTEGRATIONS</span>
               </div>
@@ -289,9 +289,9 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli skills install owner/repo && barkcli tools list" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli skills install rust-lang/clippy-fix</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli skills install rust-lang/clippy-fix</p>
               <p className="text-white/70">✓ Verified SHA-256 and locked into .board/skills.lock</p>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli tools list</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli tools list</p>
               <p className="text-emerald-400">{MCP_TOOL_COUNT} MCP tools active across stdio & HTTP</p>
             </div>
           </div>
@@ -301,7 +301,7 @@ export default function FeaturesPage() {
         <section id="quick-open" className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="flex flex-col lg:flex-row gap-8 lg:items-center justify-between">
             <div className="max-w-xl">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
                 <Search className="w-4 h-4" />
                 <span>CODE GRAPH</span>
               </div>
@@ -312,28 +312,28 @@ export default function FeaturesPage() {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-lg bg-white/5 border border-white/10">
                   <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                    <GitBranch className="w-3.5 h-3.5 text-[#E5AA7A]" />
+                    <GitBranch className="w-3.5 h-3.5 text-[#f5bd63]" />
                     Call Graphs
                   </div>
                   <div className="text-white/60">Cross-file dependency mapping</div>
                 </div>
                 <div className="p-3 rounded-lg bg-white/5 border border-white/10">
                   <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                    <TestTube className="w-3.5 h-3.5 text-[#E5AA7A]" />
+                    <TestTube className="w-3.5 h-3.5 text-[#f5bd63]" />
                     Test Mapping
                   </div>
                   <div className="text-white/60">Automatic test-to-spec linkage</div>
                 </div>
                 <div className="p-3 rounded-lg bg-white/5 border border-white/10">
                   <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-[#E5AA7A]" />
+                    <Zap className="w-3.5 h-3.5 text-[#f5bd63]" />
                     Complexity Score
                   </div>
                   <div className="text-white/60">Cognitive & cyclomatic metrics</div>
                 </div>
                 <div className="p-3 rounded-lg bg-white/5 border border-white/10">
                   <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                    <TrendingUp className="w-3.5 h-3.5 text-[#E5AA7A]" />
+                    <TrendingUp className="w-3.5 h-3.5 text-[#f5bd63]" />
                     Risk Analysis
                   </div>
                   <div className="text-white/60">Calculated change impact</div>
@@ -350,7 +350,7 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli code \"auth\"" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli code &quot;verify_token&quot;</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli code &quot;verify_token&quot;</p>
               <p className="text-white/70">src/auth/token.rs:42: fn verify_token(raw: &amp;str) -&gt; Result&lt;Claims&gt;</p>
               <p className="text-white/50">Called by: 4 functions · Covered by: tests/auth_test.rs</p>
             </div>
@@ -394,10 +394,10 @@ export default function FeaturesPage() {
                   {copiedCode === "barkcli brain stats" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli brain stats</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli brain stats</p>
               <p className="text-white/70">Nodes: 64 | Edges: 200 (subsystems: 8, modules: 5)</p>
               <p className="text-cyan-400 mb-3">Invariants: Isolated Worktrees, Local-First, Merge Train</p>
-              <p className="text-[#E5AA7A] mb-2">$ barkcli serve --open # View Brain (3D)</p>
+              <p className="text-[#f5bd63] mb-2">$ barkcli serve --open # View Brain (3D)</p>
               <p className="text-white/50">✓ Interactive force-directed 3D explorer launched</p>
             </div>
           </div>
@@ -440,7 +440,7 @@ export default function FeaturesPage() {
                   {copiedCode === "git push origin master" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-[#E5AA7A] mb-2">$ git push origin master</p>
+              <p className="text-[#f5bd63] mb-2">$ git push origin master</p>
               <p className="text-white/70">→ Auto-release workflow triggered on master</p>
               <p className="text-emerald-400 mb-2">✓ Version bumped: v0.4.2 → v0.4.3</p>
               <p className="text-white/50">✓ Binaries, Bark.app bundle & release notes published</p>
@@ -451,7 +451,7 @@ export default function FeaturesPage() {
         {/* Multi-Surface Experience */}
         <section className="p-8 md:p-10 rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-sm relative overflow-hidden">
           <div className="max-w-3xl mb-8">
-            <div className="flex items-center gap-2 text-xs font-mono text-[#D4A574] mb-3">
+            <div className="flex items-center gap-2 text-xs font-mono text-[#f5bd63] mb-3">
               <Laptop className="w-4 h-4" />
               <span>EVERY SURFACE</span>
             </div>
@@ -462,7 +462,7 @@ export default function FeaturesPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Laptop className="w-4 h-4" />
                 Native macOS Client
               </div>
@@ -471,7 +471,7 @@ export default function FeaturesPage() {
               </p>
             </div>
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Globe className="w-4 h-4" />
                 Web Application
               </div>
@@ -480,7 +480,7 @@ export default function FeaturesPage() {
               </p>
             </div>
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Monitor className="w-4 h-4" />
                 Terminal UI (TUI)
               </div>
@@ -489,7 +489,7 @@ export default function FeaturesPage() {
               </p>
             </div>
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Terminal className="w-4 h-4" />
                 Unix Command Line
               </div>
@@ -498,7 +498,7 @@ export default function FeaturesPage() {
               </p>
             </div>
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Layers className="w-4 h-4" />
                 VS Code Extension
               </div>
@@ -507,7 +507,7 @@ export default function FeaturesPage() {
               </p>
             </div>
             <div className="p-5 rounded-xl border border-white/10 bg-white/[0.01]">
-              <div className="flex items-center gap-2 mb-2 text-[#E5AA7A] font-semibold text-sm">
+              <div className="flex items-center gap-2 mb-2 text-[#f5bd63] font-semibold text-sm">
                 <Bot className="w-4 h-4" />
                 {MCP_TOOL_COUNT} MCP Tools
               </div>

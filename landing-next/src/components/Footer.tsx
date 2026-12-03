@@ -2,21 +2,14 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ShieldCheck, Heart } from "lucide-react";
+import { ArrowUpRight, ShieldCheck } from "lucide-react";
 
 export function Footer() {
   const [cookieModalOpen, setCookieModalOpen] = useState(false);
 
   return (
-    <footer className="relative overflow-hidden border-t border-white/10 bg-[#060709] text-white">
-      {/* Giant Watermark Title Banner */}
-      <div className="w-full flex justify-center pt-12 sm:pt-20 select-none pointer-events-none overflow-hidden">
-        <span className="text-[17vw] font-black leading-[0.8] tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent uppercase select-none">
-          BARKCLI
-        </span>
-      </div>
-
-      <div className="relative z-10 mx-auto max-w-[1200px] px-6 pt-8 pb-12">
+    <footer className="relative overflow-hidden border-t border-rule bg-ink text-paper">
+      <div className="relative z-10 mx-auto max-w-[1200px] px-6 pt-14 pb-12">
         {/* Main 4-Column Grid */}
         <div className="grid grid-cols-2 gap-8 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           {/* Brand Column */}
@@ -25,7 +18,7 @@ export function Footer() {
               href="/"
               className="inline-flex items-center gap-2.5 mb-5 transition-opacity hover:opacity-85"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#B8845C] flex items-center justify-center shadow-md shadow-[#B8845C]/20">
+              <div className="w-8 h-8 rounded-lg bg-[#f2a93b] flex items-center justify-center shadow-md shadow-[#f2a93b]/20">
                 <svg
                   viewBox="0 0 100 100"
                   className="w-5 h-5"
@@ -63,7 +56,7 @@ export function Footer() {
                 href="https://x.com/probiex007"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#E5AA7A] hover:underline transition-colors"
+                className="text-[#f5bd63] hover:underline transition-colors"
               >
                 Akshat Naruka (@probiex007)
               </a>
@@ -73,7 +66,7 @@ export function Footer() {
               href="https://github.com/AkshatNaruka/barkcli"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-[#E5AA7A] hover:text-white transition-colors border border-[#B8845C]/30 bg-[#B8845C]/10 px-3 py-1.5 rounded-lg"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-[#f5bd63] hover:text-white transition-colors border border-[#f2a93b]/30 bg-[#f2a93b]/10 px-3 py-1.5 rounded-lg"
             >
               <span>View Source on GitHub</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -264,7 +257,7 @@ export function Footer() {
             <li>
               <a
                 aria-label="GitHub"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#B8845C]/60 hover:text-white hover:bg-white/5"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#f2a93b]/60 hover:text-white hover:bg-white/5"
                 href="https://github.com/AkshatNaruka/barkcli"
                 rel="noopener noreferrer"
                 target="_blank"
@@ -278,7 +271,7 @@ export function Footer() {
             <li>
               <a
                 aria-label="X / Twitter"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#B8845C]/60 hover:text-white hover:bg-white/5"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#f2a93b]/60 hover:text-white hover:bg-white/5"
                 href="https://x.com/probiex007"
                 rel="noopener noreferrer"
                 target="_blank"
@@ -292,7 +285,7 @@ export function Footer() {
             <li>
               <a
                 aria-label="LinkedIn"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#B8845C]/60 hover:text-white hover:bg-white/5"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-white/60 transition-all hover:border-[#f2a93b]/60 hover:text-white hover:bg-white/5"
                 href="https://www.linkedin.com/in/akshatnaruka/"
                 rel="noopener noreferrer"
                 target="_blank"
@@ -314,7 +307,7 @@ export function Footer() {
               href="https://x.com/probiex007"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-white/70 hover:text-[#E5AA7A] transition-colors underline underline-offset-2"
+              className="text-white/70 hover:text-[#f5bd63] transition-colors underline underline-offset-2"
             >
               Akshat Naruka (@probiex007)
             </a>{" "}
@@ -367,7 +360,7 @@ export function Footer() {
           <div className="bg-[#0B0D13] border border-white/15 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#B8845C]" />
+                <ShieldCheck className="w-5 h-5 text-[#f2a93b]" />
                 <h4 className="font-semibold text-white text-base">Privacy & Local Storage</h4>
               </div>
               <button
@@ -387,7 +380,7 @@ export function Footer() {
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setCookieModalOpen(false)}
-                className="px-4 py-2 bg-[#B8845C] hover:bg-[#a5764f] text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
               >
                 Save & Close
               </button>
