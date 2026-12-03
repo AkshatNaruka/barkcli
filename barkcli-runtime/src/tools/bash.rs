@@ -46,6 +46,14 @@ struct Shell {
     pgid: Option<i32>,
 }
 
+/// The shell's whole process group (including background jobs like
+/// `npm run dev &`) dies with the session.
+impl Drop for Shell {
+    fn drop(&mut self) {
+        kill_group(self.pgid);
+    }
+}
+
 /// Kills the process group on drop unless disarmed.
 struct KillGuard {
     pgid: Option<i32>,
@@ -472,6 +480,20 @@ mod tests {
         let out = run(&t, json!({"command": "head -c 4000000 /dev/urandom | LC_ALL=C tr -d '\\n'; echo"})).await.unwrap();
         assert!(out.len() < 40_000, "len {}", out.len());
         assert!(start.elapsed() < std::time::Duration::from_secs(30), "took {:?}", start.elapsed());
+    }
+
+    #[tokio::test]
+    async fn background_processes_die_with_the_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("bg.pid");
+        {
+            let t = tool(dir.path());
+            run(&t, json!({"command": format!("sleep 300 & echo $! > '{}'", pidfile.display())})).await.unwrap();
+        } // tool (and its shell) dropped here
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "background process {pid} survived the session");
     }
 
     #[test]
