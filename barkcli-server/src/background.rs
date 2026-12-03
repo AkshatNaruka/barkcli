@@ -359,7 +359,7 @@ pub(crate) fn spawn_scheduler() {
                 let exe = barkcli_core::commands::schedule::barkcli_exe();
                 let trust = barkcli_core::commands::schedule::trust_file();
                 let allow = |entry: &barkcli_core::commands::schedule::ScheduleEntry| {
-                    let ok = trust.as_deref().is_some_and(|t| barkcli_core::commands::schedule::is_trusted_at(t, &root, &entry.id));
+                    let ok = trust.as_deref().is_some_and(|t| barkcli_core::commands::schedule::is_trusted_at(t, &root, entry));
                     if !ok {
                         static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
                         let first = WARNED.get_or_init(Default::default).lock().map(|mut w| w.insert(entry.id.clone())).unwrap_or(false);
