@@ -1,0 +1,20 @@
+//! barkcli-kernel — the substrate the management layer and native runtime run on.
+//!
+//! The append-only event log is the only state (spec §3.1). Projections, live
+//! streams and crash recovery are all derived from it.
+
+pub mod error;
+
+pub use error::{KernelError, Result};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bundled_sqlite_meets_floor() {
+        assert!(
+            rusqlite::version_number() >= 3_054_000,
+            "bundled sqlite {} < 3.54.0 (WAL-reset fixes required)",
+            rusqlite::version()
+        );
+    }
+}

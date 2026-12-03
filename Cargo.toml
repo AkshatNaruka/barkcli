@@ -11,6 +11,10 @@ members = [
     "barkcli-protocol",
     "barkcli-claims",
     "barkcli-graph",
+    "barkcli-kernel",
 ]
 # The desktop shell builds separately (Tauri pulls its own dependency tree).
 exclude = ["desktop"]
+
+[workspace.dependencies]
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }

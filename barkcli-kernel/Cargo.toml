@@ -1,0 +1,21 @@
+[package]
+name = "barkcli-kernel"
+description = "barkcli kernel: append-only event log, projections, bus and cancellation — the substrate of the management layer for AI agents"
+version = "0.4.72"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/AkshatNaruka/barkcli"
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
+tokio-util = "0.7"
+fs2 = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+proptest = "1"
+tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time"] }
