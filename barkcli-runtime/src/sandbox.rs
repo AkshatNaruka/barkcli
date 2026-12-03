@@ -77,8 +77,7 @@ pub fn seatbelt_profile(policy: &SandboxPolicy) -> String {
 (allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\
 (allow file-read*)\n(allow sysctl-read)\n(allow user-preference-read)\n\
 (allow ipc-posix-sem)\n(allow ipc-posix-shm-read-data)\n(allow ipc-posix-shm-write-data)\n(allow ipc-posix-shm-read-metadata)\n\
-(allow pseudo-tty)\n(allow file-ioctl (literal \"/dev/tty\") (regex #\"^/dev/ttys\"))\n\
-(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\") (regex #\"^/dev/ttys\"))\n",
+(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\"))\n",
     );
     let mach: Vec<String> = MACH_ALLOW.iter().map(|m| format!("\"{m}\"")).collect();
     p.push_str(&format!("(allow mach-lookup (global-name {}))\n", mach.join(" ")));
@@ -110,7 +109,9 @@ pub fn bwrap_args(policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
 }
 
 fn bwrap_args_with(bwrap: &str, policy: &SandboxPolicy, argv: &[String]) -> Vec<String> {
-    let mut a: Vec<String> = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    // tmpfs over socket directories hides host daemons (docker, dbus, ssh-agent);
+    // a read-only bind does not stop connect() on a unix socket.
+    let mut a: Vec<String> = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/run"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -245,6 +246,14 @@ mod tests {
         assert!(!offline.contains("SecurityServer") && !offline.contains("trustd") && !offline.contains("ocspd"), "{offline}");
         let online = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: true });
         assert!(online.contains("com.apple.trustd") && !online.contains("SecurityServer"));
+    }
+
+    #[test]
+    fn no_terminal_devices_and_host_socket_dirs_hidden() {
+        let p = seatbelt_profile(&SandboxPolicy { writable_roots: vec![], network: false });
+        assert!(!p.contains("ttys") && !p.contains("pseudo-tty") && !p.contains("\"/dev/tty\""), "{p}");
+        let s = bwrap_args(&SandboxPolicy { writable_roots: vec![], network: true }, &["x".into()]).join(" ");
+        assert!(s.contains("--tmpfs /run") && s.contains("--tmpfs /var/run"), "{s}");
     }
 
     #[test]
