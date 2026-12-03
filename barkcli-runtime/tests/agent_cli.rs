@@ -242,3 +242,17 @@ async fn max_usd_requires_a_known_price() {
     let err = run_agent(a).await.unwrap_err();
     assert!(err.contains("price"), "a USD cap must not be silently unenforced: {err}");
 }
+
+#[tokio::test]
+async fn chat_providers_default_to_effort_off() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("work")).unwrap();
+    let chunk = |t: &str| json!({"id":"c","choices":[{"index":0,"delta":{"content":t},"finish_reason":"stop"}]});
+    let (url, cap) = serve(vec![oai(&[chunk("a")]), oai(&[chunk("b")])]).await;
+    let mut a = args(&url, dir.path());
+    a.provider = Some("openai".into());
+    a.model = Some("some-model".into());
+    run_agent(a).await.unwrap();
+    let body = cap.bodies.lock().unwrap()[0].clone();
+    assert!(body.get("reasoning_effort").is_none(), "no reasoning_effort unless --effort is given: {body}");
+}

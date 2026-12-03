@@ -112,9 +112,11 @@ impl OpenAiProvider {
             "model": req.model,
             "stream": true,
             "stream_options": { "include_usage": true },
-            "max_tokens": req.max_tokens,
             "messages": to_chat_messages(&req.system, &req.messages),
         });
+        // OpenAI reasoning models reject `max_tokens`; other servers expect it.
+        let limit_key = if self.flavor == Flavor::OpenAi { "max_completion_tokens" } else { "max_tokens" };
+        body[limit_key] = json!(req.max_tokens);
         if !req.tools.is_empty() {
             body["tools"] = Value::Array(
                 req.tools

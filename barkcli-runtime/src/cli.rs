@@ -237,7 +237,10 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
         .or_else(|| cfg_str("model.name"))
         .or_else(|| default_model.map(str::to_string))
         .ok_or_else(|| format!("provider '{provider_name}' needs --model (no default model is assumed)"))?;
-    let effort = a.effort.clone().or_else(|| cfg_str("model.effort")).and_then(|e| Effort::parse(&e)).unwrap_or(Effort::Max);
+    // Messages-API providers default to max effort; chat-completions providers
+    // default to off (non-reasoning models reject reasoning parameters).
+    let default_effort = if matches!(kind, Kind::Messages(_)) { Effort::Max } else { Effort::Off };
+    let effort = a.effort.clone().or_else(|| cfg_str("model.effort")).and_then(|e| Effort::parse(&e)).unwrap_or(default_effort);
 
     let (db, writer, writer_thread) = match shared {
         Some(s) => (s.db, s.writer, None),

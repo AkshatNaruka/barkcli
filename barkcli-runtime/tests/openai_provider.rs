@@ -109,3 +109,12 @@ async fn openai_maps_errors() {
     let err = run(&OpenAiProvider::new(url, None, Flavor::Plain), &req()).await.unwrap_err();
     assert_eq!(err.code, FailureCode::ContextOverflow);
 }
+
+#[test]
+fn openai_flavor_uses_max_completion_tokens() {
+    let b = OpenAiProvider::new("http://x".into(), None, Flavor::OpenAi).body(&req());
+    assert_eq!(b["max_completion_tokens"], 1000);
+    assert!(b.get("max_tokens").is_none());
+    let plain = OpenAiProvider::new("http://x".into(), None, Flavor::Plain).body(&req());
+    assert_eq!(plain["max_tokens"], 1000, "Ollama/DeepSeek chat keep max_tokens");
+}
