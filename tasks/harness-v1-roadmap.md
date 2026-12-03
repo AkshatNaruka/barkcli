@@ -35,10 +35,10 @@
 - **Exit:** first barkcli dev-set score — **pending approval** (code complete; mock-tested)
 
 ## M3 — Context ★ (weeks 7–9)
-- [ ] Fixed layout + per-provider cache adapters; cache-hit metric
-- [ ] Observation masking epochs, superseded reads, hybrid compaction event, handoff
-- [ ] `provider.anthropic`, `provider.openai-compat`
-- [ ] Tuning loop on dev set; multi-attempt experiment
+- [x] Append-only layout + per-provider cache adapters; cache-hit metric
+- [x] Observation masking epochs, compaction event, handoff (superseded-read pruning deferred)
+- [x] `provider.anthropic`, `provider.openai-compat` (OpenAI/OpenRouter/Ollama/DeepSeek chat)
+- [ ] **Pending paid runs:** tuning loop on dev set; multi-attempt experiment
 - **Exit:** dev-set score > Claude Code + DeepSeek; cache hit ≥ 90%
 
 ## M4 — Memory + migration (weeks 9–11, parallel)

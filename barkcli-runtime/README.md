@@ -11,10 +11,14 @@ export DEEPSEEK_API_KEY=...
 barkcli agent run "make the failing test in tests/parser.rs pass"
 barkcli agent run --model deepseek-v4-flash --effort max --max-usd 2 --cwd ./repo "<task>"
 barkcli agent run --provider anthropic --model claude-sonnet-5-5 "<task>"   # ANTHROPIC_API_KEY
+barkcli agent run --provider openrouter --model <slug> "<task>"           # OPENROUTER_API_KEY
+barkcli agent run --provider ollama --model qwen3-coder "<task>"          # local, no key
+barkcli agent run --continue agent-1764750000000 "now add tests"         # new turn, same session
+barkcli agent run --handoff agent-1764750000000 "finish the migration"   # fresh session seeded from a summary
 barkcli agent export --session agent-1764750000000 > trajectory.json
 ```
 
-Prints the final answer, then a JSON summary line: `{"session","reason","steps","usage","cost_usd","final_text"}`.
+Prints the final answer, then a JSON summary line: `{"session","reason","steps","usage","cost_usd","cache_hit_rate","final_text"}`.
 Exit code 0 only when the turn completed. Events are stored in `~/.local/share/barkcli/events.sqlite` (`--db` to change).
 
 ## Modules
@@ -22,12 +26,24 @@ Exit code 0 only when the turn completed. Events are stored in `~/.local/share/b
 | Module | Responsibility |
 |---|---|
 | `model` | Provider-neutral request/response types (Anthropic Messages shapes) |
-| `provider::anthropic` | Streaming SSE client; `Dialect::{Anthropic, DeepSeek}` (DeepSeek effort encoding is **unverified**) |
+| `provider::anthropic` | Messages API streaming; `Dialect::{Anthropic, DeepSeek}` (DeepSeek effort encoding is **unverified**); Anthropic cache breakpoints |
+| `provider::openai` | Chat Completions streaming for OpenAI / OpenRouter / Ollama / DeepSeek chat; `reasoning_content` passback |
+| `context` | Pressure ladder: token estimate, step-boundary cuts, epoch spacing, summary prompt |
 | `history` | Rebuilds the model-visible conversation from the event log (thinking signatures preserved) |
 | `sandbox` | macOS Seatbelt (deny-default) / Linux bwrap; `Enforcement::None` elsewhere |
 | `tools` | `bash` (persistent, sandboxed, env allowlist), `read`, `write`, `edit`, `search`, `plan`, `fetch_spill` |
 | `session` | Turn/step loop: retries, budget, cancellation, steering, verify-before-done |
 | `cli` | `barkcli agent run` / `export` |
+
+## Context management
+
+Requests are **append-only** between context epochs, so provider prefix caches keep hitting. When the estimated context
+passes `context.mask_trigger_tokens` (default 60k), old tool outputs become placeholders in one logged `context/mask`
+epoch (the last `context.keep_recent_steps`, default 10, stay verbatim). If it is still above
+`context.compact_trigger_tokens` (default 120k), one tool-less call writes a summary that replaces whole old steps
+(`compaction/summary`, original task kept, spend charged to the budget). Epochs are spaced by
+`context.min_steps_between_epochs` (default 5). Long multi-session work: `--handoff` starts a fresh thread from a summary.
+Summaries are presented to the model as delimited untrusted data.
 
 ## Safety defaults
 
