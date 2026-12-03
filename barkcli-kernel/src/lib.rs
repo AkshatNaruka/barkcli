@@ -12,6 +12,7 @@ pub mod log;
 pub mod projection;
 pub mod recover;
 pub mod registry;
+pub mod spill;
 pub mod retry;
 pub mod stream;
 pub mod tool;
