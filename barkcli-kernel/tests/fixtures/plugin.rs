@@ -13,6 +13,19 @@ fn main() {
             let _ = writeln!(out, "debug: starting up");
         }
         "silent" => std::thread::sleep(Duration::from_secs(30)),
+        "spawn" => {
+            // Leave a grandchild in our process group, then exit on goodbye.
+            let child = std::process::Command::new("sleep").arg("30").spawn().expect("spawn sleep");
+            let _ = writeln!(
+                out,
+                r#"{{"jsonrpc":"2.0","id":1,"result":{{"name":"fixture-{}","protocol_major":1,"capabilities":[]}}}}"#,
+                child.id()
+            );
+            let _ = out.flush();
+            let mut bye = String::new();
+            let _ = stdin.lock().read_line(&mut bye);
+            return;
+        }
         _ => {
             let major = if mode == "major2" { 2 } else { 1 };
             let _ = writeln!(

@@ -46,3 +46,13 @@ async fn silent_plugin_times_out_and_drop_kills_it() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!alive(pid), "dropping PluginProcess must kill the plugin");
 }
+
+#[tokio::test]
+async fn graceful_shutdown_still_kills_the_process_group() {
+    let p = spawn("spawn", Duration::from_secs(10)).await.unwrap();
+    let grandchild: u32 = p.info().name.trim_start_matches("fixture-").parse().unwrap();
+    assert!(alive(grandchild));
+    p.shutdown(Duration::from_secs(2)).await; // leader exits on goodbye within grace
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!alive(grandchild), "a plugin's background child must not outlive shutdown");
+}

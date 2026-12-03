@@ -30,6 +30,8 @@ struct HelloResponse {
 
 pub struct PluginProcess {
     child: Child,
+    /// Process-group id captured at spawn; stays valid after the leader is reaped.
+    pgid: Option<u32>,
     stdin: Option<ChildStdin>,
     _stdout: BufReader<ChildStdout>,
     info: PluginInfo,
@@ -109,7 +111,7 @@ impl PluginProcess {
                 return Err(plugin_err(format!("handshake timed out after {handshake_timeout:?}")));
             }
         };
-        Ok(Self { child, stdin: Some(stdin), _stdout: stdout, info })
+        Ok(Self { child, pgid: pid, stdin: Some(stdin), _stdout: stdout, info })
     }
 
     pub fn info(&self) -> &PluginInfo {
@@ -127,8 +129,10 @@ impl PluginProcess {
             let _ = stdin.write_all(format!("{bye}\n").as_bytes()).await;
             let _ = stdin.flush().await;
         }
-        if tokio::time::timeout(grace, self.child.wait()).await.is_err() {
-            kill_group(self.child.id());
+        let exited = tokio::time::timeout(grace, self.child.wait()).await.is_ok();
+        // Always signal the group: the leader exiting does not end its children.
+        kill_group(self.pgid.take());
+        if !exited {
             let _ = self.child.wait().await;
         }
     }
@@ -136,6 +140,6 @@ impl PluginProcess {
 
 impl Drop for PluginProcess {
     fn drop(&mut self) {
-        kill_group(self.child.id());
+        kill_group(self.pgid.take());
     }
 }
