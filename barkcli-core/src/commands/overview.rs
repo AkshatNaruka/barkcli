@@ -21,6 +21,7 @@ pub fn run_overview(args: &[String]) -> Result<()> {
     // Panel 1: Board Health
     println!();
     println!("{} Board Health", style::strong("📦"));
+    println!("  {}", style::strong(&snapshot::health_line(snap.health_score)));
     println!("  Total: {} cards", style::strong(&snap.stats.total.to_string()));
     let mut t = display::table();
     t.set_header(display::header(vec!["Column", "Count"]));
@@ -64,6 +65,15 @@ pub fn run_overview(args: &[String]) -> Result<()> {
         for s in &snap.stale_cards {
             println!("  {} {} ({}, {}d)", style::warn("⌛"), s.title, s.id, s.days);
         }
+    }
+    for w in &snap.stale_worktrees {
+        println!("  {} stale worktree {}", style::warn("⌛"), w);
+    }
+    for id in &snap.orphaned_sessions {
+        println!("  {} orphaned session {} (marked running, process gone)", style::warn("⚠"), id);
+    }
+    for b in &snap.unmergeable_branches {
+        println!("  {} {} no longer merges cleanly", style::warn("✘"), b);
     }
 
     // Panel 4: Recent + Next

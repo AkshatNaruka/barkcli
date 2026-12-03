@@ -3,6 +3,10 @@
     "output": "Contributions: 2 nodes · 0 edges · 0 verified (0%) · 0 neglected · 0 contested\n  largest lineage 50% · reuse 0% · last 7d 2 · authors 2\n\nOpen hypotheses:\n  run_918cf32cf7184a93be4ad63d9aa10661 unverified · Cache the token between requests · evidence 0.00 · children 0 · hypothesis\n\nNext experiments:\n  run_918cf32cf7184a93be4ad63d9aa10661 [open_hypothesis · score 1.33] Cache the token between requests — A hypothesis with no independent verification yet.",
     "recordedAt": "2026-12-03"
   },
+  "barkcli context digest --polish": {
+    "output": "note: --polish needs an LLM provider (see `barkcli ai config`); passing any previous brief through\nContext: <repo>/project_context.md\n  ~324 tokens · 0 added · 2 rewritten · 0 evicted · 0 manual\n  Tip: run `barkcli context wire` so agents auto-read this file (CLAUDE.md / AGENTS.md)",
+    "recordedAt": "2026-12-03"
+  },
   "barkcli contribute --title \"Batching cuts API calls by half\" --kind hypothesis": {
     "output": "Contribution: run_aafff8ae553d402ab1c8fabfedb394f9 · hypothesis · Batching cuts API calls by half",
     "recordedAt": "2026-12-03"
@@ -13,6 +17,10 @@
   },
   "barkcli memory search \"auth\"": {
     "output": "Search: Found 1 memories for 'auth':\n\n  1. [Short-term · 2.43] Auth errors from the proxy are retried twice",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli mind sync && barkcli overview": {
+    "output": "Mind: Syncing mind for 'tasks'...\nOK Snapshot → <repo>/.board/mind/tasks.json\nOK Digest   → <repo>/.board/mind/tasks.md\n  Cards: 2  Blockers: 0  Stale: 0  Next: barkcli plan add-rate-limiting-to-the-api-client --tasks\n# Mind — tasks — 2026-12-03T21:58Z\n\n## Board Health\n- Health: 40/100\n- Total 2 cards\n  - todo: 2\n  - doing: 0\n  - review: 0\n  - done: 0\n- By priority: high:1, medium:1\n\n## Blockers\n- None\n\n## Stale (>7d)\n- None\n\n## Next Actions\n1. `barkcli plan add-rate-limiting-to-the-api-client --tasks` — 2 todo cards without AC\n\n## Recent History (10)\n- 2026-12-03T21:58:21.182409+00:00 add fix-the-login-redirect-loop -→Fix the login redirect loop\n- 2026-12-03T21:58:21.122748+00:00 add add-rate-limiting-to-the-api-client -→Add rate limiting to the API client\n- 2026-12-03T21:58:21.047967+00:00 checkpoint tasks-ae51456daf9c -→auto/tasks-ae51456daf9c\n\n## Recent Sessions (10)\n- No sessions\n\n## Top Memories\n- No memories. Add with `barkcli memory add \"...\" --tier long`\n... (see .board/mind/<board>.md)\nOverview: Overview for 'tasks' — 2026-12-03 21:58 UTC\n────────────────────────────────────────────────────────────\n\n📦 Board Health\n  Health: 40/100\n  Total: 2 cards\n┌────────┬───────┐\n│ Column ┆ Count │\n╞════════╪═══════╡\n│ todo   ┆ 2     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ doing  ┆ 0     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ review ┆ 0     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ done   ┆ 0     │\n└────────┴───────┘\n  By priority: high:1, medium:1\n\n🏃 Sprint / Velocity\n  No active sprint. Start with: barkcli sprint start <name>\n  No velocity yet (no cards in done)\n\n🚧 Blockers & Stale\n  No blockers\n  No stale cards (>7d)\n\n➡️ Next Actions\n  1. barkcli plan add-rate-limiting-to-the-api-client --tasks — 2 todo cards without AC\n\n🕒 Recent\n  2026-12-03 add fix-the-login-redirect-loop Fix the login redirect loop\n  2026-12-03 add add-rate-limiting-to-the-api-client Add rate limiting to the API client\n  2026-12-03 checkpoint tasks-ae51456daf9c auto/tasks-ae51456daf9c\n\n────────────────────────────────────────────────────────────\n  Run `barkcli mind sync` for fresh snapshot\n  Digest: <repo>/.board/mind/tasks.md",
     "recordedAt": "2026-12-03"
   }
 }

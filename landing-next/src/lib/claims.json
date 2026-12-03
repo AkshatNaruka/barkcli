@@ -105,28 +105,46 @@
     "gap": "Only --every intervals work; --cron is not parsed and gets appended to the intent text. Registry is .board/schedules.json, not automations.json. No background daemon: due runs execute only via the foreground `barkcli schedule run` loop (30s poll) or POST /api/schedules-run-due. No desktop notifications. The first run is due immediately."
   },
   "mind": {
-    "status": "partial",
+    "status": "shipped",
     "code": [
       "barkcli-core/src/mind/snapshot.rs",
       "barkcli-core/src/mind/digest.rs",
       "barkcli-core/src/commands/overview.rs",
-      "barkcli-core/src/context_file/agents.rs"
+      "barkcli-core/src/commands/mind.rs",
+      "barkcli-core/src/context_file/agents.rs",
+      "barkcli-core/src/context_file/digest.rs",
+      "web/src/components/Dashboard.tsx"
     ],
     "tests": [
       {
-        "file": "barkcli-core/tests/features_matrix.rs",
-        "name": "test_feature_5_mind_project_snapshot"
-      },
-      {
-        "file": "barkcli-core/tests/context_agent_files.rs",
-        "name": "wire_creates_core_files_then_syncs_without_duplicating"
+        "file": "barkcli-core/src/mind/snapshot.rs",
+        "name": "snapshot_build_from_fixture"
       },
       {
         "file": "barkcli-core/src/mind/snapshot.rs",
-        "name": "snapshot_build_from_fixture"
+        "name": "overview_and_digest_include_health_score"
+      },
+      {
+        "file": "barkcli-core/src/mind/snapshot.rs",
+        "name": "cycle_action_suggests_unlink"
+      },
+      {
+        "file": "barkcli-core/src/mind/snapshot.rs",
+        "name": "mind_reports_stale_worktrees_orphans_and_conflicts"
+      },
+      {
+        "file": "barkcli-core/tests/context_file_digest.rs",
+        "name": "full_digest_roundtrip_writes_file_and_respects_manual"
+      },
+      {
+        "file": "barkcli-core/src/context_file/agents.rs",
+        "name": "all_creates_every_known_surface"
+      },
+      {
+        "file": "barkcli-core/src/context_file/agents.rs",
+        "name": "second_sync_is_byte_identical"
       }
-    ],
-    "gap": "No detection of stale worktrees, orphaned sessions or conflicting branches ('stale' means cards idle >7d). The health score uses completion, blockers, stale cards and cycles (not tests or velocity) and appears only in the web Dashboard, not the CLI. The '57x token savings' figure has no benchmark in the repo. `context digest --polish` needs an LLM provider."
+    ]
   },
   "skills": {
     "status": "partial",

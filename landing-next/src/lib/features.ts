@@ -206,38 +206,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Mind",
     category: "Project Intelligence",
     description:
-      "A compiled snapshot of your project — health, blockers, stale work, next actions. One command answers what's happening across agents and developers.",
+      "A compiled snapshot of your project: health score, blockers, stale work, repository problems and next actions, in the CLI and the web dashboard.",
     code: "$ barkcli mind sync && barkcli overview",
     gradient: "from-violet-500/20 to-purple-500/20",
     iconName: "Sparkles",
     overview:
-      "Mind gives engineering teams and autonomous agents a single compiled source of truth. It analyzes active worktrees, open specs, test pass rates, and blocker dependencies into an actionable project health snapshot.",
+      "Mind compiles your board's cards, blockers, stale work (idle more than 7 days), dependency cycles, sprints and recent sessions, plus repository problems — stale agent worktrees, sessions marked running whose process is gone, and agent branches that no longer merge cleanly — into one snapshot with suggested next actions.",
     capabilities: [
-      "Health score (0-100) from completion, blockers, stale cards and dependency cycles (web dashboard)",
+      "Health score (0-100) from completion, blockers, stale cards and dependency cycles, shown in `barkcli overview`, the digest and the web dashboard",
       "Detection of blockers and cards idle more than 7 days",
-      "Autopilot next-action recommendations for both humans and agents",
+      "Repository checks: stale agent worktrees, orphaned sessions, and bark/* branches that would conflict with HEAD",
+      "Next-action suggestions that name real commands (for example `barkcli unlink <a> <b>` to break a dependency cycle)",
       "Lean living context file (project_context.md): rules, active work and specs — no auto-generated repo overview",
       "One idempotent managed block wired into CLAUDE.md, AGENTS.md, Cursor, Copilot, Gemini, Windsurf, Cline, and Zed",
-      "O(1) compiled overview without querying external SaaS boards",
+      "Computed offline from local files; no external boards are queried",
     ],
     cliExamples: [
       {
         cmd: "barkcli mind sync && barkcli overview",
-        desc: "Synchronize project state and print executive health overview.",
+        desc: "Rebuild the snapshot and print the health overview with next actions.",
       },
       {
         cmd: "barkcli context digest --polish",
-        desc: "Refresh living context engine for all agent sessions.",
+        desc: "Regenerate project_context.md; --polish adds a model-written brief and needs a provider.",
       },
     ],
     architecture: [
       {
-        title: "Unified Metadata Engine",
-        description: "Aggregates board cards, blockers, sprints and recent sessions into a snapshot (.board/mind/<board>.json).",
+        title: "Snapshot compiler",
+        description: "Aggregates board cards, blockers, sprints, recent sessions, worktree inventory and branch merge checks into .board/mind/<board>.json.",
       },
       {
-        title: "Living Context Compiler",
-        description: "Maintains project_context.md at repo root so incoming agents start with instant full-context comprehension without re-crawling.",
+        title: "Living context compiler",
+        description: "Maintains project_context.md at the repo root with rules, active work and specs, so agents start from current context.",
       },
     ],
     docsHref: "/docs/concepts/projects",
