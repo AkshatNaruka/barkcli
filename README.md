@@ -380,6 +380,8 @@ Evaluation (Phase 0 eval foundation)
   barkcli sandbox policy show|init | hook check <cmd> | argv <cmd>
   barkcli acp --demo <json-rpc>  ACP v1 handshake + sessions only; prompts error until the native runtime (M2)
   barkcli config dump --origin   Show resolved config with the layer each value came from
+  barkcli agent run "<task>"     Native agent, headless (DeepSeek default, OS-sandboxed)
+  barkcli agent export --session ID   Print a native session as JSON
   barkcli claims acquire|release|plan|verify
   barkcli graph index|search|traverse|slice|mask|memory retrieve
   barkcli eval --help           Full flag reference
@@ -528,7 +530,8 @@ The short version: if you want tasks in your repo, offline-ready, with AI agents
 ```text
 barkcli/
 ├── barkcli-core/       # Library: models, storage, commands, memory, agent, autopilot
-├── barkcli-kernel/     # Kernel: event log, projections, bus, cancellation (M1, in progress)
+├── barkcli-kernel/     # Kernel: event log, projections, bus, cancellation, tool pipeline, config
+├── barkcli-runtime/    # Native agent: providers, tools, OS sandbox, turn/step loop
 ├── barkcli-cli/        # Binary: pro commands, TUI/serve dispatch, listener
 ├── barkcli-tui/        # Ratatui terminal board (feature-flagged)
 ├── barkcli-server/     # Axum web server + WebSocket live reload

@@ -26,13 +26,13 @@
 - **Exit:** replay, crash, cancellation, deny-only property suites pass — ✅ 2026-12-03 (barkcli-kernel 73 tests)
 
 ## M2 — Native runtime ★ (weeks 4–7)
-- [ ] `provider.deepseek` (Anthropic-compatible, effort, reasoning passback, cache usage) + conformance fixtures
-- [ ] Turn/step loop, no step cap, steer/queue inbox
-- [ ] Tools: bash (persistent), read (100-line), edit/write (+lint), search (summary), plan, fetch_spill
-- [ ] Verify-before-done turn
-- [ ] Sandbox: macOS Seatbelt, Linux bwrap + seccomp, network allowlist proxy, fail closed
-- [ ] Harbor `BarkcliAgent` + static musl builds + ATIF export
-- **Exit:** first barkcli dev-set score
+- [x] `provider.deepseek` (Anthropic-compatible, effort, reasoning passback, cache usage) + conformance fixtures
+- [x] Turn/step loop, no step cap, steer/queue inbox
+- [x] Tools: bash (persistent), read (100-line), edit/write (+lint), search (summary), plan, fetch_spill
+- [x] Verify-before-done turn
+- [x] Sandbox: macOS Seatbelt (deny-default), Linux bwrap (unit-tested; no bwrap host here), Linux bwrap + seccomp, network allowlist proxy, fail closed
+- [~] Harbor `BarkcliAgent` adapter written (UNVERIFIED); static musl build documented; `agent export` JSON (ATIF pending Harbor verification)
+- **Exit:** first barkcli dev-set score — **pending approval** (code complete; mock-tested)
 
 ## M3 — Context ★ (weeks 7–9)
 - [ ] Fixed layout + per-provider cache adapters; cache-hit metric

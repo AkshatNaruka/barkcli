@@ -28,7 +28,8 @@ project/
 ├── .board/              # Internal metadata (gitignored, auto-added)
 ├── *.board              # User-facing YAML board files (committed)
 ├── barkcli-core/        # Library: models, storage, commands (src/)
-├── barkcli-kernel/      # Kernel: event log, projections, bus, cancellation (M1, in progress)
+├── barkcli-kernel/      # Kernel: event log, projections, bus, cancellation, tool pipeline, config
+├── barkcli-runtime/     # Native agent: providers, tools, OS sandbox, turn/step loop (`barkcli agent run`)
 ├── barkcli-cli/         # Binary: pro commands, TUI/serve dispatch
 ├── barkcli-tui/         # ratatui terminal board
 ├── barkcli-server/      # axum browser server
@@ -156,6 +157,8 @@ barkcli mcp    # Start MCP JSON-RPC server on stdio
 | `barkcli validate` | Validate all `.board` files |
 | `barkcli doctor` | Validate + auto-fix |
 | `barkcli config dump --origin` | Resolved layered config with the source of each value |
+| `barkcli agent run "<task>"` | Run barkcli's native agent headless (DeepSeek default; sandboxed) |
+| `barkcli agent export --session ID` | Print a native session's conversation as JSON |
 | `barkcli export <name> [json\|yaml]` | Export board to stdout |
 | `barkcli import <name> [file]` | Import board from stdin/file |
 | `barkcli today` | Agenda: overdue/today/next 7 days |
