@@ -67,6 +67,7 @@ impl Policy for AllowAll {
 
 /// The fixed tool set for a session plus the state the loop needs.
 pub struct Toolset {
+    pub root: PathBuf,
     pub registry: Arc<Registry>,
     pub specs: Vec<ToolSpec>,
     pub plan: PlanState,
@@ -85,7 +86,7 @@ impl Toolset {
             Arc::new(ReadTool::new(root.clone())),
             Arc::new(EditTool::new(root.clone())),
             Arc::new(WriteTool::new(root.clone())),
-            Arc::new(SearchTool::new(root)),
+            Arc::new(SearchTool::new(root.clone())),
             Arc::new(PlanTool::new(plan.clone())),
             Arc::new(FetchSpillTool::new(Arc::new(Spill::new(spill_dir.clone())))),
         ];
@@ -99,7 +100,7 @@ impl Toolset {
                 disposers.push(d);
             }
         }
-        Toolset { registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, _disposers: disposers }
+        Toolset { root, registry, specs, plan, sandbox, spill_dir, allow_unsandboxed, _disposers: disposers }
     }
 }
 
@@ -379,6 +380,9 @@ impl NativeSession {
     pub async fn run_turn(&mut self, prompt: &str, scope: &CancelScope) -> Result<TurnOutcome> {
         let events = self.events()?;
         let turn = self.next_turn(&events);
+        if !events.iter().any(|e| e.kind == "session/start") {
+            self.append(CoreEvent::SessionStart { cwd: self.tools.root.display().to_string(), profile: "native".into() }).await?;
+        }
         self.append(CoreEvent::TurnStart { turn }).await?;
         self.append(CoreEvent::UserMessage { text: prompt.to_string() }).await?;
         let budget = BudgetLedger::root(self.cfg.budget);

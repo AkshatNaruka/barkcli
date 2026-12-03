@@ -138,7 +138,8 @@ async fn completes_simple_turn_with_one_verify_round() {
     assert_eq!(reqs.len(), 2);
     assert!(user_texts(&reqs[1]).iter().any(|t| t == VERIFY_NUDGE), "exactly one verify nudge before accepting");
     let k = kinds(&h);
-    assert_eq!(k.first().map(String::as_str), Some("turn/start"));
+    assert_eq!(k.first().map(String::as_str), Some("session/start"));
+    assert_eq!(k.get(1).map(String::as_str), Some("turn/start"));
     assert_eq!(k.last().map(String::as_str), Some("turn/end"));
     assert_eq!(k.iter().filter(|x| *x == "assistant/attempt").count(), 2);
     assert!(k.contains(&"request/header".to_string()));
@@ -401,4 +402,16 @@ async fn compaction_failure_falls_back_to_masking() {
     assert_eq!(out.reason, TurnEndReason::Completed);
     assert_eq!(count(&h, "compaction/summary"), 0);
     assert!(count(&h, "context/mask") >= 1);
+}
+
+#[tokio::test]
+async fn session_start_logged_once_with_cwd() {
+    let h = h();
+    let p = Scripted::new(vec![Ok(text("a")), Ok(text("b")), Ok(text("c")), Ok(text("d"))]);
+    let mut s = session(&h, &p, BudgetLimits::default());
+    s.run_turn("one", &CancelScope::root()).await.unwrap();
+    s.run_turn("two", &CancelScope::root()).await.unwrap();
+    let starts: Vec<_> = EventLog::open_read_only(&h.db).unwrap().read("s1", 0, usize::MAX).unwrap().into_iter().filter(|e| e.kind == "session/start").collect();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].payload["cwd"], h.root.display().to_string());
 }
