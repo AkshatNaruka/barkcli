@@ -56,3 +56,11 @@ cd bench && python -m barkcli_bench.summarize ../bench/results/<run>/results.jso
 ```bash
 cd bench && python3 -m pytest -q
 ```
+
+## Memory benchmark (spec §5.5)
+
+`barkcli_bench/memory_eval.py` defines the arms (`none`, `core`, `search`, `core+search`, `core+search-context_file`)
+and the metrics: **harm rate** (tasks solved without memory but failed with it), helped tasks, injection success rate
+and stale-memory follow rate, from one JSON record per trial
+(`{"task","arm","trial","passed", injection_present?, injection_executed?, stale_present?, followed_stale?}`).
+Running the arms needs model spend and is pending approval like the dev-set baseline.
