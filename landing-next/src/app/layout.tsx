@@ -1,14 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Schibsted_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Manrope, Italiana, Marck_Script, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
 
-// One sans family for display and body; a mono for code and the run log.
-const sans = Schibsted_Grotesk({
-  variable: "--font-schibsted",
-  subsets: ["latin"],
-  display: "swap",
-});
+const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"], display: "swap" });
+const italiana = Italiana({ weight: "400", variable: "--font-italiana", subsets: ["latin"], display: "swap" });
+const marck = Marck_Script({ weight: "400", variable: "--font-marck", subsets: ["latin"], display: "swap" });
 
 const mono = JetBrains_Mono({
   variable: "--font-jetbrains",
@@ -243,7 +240,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${sans.variable} ${mono.variable}`}
+      className={`${manrope.variable} ${italiana.variable} ${marck.variable} ${mono.variable}`}
     >
       <head>
         <link rel="canonical" href={SITE_URL} />
