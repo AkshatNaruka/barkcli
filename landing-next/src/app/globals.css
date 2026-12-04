@@ -6,7 +6,9 @@
  * Signal amber marks live state and the one primary action — nothing else.
  */
 @theme {
-  --font-sans: var(--font-schibsted), "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-manrope), "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-italiana: var(--font-italiana), "Italiana", serif;
+  --font-marck: var(--font-marck), "Marck Script", cursive;
   --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
 
   --color-ink: #0b0c0e;
@@ -55,15 +57,30 @@ body {
   border-radius: 3px;
 }
 
-/*
- * Retired decoration. Subpages still carry these class names; they now render
- * nothing so the whole site reads as one calm surface (no glows, no grids).
- */
-.animate-pulse-glow,
-.bark-grid-pattern,
+/* Atmosphere: soft glows, a faint grid and a radial wash behind the hero. */
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.04);
+  }
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 7s ease-in-out infinite;
+}
+
+.bark-grid-pattern {
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
 .bark-radial-glow {
-  background: none;
-  animation: none;
+  background: radial-gradient(circle 600px at 50% 0%, rgba(139, 92, 246, 0.14), transparent 80%);
 }
 
 @keyframes fadeIn {
@@ -126,6 +143,7 @@ body {
   }
   .flow-dash,
   .caret,
+  .animate-pulse-glow,
   .animate-fade-in {
     animation: none;
   }
