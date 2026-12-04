@@ -66,15 +66,11 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
 
-    // 3. Build download URLs (GitHub primary, Vercel fallback)
+    // 3. Download URL (GitHub Releases)
     let cli_version = env!("CARGO_PKG_VERSION");
     let github_url = format!(
         "https://github.com/{}/releases/download/v{}/{}",
         GITHUB_REPO, cli_version, VSIX_NAME
-    );
-    let vercel_url = format!(
-        "https://barkcli.vercel.app/downloads/{}",
-        VSIX_NAME
     );
 
     println!(
@@ -89,18 +85,13 @@ pub fn run(args: &[String]) -> Result<()> {
     let vsix_str = vsix_path.to_str().unwrap_or_default();
 
     println!("  Trying GitHub Releases...");
-    let downloaded = try_download(&github_url, vsix_str)
-        || {
-            println!("  GitHub failed, trying Vercel mirror...");
-            try_download(&vercel_url, vsix_str)
-        };
+    let downloaded = try_download(&github_url, vsix_str);
 
     if !downloaded {
         let _ = std::fs::remove_dir_all(&tmp_dir);
         bail!(
-            "Failed to download VSIX from:\n  {}\n  {}\nCheck your internet connection.",
-            github_url,
-            vercel_url
+            "Failed to download VSIX from:\n  {}\nCheck your internet connection.",
+            github_url
         );
     }
 

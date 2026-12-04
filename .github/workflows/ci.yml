@@ -46,7 +46,7 @@ jobs:
         run: bash scripts/tests/test_workflow_runners.sh
 
       - name: Release workflow publishes what the installers download
-        run: python3 scripts/tests/test_release_workflow.py
+        run: python3 scripts/tests/test_release_workflow.py && python3 scripts/tests/test_no_vercel.py
 
       - name: Website and README claims are backed by code (docs/claims-audit.md)
         run: node --test landing-next/scripts/check-claims.test.mjs landing-next/scripts/site-nav.test.mjs && node landing-next/scripts/check-claims.mjs --launch

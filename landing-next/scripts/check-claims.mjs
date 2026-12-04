@@ -49,6 +49,8 @@ export const BANNED_PHRASES = [
   "barkcli brain check",
   "bidirectional sync",
   "auto-close issues",
+  // The site is GitHub Pages; downloads are GitHub Releases.
+  "barkcli.vercel.app",
 ];
 
 export function checkBannedPhrases(files) {

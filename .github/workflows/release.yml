@@ -468,45 +468,6 @@ jobs:
           git commit -m "chore: update Homebrew formula for ${VERSION} [skip ci]"
           git push origin HEAD:master
 
-  publish-vercel:
-    name: Publish to barkcli.vercel.app (mirror)
-    needs: [build, checksums, build-macos-app]
-    runs-on: ubuntu-latest
-    # Best-effort mirror: the canonical site is GitHub Pages (deployed by
-    # pages.yml) and the canonical installer lives on GitHub Releases. A
-    # paused/over-quota Vercel account must not fail the release itself.
-    continue-on-error: true
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: master
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: barkcli-*
-          path: artifacts
-          merge-multiple: true
-
-      - name: Stage tarballs for Vercel
-        run: |
-          mkdir -p landing-next/public/downloads
-          cp artifacts/*.tar.gz artifacts/*.zip artifacts/*.exe artifacts/*.vsix artifacts/SHA256SUMS artifacts/*.sha256 landing-next/public/downloads/ 2>/dev/null || true
-          cp landing-next/public/install.sh landing-next/public/downloads/ 2>/dev/null || true
-          cp landing-next/public/install-app.sh landing-next/public/downloads/ 2>/dev/null || true
-          cp landing-next/public/install.ps1 landing-next/public/downloads/ 2>/dev/null || true
-          echo "${{ github.ref_name }}" > landing-next/public/downloads/version
-          echo "${{ github.ref_name }}" | sed 's/^v//' > landing-next/public/downloads/VERSION
-          ls -lh landing-next/public/downloads/
-
-      - name: Deploy to Vercel
-        if: env.VERCEL_TOKEN != ''
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          npx vercel@latest deploy --prod --token "$VERCEL_TOKEN" --yes --cwd landing-next
-
   publish-crates:
     name: Publish to crates.io
     needs: build

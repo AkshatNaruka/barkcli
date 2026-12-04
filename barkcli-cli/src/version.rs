@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 use barkcli_core::util::style;
 
-pub const RELEASE_BASE: &str = "https://barkcli.vercel.app/downloads";
 pub const GITHUB_REPO: &str = "AkshatNaruka/barkcli";
 pub const GITHUB_API_LATEST: &str = "https://api.github.com/repos/AkshatNaruka/barkcli/releases/latest";
 
@@ -34,18 +33,12 @@ pub fn do_update() {
     println!("Updating to {}...", release.tag_name);
 
     let archive = archive_name_for_target(&target);
-    // Primary: GitHub Releases, Fallback: Vercel mirror
+    // GitHub Releases only: the exact tag that was checked above.
     let github_url = format!(
         "https://github.com/{}/releases/download/{}/{}",
         GITHUB_REPO, release.tag_name, archive
     );
-    let vercel_url = format!("{}/{}", RELEASE_BASE, archive);
-
-    let result = download_and_replace(&github_url, &exe)
-        .or_else(|e| {
-            eprintln!("GitHub download failed ({}), trying Vercel mirror...", e);
-            download_and_replace(&vercel_url, &exe)
-        });
+    let result = download_and_replace(&github_url, &exe);
 
     match result {
         Ok(()) => println!("Updated to {}. Restart to use it.", release.tag_name),
@@ -101,13 +94,6 @@ pub fn get_latest_release() -> Result<Release, String> {
             if tag.starts_with('v') {
                 return Ok(Release { tag_name: tag });
             }
-        }
-    }
-    // Fallback: Vercel version file (mirror)
-    if let Ok(body) = curl_get(&format!("{}/version", RELEASE_BASE)) {
-        let tag_name = body.trim().to_string();
-        if tag_name.starts_with('v') && !tag_name.contains('<') {
-            return Ok(Release { tag_name });
         }
     }
     // Fallback: GitHub redirects /releases/latest (HEAD request via curl -I)
