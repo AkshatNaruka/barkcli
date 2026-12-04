@@ -349,9 +349,17 @@ pub(crate) const DEV_PORTS: &[u16] = &[3000, 3001, 4200, 4321, 5000, 5173, 5174,
 /// Ports in `ports` with something accepting TCP connections on 127.0.0.1,
 /// excluding `own` (Bark's port).
 pub(crate) async fn probe_dev_ports(ports: &[u16], own: Option<u16>) -> Vec<u16> {
+    async fn open(addr: std::net::SocketAddr) -> bool {
+        let connect = tokio::net::TcpStream::connect(addr);
+        matches!(tokio::time::timeout(std::time::Duration::from_millis(250), connect).await, Ok(Ok(_)))
+    }
+    // IPv4 and IPv6 loopback: Vite on macOS listens on `localhost` → ::1 only.
     let checks = ports.iter().copied().filter(|p| Some(*p) != own).map(|port| async move {
-        let connect = tokio::net::TcpStream::connect(("127.0.0.1", port));
-        matches!(tokio::time::timeout(std::time::Duration::from_millis(250), connect).await, Ok(Ok(_))).then_some(port)
+        let (v4, v6) = tokio::join!(
+            open(std::net::SocketAddr::from(([127, 0, 0, 1], port))),
+            open(std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)))
+        );
+        (v4 || v6).then_some(port)
     });
     futures::future::join_all(checks).await.into_iter().flatten().collect()
 }

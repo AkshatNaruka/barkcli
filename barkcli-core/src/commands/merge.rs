@@ -613,7 +613,37 @@ pub fn run_merge_driver(args: &[String]) -> Result<()> {
             Ok(())
         }
         crate::storage::board_merge::BoardMerge::Conflict(ids) => {
+            // Leave git's usual conflict markers in <ours> (a line merge), so
+            // the user sees both sides instead of a file that silently kept ours.
+            let merged = Command::new("git")
+                .args(["merge-file", "-p", "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs])
+                .output()
+                .with_context(|| "cannot run git merge-file")?;
+            std::fs::write(ours, &merged.stdout).with_context(|| format!("cannot write {ours}"))?;
             anyhow::bail!("board conflict: changed on both sides: {}", ids.join(", "))
         }
+    }
+}
+
+#[cfg(test)]
+mod merge_driver_tests {
+    use super::run_merge_driver;
+
+    #[test]
+    fn conflicting_board_merge_leaves_conflict_markers() {
+        let dir = std::env::temp_dir().join(format!("bark-mdrv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = "name: dev\ncards:\n- id: a\n  title: A\n";
+        let ours = "name: dev\ncards:\n- id: a\n  title: A (ours)\n";
+        let theirs = "name: dev\ncards:\n- id: a\n  title: A (theirs)\n- id: c\n  title: C\n";
+        let paths: Vec<String> = ["base", "ours", "theirs"].iter().map(|n| dir.join(n).display().to_string()).collect();
+        for (p, text) in paths.iter().zip([base, ours, theirs]) {
+            std::fs::write(p, text).unwrap();
+        }
+        assert!(run_merge_driver(&paths).is_err(), "a real conflict fails the merge");
+        let left = std::fs::read_to_string(&paths[1]).unwrap();
+        assert!(left.contains("<<<<<<<") && left.contains(">>>>>>>"), "git-style markers, not a silent 'ours': {left}");
+        assert!(left.contains("A (theirs)") && left.contains("A (ours)"), "{left}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

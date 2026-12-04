@@ -138,6 +138,18 @@
       {
         "file": "web/src/components/CommandRunner.test.tsx",
         "name": "closing the runner stops the command"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "exec_stream_survives_non_utf8_output"
+      },
+      {
+        "file": "web/src/components/CommandRunner.test.tsx",
+        "name": "keeps only the latest lines of very long output"
+      },
+      {
+        "file": "web/src/lib/fileRefs.test.ts",
+        "name": "does not scan huge lines (minified bundles)"
       }
     ]
   },
@@ -190,6 +202,18 @@
       {
         "file": "barkcli-server/src/tests.rs",
         "name": "serve_skips_schedules_not_created_here"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "scheduler_tick_with_nothing_due_writes_nothing"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "schedule_changes_made_during_a_run_are_kept"
+      },
+      {
+        "file": "barkcli-core/src/commands/schedule.rs",
+        "name": "removed_schedule_loses_trust"
       }
     ]
   },
@@ -334,6 +358,10 @@
       {
         "file": "barkcli-cli/tests/cli.rs",
         "name": "test_add_and_list_cards"
+      },
+      {
+        "file": "barkcli-core/src/commands/merge.rs",
+        "name": "conflicting_board_merge_leaves_conflict_markers"
       }
     ]
   },
@@ -623,6 +651,10 @@
       {
         "file": "barkcli-server/src/tests.rs",
         "name": "proxied_pages_get_an_opaque_origin"
+      },
+      {
+        "file": "barkcli-server/src/tests.rs",
+        "name": "dev_servers_finds_ipv6_only_listeners"
       }
     ]
   },

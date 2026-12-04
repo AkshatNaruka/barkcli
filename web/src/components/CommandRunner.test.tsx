@@ -99,4 +99,20 @@ describe("CommandRunner", () => {
     unmount();
     expect(signal!.aborted).toBe(true);
   });
+
+  it("keeps only the latest lines of very long output", async () => {
+    api.fetchProject.mockResolvedValue({ root: "/tmp/project", commands: [{ id: "t", label: "Test", command: "yes | head -n 12000" }] });
+    api.streamProjectCommand.mockImplementation(async (_cmd: string, onEvent: (e: any) => void) => {
+      for (let i = 1; i <= 12000; i++) onEvent({ type: "line", stream: "stdout", text: `line ${i}` });
+      onEvent({ type: "exit", exit_code: 0, ok: true, timed_out: false, duration_ms: 5 });
+      return true;
+    });
+    const user = userEvent.setup();
+    render(<CommandRunner open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Test")).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: /Run/ }));
+    expect(await screen.findByText("line 12000")).toBeInTheDocument();
+    expect(screen.queryByText("line 1")).toBeNull();
+    expect(screen.getByText(/7,000 earlier lines not shown/)).toBeInTheDocument();
+  });
 });

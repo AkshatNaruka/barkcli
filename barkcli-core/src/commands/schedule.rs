@@ -130,6 +130,16 @@ pub fn trust_schedule_at(trust_file: &std::path::Path, root: &std::path::Path, e
     Ok(())
 }
 
+/// Forget trust for schedule `id` in this project (on removal).
+pub fn untrust_schedule_at(trust_file: &std::path::Path, root: &std::path::Path, id: &str) -> Result<()> {
+    let mut map = read_trust(trust_file);
+    let removed = map.get_mut(&root_key(root)).map(|ids| ids.remove(id).is_some()).unwrap_or(false);
+    if removed {
+        std::fs::write(trust_file, serde_json::to_string_pretty(&map)?)?;
+    }
+    Ok(())
+}
+
 /// Trusted only if this exact schedule content was trusted for this project.
 pub fn is_trusted_at(trust_file: &std::path::Path, root: &std::path::Path, entry: &ScheduleEntry) -> bool {
     read_trust(trust_file)
@@ -320,6 +330,9 @@ pub fn remove_schedule(id: &str) -> Result<()> {
         bail!("schedule '{id}' was not found");
     }
     write_schedules(&entries)?;
+    if let (Some(trust), Ok(root)) = (trust_file(), crate::storage::board_dir::find_project_root()) {
+        let _ = untrust_schedule_at(&trust, &root, id);
+    }
     Ok(())
 }
 
@@ -368,23 +381,39 @@ pub fn run_due_filtered_at(
     allow: impl Fn(&ScheduleEntry) -> bool,
     mut runner: impl FnMut(&ScheduleEntry) -> Result<bool>,
 ) -> Result<usize> {
-    let mut entries = read_schedules_at(board_dir)?;
+    let due: Vec<ScheduleEntry> = read_schedules_at(board_dir)?
+        .into_iter()
+        .filter(|entry| entry.enabled && now >= entry.next_run && allow(entry))
+        .collect();
     let mut ran = 0;
-    for entry in entries.iter_mut() {
-        if !entry.enabled || now < entry.next_run || !allow(entry) {
-            continue;
-        }
-        entry.last_run = Some(now);
-        entry.last_status = Some(match runner(entry) {
-            Ok(true) => "passed".into(),
-            Ok(false) => "failed".into(),
+    for entry in due {
+        // Claim it first (advance next_run) so another scheduler on this
+        // project does not start the same run.
+        update_entry_at(board_dir, &entry.id, |e| e.next_run = next_run_for(e, now))?;
+        let status = match runner(&entry) {
+            Ok(true) => "passed".to_string(),
+            Ok(false) => "failed".to_string(),
             Err(error) => format!("error: {error}"),
-        });
-        entry.next_run = next_run_for(entry, now);
+        };
+        // Re-read: the file may have changed while the agent ran; only this
+        // entry's result is written, and a deleted schedule stays deleted.
+        update_entry_at(board_dir, &entry.id, |e| {
+            e.last_run = Some(now);
+            e.last_status = Some(status.clone());
+        })?;
         ran += 1;
     }
-    write_schedules_at(board_dir, &entries)?;
     Ok(ran)
+}
+
+/// Apply `change` to schedule `id` in the current file, if it still exists.
+fn update_entry_at(board_dir: &std::path::Path, id: &str, change: impl FnOnce(&mut ScheduleEntry)) -> Result<()> {
+    let mut entries = read_schedules_at(board_dir)?;
+    if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+        change(entry);
+        write_schedules_at(board_dir, &entries)?;
+    }
+    Ok(())
 }
 
 pub fn run_schedule(args: &[String]) -> Result<()> {
@@ -575,6 +604,56 @@ mod tests {
         assert_eq!(after[0].last_status.as_deref(), Some("passed"));
         assert_eq!(after[1].last_status.as_deref(), Some("failed"), "a failed run is recorded as failed");
         assert!(after.iter().all(|e| e.next_run > Utc::now()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn due_entry(id: &str, next_run: DateTime<Utc>) -> ScheduleEntry {
+        ScheduleEntry {
+            id: id.into(), intent: "x".into(), board: "tasks".into(), backend: "opencode".into(),
+            every_secs: 3600, cron: None, enabled: true, next_run, last_run: None, last_status: None, created_at: next_run,
+        }
+    }
+
+    #[test]
+    fn scheduler_tick_with_nothing_due_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("bark-sched-idle-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(run_due_at(&dir, Utc::now(), |_| Ok(true)).unwrap(), 0);
+        assert!(!dir.join("schedules.json").exists(), "no schedules → no file");
+        let future = due_entry("later", Utc::now() + Duration::hours(1));
+        let compact = serde_json::to_string(&vec![future]).unwrap();
+        std::fs::write(dir.join("schedules.json"), &compact).unwrap();
+        run_due_at(&dir, Utc::now(), |_| Ok(true)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("schedules.json")).unwrap(), compact, "untouched when nothing ran");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn schedule_changes_made_during_a_run_are_kept() {
+        let dir = std::env::temp_dir().join(format!("bark-sched-race-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let past = Utc::now() - Duration::minutes(1);
+        write_schedules_at(&dir, &[due_entry("doomed", past)]).unwrap();
+        // While the agent runs, the user deletes this schedule and adds another.
+        run_due_at(&dir, Utc::now(), |_| {
+            write_schedules_at(&dir, &[due_entry("new", Utc::now() + Duration::hours(1))]).unwrap();
+            Ok(true)
+        })
+        .unwrap();
+        let ids: Vec<String> = read_schedules_at(&dir).unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec!["new"], "deleted stays deleted; added is kept");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn removed_schedule_loses_trust() {
+        let dir = std::env::temp_dir().join(format!("bark-untrust-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let trust = dir.join("trusted.json");
+        let entry = due_entry("s1", Utc::now());
+        trust_schedule_at(&trust, &dir, &entry).unwrap();
+        untrust_schedule_at(&trust, &dir, "s1").unwrap();
+        assert!(!is_trusted_at(&trust, &dir, &entry), "re-adding identical content must not inherit trust");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

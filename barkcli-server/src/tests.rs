@@ -1370,3 +1370,27 @@ async fn exec_stream_stops_the_command_when_the_client_leaves() {
     assert!(!dir.join("marker").exists(), "the command must be killed when the stream closes");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn exec_stream_survives_non_utf8_output() {
+    let mut rx = spawn_exec_stream("printf 'bad \\377 byte\\nafter\\n'", &std::env::temp_dir(), 30).unwrap();
+    let mut texts = Vec::new();
+    let mut exit = None;
+    while let Some(event) = rx.recv().await {
+        match event {
+            ExecEvent::Line { text, .. } => texts.push(text),
+            ExecEvent::Exit { exit_code, .. } => exit = Some(exit_code),
+        }
+    }
+    assert!(texts.iter().any(|t| t.starts_with("bad ")), "{texts:?}");
+    assert!(texts.contains(&"after".to_string()), "output after a bad byte is kept: {texts:?}");
+    assert_eq!(exit, Some(Some(0)));
+}
+
+#[tokio::test]
+async fn dev_servers_finds_ipv6_only_listeners() {
+    // Vite on macOS listens on localhost → ::1 only.
+    let Ok(listener) = std::net::TcpListener::bind("[::1]:0") else { return }; // no IPv6 here
+    let port = listener.local_addr().unwrap().port();
+    assert_eq!(probe_dev_ports(&[port], None).await, vec![port]);
+}

@@ -554,7 +554,20 @@ pub(crate) fn spawn_exec_stream(
     root: &std::path::Path,
     timeout_secs: u64,
 ) -> Result<tokio::sync::mpsc::Receiver<ExecEvent>, String> {
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
+    /// Next line as text (invalid UTF-8 replaced); None at EOF or I/O error.
+    async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> Option<String> {
+        let mut buf = Vec::new();
+        match reader.read_until(b'\n', &mut buf).await {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                    buf.pop();
+                }
+                Some(String::from_utf8_lossy(&buf).into_owned())
+            }
+        }
+    }
     let settings = barkcli_core::settings::load();
     let mut cmd = tokio::process::Command::new(settings.terminal.resolved_shell());
     cmd.arg("-lc").arg(command);
@@ -573,8 +586,8 @@ pub(crate) fn spawn_exec_stream(
         .spawn()
         .map_err(|e| format!("command failed to start: {e}"))?;
     let (tx, rx) = tokio::sync::mpsc::channel::<ExecEvent>(256);
-    let mut out = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
-    let mut err = BufReader::new(child.stderr.take().ok_or("no stderr")?).lines();
+    let mut out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+    let mut err = BufReader::new(child.stderr.take().ok_or("no stderr")?);
     let started = Instant::now();
     let group = child.id();
     // Kill the command's whole process group (unix), then the child itself.
@@ -591,13 +604,13 @@ pub(crate) fn spawn_exec_stream(
         let mut timed_out = false;
         while out_open || err_open {
             let event = tokio::select! {
-                line = out.next_line(), if out_open => match line {
-                    Ok(Some(text)) => Some(ExecEvent::Line { stream: "stdout", text }),
-                    _ => { out_open = false; None }
+                line = next_line(&mut out), if out_open => match line {
+                    Some(text) => Some(ExecEvent::Line { stream: "stdout", text }),
+                    None => { out_open = false; None }
                 },
-                line = err.next_line(), if err_open => match line {
-                    Ok(Some(text)) => Some(ExecEvent::Line { stream: "stderr", text }),
-                    _ => { err_open = false; None }
+                line = next_line(&mut err), if err_open => match line {
+                    Some(text) => Some(ExecEvent::Line { stream: "stderr", text }),
+                    None => { err_open = false; None }
                 },
                 _ = &mut deadline => { timed_out = true; break; }
                 _ = tx.closed() => { kill_group(); return; } // client went away

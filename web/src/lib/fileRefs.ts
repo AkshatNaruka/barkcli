@@ -5,6 +5,9 @@ const FILE_REF = /((?:[A-Za-z]:)?[\w.@\-/\\]*[\w@\-]\.[A-Za-z][A-Za-z0-9]{0,7}):
 
 /** Split an output line into text and file references (URLs are left alone). */
 export function splitFileRefs(line: string): OutputPart[] {
+  // Very long lines (minified bundles, base64) are shown as-is: scanning them
+  // costs far more than any link is worth.
+  if (line.length > 2000) return [{ text: line }];
   const parts: OutputPart[] = [];
   let last = 0;
   for (const m of line.matchAll(FILE_REF)) {

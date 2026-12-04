@@ -5,6 +5,16 @@ import { fetchProject, openInEditor, runProjectCommand, streamProjectCommand, ty
 import { splitFileRefs } from "../lib/fileRefs";
 
 type OutputLine = { stream: "stdout" | "stderr"; text: string };
+/** Lines kept on screen; older ones are dropped (and counted). */
+const MAX_LINES = 5000;
+type Output = { lines: OutputLine[]; dropped: number };
+const EMPTY_OUTPUT: Output = { lines: [], dropped: 0 };
+
+function appendLines(prev: Output, batch: OutputLine[]): Output {
+  const all = prev.lines.concat(batch);
+  const extra = all.length - MAX_LINES;
+  return extra > 0 ? { lines: all.slice(extra), dropped: prev.dropped + extra } : { lines: all, dropped: prev.dropped };
+}
 type ExitInfo = Extract<ExecStreamEvent, { type: "exit" }>;
 import { isDesktop, openTerminal } from "../lib/desktop";
 import { Icon } from "./Icon";
@@ -26,7 +36,18 @@ function defaultCommands(project: ProjectSnapshot | null): RunCommand[] {
 export function CommandRunner({ open, onClose }: CommandRunnerProps) {
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [command, setCommand] = useState("");
-  const [lines, setLines] = useState<OutputLine[]>([]);
+  const [output, setOutput] = useState<Output>(EMPTY_OUTPUT);
+  const lines = output.lines;
+  // Streamed lines are batched and flushed at most every 50 ms.
+  const pendingRef = useRef<OutputLine[]>([]);
+  const flushTimerRef = useRef<number | null>(null);
+  const flushLines = () => {
+    if (flushTimerRef.current !== null) window.clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = null;
+    const batch = pendingRef.current;
+    pendingRef.current = [];
+    if (batch.length) setOutput((prev) => appendLines(prev, batch));
+  };
   const [exit, setExit] = useState<ExitInfo | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +57,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setLines([]);
+    setOutput(EMPTY_OUTPUT);
     setExit(null);
     fetchProject().then((next) => {
       setProject(next);
@@ -61,7 +82,8 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
     if (!next || running) return;
     setRunning(true);
     setError(null);
-    setLines([]);
+    pendingRef.current = [];
+    setOutput(EMPTY_OUTPUT);
     setExit(null);
     try {
       abortRef.current?.abort();
@@ -70,12 +92,18 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
       const streamed = await streamProjectCommand(
         next,
         (event) => {
-          if (event.type === "line") setLines((prev) => [...prev, { stream: event.stream, text: event.text }]);
-          else setExit(event);
+          if (event.type === "line") {
+            pendingRef.current.push({ stream: event.stream, text: event.text });
+            if (flushTimerRef.current === null) flushTimerRef.current = window.setTimeout(flushLines, 50);
+          } else {
+            flushLines();
+            setExit(event);
+          }
         },
         120,
         controller.signal
       );
+      flushLines();
       if (streamed) return;
       // Older server or VS Code: run it and show the output when it finishes.
       const output = await runProjectCommand(next);
@@ -85,7 +113,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
       }
       const toLines = (text: string, stream: OutputLine["stream"]) =>
         text ? text.replace(/\n$/, "").split("\n").map((t) => ({ stream, text: t })) : [];
-      setLines([...toLines(output.stdout, "stdout"), ...toLines(output.stderr, "stderr")]);
+      setOutput(appendLines(EMPTY_OUTPUT, [...toLines(output.stdout, "stdout"), ...toLines(output.stderr, "stderr")]));
       setExit({ type: "exit", exit_code: output.exit_code, ok: output.ok, timed_out: output.timed_out, duration_ms: output.duration_ms });
     } finally {
       setRunning(false);
@@ -227,6 +255,9 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
               </div>
             ) : hasOutput ? (
               <div className="font-mono text-[10.5px] leading-[1.7]" data-testid="command-output">
+                {output.dropped > 0 && (
+                  <p className="mb-1 text-muted">{output.dropped.toLocaleString("en-US")} earlier lines not shown</p>
+                )}
                 {lines.map((line, i) => (
                   <div
                     key={i}
