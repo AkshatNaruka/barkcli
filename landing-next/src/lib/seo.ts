@@ -63,7 +63,7 @@ export function softwareApplicationJsonLd() {
     "@type": "SoftwareApplication",
     name: "barkcli",
     applicationCategory: "DeveloperApplication",
-    operatingSystem: "macOS, Linux, Windows",
+    operatingSystem: "macOS, Linux",
     url: SITE_URL,
     description:
       "The management layer for AI agents — intent, plans, isolated worktrees, a test gate, and a merge train. CLI, terminal UI, and web app — one binary, no cloud.",

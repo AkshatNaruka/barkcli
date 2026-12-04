@@ -13,7 +13,6 @@ You decide *what* gets built. Agents propose plans, do the work, and report back
 [![Rust](https://img.shields.io/badge/rust-1.75%2B-orange.svg)](https://www.rust-lang.org)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#)
 [![Linux](https://img.shields.io/badge/platform-Linux-lightgrey.svg)](#)
-[![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](#)
 [![Version](https://img.shields.io/github/v/release/AkshatNaruka/barkcli)](https://github.com/AkshatNaruka/barkcli/releases)
 [![CI](https://github.com/AkshatNaruka/barkcli/actions/workflows/ci.yml/badge.svg)](https://github.com/AkshatNaruka/barkcli/actions/workflows/ci.yml)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -59,7 +58,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 | **Single Working Tree**: Agents mutate your current uncommitted files directly, causing dirty diffs, conflicts, and state contamination. | **Isolated Git Worktrees**: Every agent attempt runs inside an isolated git worktree under `.worktrees/` (OS-level sandboxing is planned for M2). Your active working tree remains untouched. |
 | **Self-Reported Success**: "I have fixed the issue" (often hallucinated or untested). | **Acceptance Gate as True Contract**: Done = project tests pass in the worktree (`cargo test`, `pytest`, `npm test`). No pass = no merge. |
 | **Serial Babysitting**: Runs one task at a time; you wait in a terminal loop. | **Parallel Pool & Merge Train**: `--agents N` spawns parallel worktrees. Passing branches merge in order; conflicted branches re-run solo. |
-| **Context Amnesia**: Every new chat window starts from scratch or drowns in 100k+ token dumps. | **Living Context & 4-Tier Memory**: Self-healing `project_context.md` + long-term gotchas and conventions persist across agent sessions. |
+| **Context Amnesia**: Every new chat window starts from scratch or drowns in pasted context. | **Living Context & 4-Tier Memory**: Self-healing `project_context.md` + long-term gotchas and conventions persist across agent sessions. |
 | **Zero Audit Trail**: Cloud blackbox or lost scrollback. | **Deterministic Trust Layer**: `barkcli guard` scans for leaked secrets and hazardous patterns; SHA-256 receipts verify exactly what shipped. |
 
 ---
@@ -84,7 +83,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 | 🧬 **Collective Memory** | Agora-inspired contribution DAG stored in `.board/runs/`. Evidence scores, independent reproduction, neglected-branch nudging, and UCB recommendations. |
 | 📦 **Skills Registry** | Composable playbooks injected into agent prompts on trigger matches. Install from git repos with sha256-pinned `skills.lock`. |
 | 💻 **Native macOS Desktop App** | Tauri v2 desktop application (`Bark.app`) packaging the web UI with native macOS menubar, window controls, and automated background update checks on release. |
-| 📋 **Board + Spec Traceability** | Kanban boards with `spec_id` linkage — specs ↔ cards ↔ code in O(1). Diff it, merge it, version-control it. |
+| 📋 **Board + Spec Traceability** | Kanban boards with `spec_id` linkage — `barkcli add --spec`, `spec trace` from spec to cards, code and tests. Boards merge card by card in git. |
 | ⏱ **Timeline & Rollback** | Checkpoints, undo, diff, blame, validate, doctor. Your board, completely version-controlled with zero cloud lock-in. |
 
 ---
@@ -96,27 +95,20 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 Bark includes a built-in multi-surface workbench directly within the desktop and browser interfaces:
 
 - **Left-Rail Execution Timeline Scrubber**: An interactive vertical dashed line tracks each turn of a thread run. Hovering a notch shows that turn's prompt, status, files changed and diff stats.
-- **Inbuilt Web Browser**: An embedded web browser running directly inside Bark. Test and interact with local development servers (`http://localhost:*` or your API dev servers) as well as remote documentation and web applications without leaving your workspace or switching windows.
-- **Floating Surface Launcher**: Instant shortcut-driven launcher menu ("Open a surface") with dedicated keys for fast navigation:
-  - `B` — **Browser** (live web & localhost testing)
-  - `T` — **Terminal** (embedded interactive terminal)
-  - `F` — **Files** (source code tree explorer with quick preview)
-  - `D` — **Diff** (granular unified & side-by-side git diff view)
-  - Receipt, Plan and Eval panes (run receipt, plan, and evaluation results)
+- **Inbuilt Web Browser**: A browser surface for local dev servers (loaded directly) and external pages (through a sandboxed local proxy), with back/forward history and a start page that lists dev servers running on common ports.
+- **Surface Launcher**: "Open a surface" with letter keys, also inside the + menu:
+  - `B` Browser · `T` Terminal · `F` Files · `D` Diff · `P` Plan · `E` Evidence · `K` Checks · `M` Device preview
+- **Quick open & command runner**: ⌘P file search with a syntax-highlighted preview; ⌘⇧R runs project commands and streams their output, with `path:line` links that open your editor.
 - **Tabbed Surface Management**: Open multiple surfaces as independent tabs with clean close buttons, persistence across workspace changes, and seamless switching without closing background jobs.
 - **Questions in the Thread, Not a Modal**: When an agent is blocked it ends its turn with a structured block that Bark lifts out of the reply and renders as a dock above the composer — one tab per question, numbered options in the agent's recommended order, multi-select when several apply, an automatic "type your own answer", and a credential form for keys the agent is missing. Skipping keeps the question in the log; answering appends an immutable `answer` event and resumes the agent with the same provider session. Nothing is lost if the app closes while a question is open.
 
 ---
 
-## Modern T3-Style Analytics
+## Delivery Analytics
 
-> **Executive-grade delivery tracking built for engineering leads and autonomous agent fleets.**
-
-- **Column Throughput & Effort Chart**: Interactive dual-gradient bars (`#10b981` emerald for cards, `#6366f1` indigo for story point effort) tracking work movement across all board columns.
-- **Metric View Mode Toggles**: Instant segmented filters (`All`, `Cards`, `Effort`) allowing teams to drill into card counts, total effort, or both side-by-side.
-- **Glassmorphic Custom Tooltips**: Dark-theme tooltips providing card count share %, story points share %, and calculated average complexity per card.
-- **Priority Donut Chart**: Modern donut chart with centered live card counts and glowing indicators for High, Medium, and Low priorities.
-- **Zero Glare Hover**: Dark-theme hover cursor preventing light-mode glare artifacts in high-contrast dark workspaces.
+- **Column chart**: cards and effort points per column, with All / Cards / Effort views.
+- **Priority donut**: every priority on the board (critical, high, custom ones), in theme colors.
+- **`barkcli report [since]`**: cards completed in a window (`7d`, `2w`, a date), delivered effort and completion rate; `--json` for scripts; `--sprint <name>` for a burndown.
 
 ---
 
@@ -181,12 +173,6 @@ Try it live without installing — [**the Web demo**](https://akshatnaruka.githu
 curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh
 ```
 
-### Homebrew
-
-```bash
-brew tap AkshatNaruka/barkcli && brew install barkcli
-```
-
 ### Cargo
 
 ```bash
@@ -214,9 +200,9 @@ Bark ships as a native macOS app with the same UI and the same local server.
 curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install-app.sh | sh
 ```
 
-The script downloads the right `Bark-macos-arm64.zip` or `Bark-macos-x64.zip`,
+The script downloads `Bark-macOS.tar.gz` (Apple silicon; falls back to `Bark.dmg`),
 installs it to `/Applications/Bark.app`, and clears the Gatekeeper quarantine
-flag from the ad-hoc signed build. You can also grab the zip directly from the
+flag from the ad-hoc signed (not notarized) build. You can also grab `Bark.dmg` directly from the
 [Releases page](https://github.com/AkshatNaruka/barkcli/releases) and run:
 
 ```bash
@@ -225,9 +211,7 @@ xattr -dr com.apple.quarantine /Applications/Bark.app
 
 ### Binary releases (CLI only)
 
-Download prebuilt binaries for macOS (Intel + Apple Silicon), Linux, and Windows from the [Releases page](https://github.com/AkshatNaruka/barkcli/releases).
-
-> Windows: a native PowerShell installer (`install.ps1`) is also available.
+Download prebuilt binaries for macOS (Intel + Apple silicon) and Linux (x86_64, aarch64) from the [Releases page](https://github.com/AkshatNaruka/barkcli/releases). Every release includes a `SHA256SUMS` file.
 
 ---
 

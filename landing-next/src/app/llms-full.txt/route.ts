@@ -22,8 +22,6 @@ curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/inst
 # cargo
 cargo install barkcli
 
-# homebrew
-brew tap AkshatNaruka/barkcli && brew install barkcli
 \`\`\`
 
 ### Quick Start
@@ -151,7 +149,7 @@ barkcli code "AuthService"
 - \`barkcli review [--all] [--auto]\` — Validate completed work
 - \`barkcli mind sync|show\` + \`barkcli overview\` — Project health
 - \`barkcli skills list|show|install|search\` — Skills from skills.sh & playbooks
-- \`barkcli tools list|check|run\` — Ecosystem tool runner (fx, deepsec, agent-browser)
+- \`barkcli tools\` — Lists the ecosystem tools barkcli knows about and whether each is installed
 - \`barkcli memory add|search|list|stats\` — 4-tier memory
 
 ### Advanced

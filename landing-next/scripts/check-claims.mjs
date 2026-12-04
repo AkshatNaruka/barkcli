@@ -26,6 +26,29 @@ export const BANNED_PHRASES = [
   "structural architecture graph discovering",
   "hovering over any step reveals",
   "creates tagged github releases",
+  // Site-wide sweep (launch Task 18): unsupported platforms, broken install
+  // paths, unmeasured figures and commands that do not exist.
+  "platform-windows",
+  "macos, linux, windows",
+  "linux, and windows",
+  "install.ps1",
+  "brew tap akshatnaruka/barkcli",
+  "o(1)",
+  "git add .board",
+  "signed native bark.app",
+  "zero configuration",
+  "in 10 seconds",
+  "about 10 seconds",
+  "\"10 seconds\"",
+  "instant (local)",
+  "100k+ token",
+  "100% offline",
+  "100% private",
+  "works fully offline",
+  "barkcli agent register",
+  "barkcli brain check",
+  "bidirectional sync",
+  "auto-close issues",
 ];
 
 export function checkBannedPhrases(files) {

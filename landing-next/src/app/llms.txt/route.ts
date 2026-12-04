@@ -18,8 +18,8 @@ barkcli is a local-first management layer. Humans write intent, agents propose p
 - **Merge Train**: Passing branches merge sequentially; conflicted branches re-run solo against the updated main branch.
 - **Living Context & 4-Tier Memory**: Self-healing \`project_context.md\` + cross-session gotchas, conventions, and architectural facts.
 - **Deterministic Trust Layer**: \`barkcli guard\` scans for hardcoded secrets and dangerous patterns; \`barkcli receipt show\` provides hash-chained SHA-256 audit receipts (unsigned).
-- **Tasks are YAML files**: Plain version-controlled files (\`.board/*.board\`) in your repository — diff them, merge them, grep them, roll them back with git.
-- **No cloud required**: Zero accounts, zero subscriptions, works fully offline.
+- **Tasks are YAML files**: Plain version-controlled files (\`*.board\`) in your repository — diff them, merge them, grep them, roll them back with git.
+- **No cloud required**: Zero accounts, zero subscriptions, board, run and memory data stay in your repository (model calls go to whichever agent CLI or provider you choose).
 - **Five interfaces over one data source**: CLI, terminal UI (TUI), web app (axum), native macOS app (Tauri), and VS Code extension.
 - **${MCP_TOOL_COUNT} MCP tools**: Let AI coding agents (Claude Code, OpenCode, Cursor) read tasks, claim work, inspect memory, and update progress.
 
@@ -54,7 +54,6 @@ barkcli serve --open    # Browser app with live WebSocket updates
 barkcli tui             # Terminal UI (ratatui)
 \`\`\`
 
-Homebrew: \`brew tap AkshatNaruka/barkcli && brew install barkcli\`
 Cargo: \`cargo install barkcli\`
 
 ## Documentation

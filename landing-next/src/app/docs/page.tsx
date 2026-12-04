@@ -23,7 +23,7 @@ const sections = [
   },
   {
     title: "Getting Started",
-    description: "Install barkcli and create your first task in 10 seconds.",
+    description: "Install barkcli and create your first task.",
     href: "/docs/getting-started",
     icon: Rocket,
   },
@@ -75,7 +75,7 @@ const faqs = [
   {
     question: "How long does it take to set up barkcli?",
     answer:
-      "About 10 seconds. Run `barkcli init` in any project and you're ready to add tasks.",
+      "Run `barkcli init` in any project and you're ready to add tasks — no account or server to set up.",
   },
   {
     question: "Do I need to create an account?",

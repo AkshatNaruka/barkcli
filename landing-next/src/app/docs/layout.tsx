@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DocsNav } from "@/components/docs-nav";
+import { SiteNav } from "@/components/home/primitives";
 
 export const metadata: Metadata = {
   title: {
@@ -32,7 +32,7 @@ export default function DocsLayout({
 }) {
   return (
     <div className="min-h-screen bg-black text-white">
-      <DocsNav />
+      <SiteNav />
       <main className="mx-auto max-w-4xl px-6 py-12">{children}</main>
     </div>
   );

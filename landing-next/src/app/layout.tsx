@@ -130,7 +130,7 @@ const structuredData = {
       "@type": "SoftwareApplication",
       name: "barkcli",
       applicationCategory: "DeveloperApplication",
-      operatingSystem: "macOS, Linux, Windows",
+      operatingSystem: "macOS, Linux",
       url: SITE_URL,
       description:
         `The management layer between humans and AI coding agents. Tasks, specs, memory, skills, and agent runs live in your repo — CLI, web app, and ${MCP_TOOL_COUNT} MCP tools. One binary, no cloud, no accounts.`,

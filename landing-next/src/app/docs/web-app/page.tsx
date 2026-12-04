@@ -43,7 +43,7 @@ const features = [
   },
   {
     title: "Real-time Updates",
-    description: "WebSocket-based live reload. All changes reflected instantly across browser tabs.",
+    description: "WebSocket-based live reload. Changes show up in every open tab without a manual refresh.",
     command: "Automatic on all changes",
   },
 ];
