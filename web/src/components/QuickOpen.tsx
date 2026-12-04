@@ -1,7 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleDialog } from "./AccessibleDialog";
 import type { RepoEntry, RepoFile } from "../lib/types";
+import ReactMarkdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
 import { fetchRepoFile, fetchRepoTree, openInEditor } from "../lib/api";
+
+const EXT_LANG: Record<string, string> = {
+  ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
+  rs: "rust", py: "python", go: "go", rb: "ruby", java: "java", kt: "kotlin", swift: "swift", c: "c", h: "c",
+  cpp: "cpp", cc: "cpp", cs: "csharp", php: "php", sh: "bash", zsh: "bash", bash: "bash", json: "json",
+  yml: "yaml", yaml: "yaml", board: "yaml", toml: "ini", md: "markdown", css: "css", scss: "scss",
+  html: "xml", xml: "xml", sql: "sql",
+};
+
+/** The file as a fenced block for rehype-highlight: language from the
+ * extension, fence longer than any backtick run inside the file. */
+function fenced(content: string, path: string | null): string {
+  const ext = (path || "").split(".").pop()?.toLowerCase() || "";
+  const lang = EXT_LANG[ext] || "";
+  const longest = Math.max(2, ...(content.match(/`+/g) || []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}${lang}\n${content}\n${fence}`;
+}
 import { Icon } from "./Icon";
 
 interface QuickOpenProps {
@@ -236,20 +256,20 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               </div>
             ) : (
               <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg)]">
-                <table className="w-full border-collapse font-mono text-[11px] leading-[1.65]">
-                  <tbody>
-                    {lines.slice(0, 800).map((line, index) => (
-                      <tr key={index} className="align-top">
-                        <td className="w-12 select-none border-r border-border/50 px-2 text-right text-muted/40">
-                          {index + 1}
-                        </td>
-                        <td className="whitespace-pre-wrap break-all px-3 text-muted-strong">
-                          {line || " "}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="flex font-mono text-[11px] leading-[1.65]">
+                  <div
+                    data-testid="quick-open-gutter"
+                    aria-hidden="true"
+                    className="shrink-0 select-none whitespace-pre border-r border-border/50 px-2 text-right text-muted/40"
+                  >
+                    {lines.slice(0, 800).map((_, i) => i + 1).join("\n")}
+                  </div>
+                  <div data-testid="quick-open-code" className="code-preview min-w-0 flex-1 px-3 text-muted-strong">
+                    <ReactMarkdown rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}>
+                      {fenced(lines.slice(0, 800).join("\n"), selected)}
+                    </ReactMarkdown>
+                  </div>
+                </div>
                 {(longFile || file.truncated) && (
                   <div className="border-t border-border/60 px-4 py-2 text-[10px] text-muted">
                     Preview truncated. Open the file in your editor for the full contents.

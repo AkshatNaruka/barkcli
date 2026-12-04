@@ -247,6 +247,22 @@ pub fn link_code(
     Ok(())
 }
 
+/// Link a test file to a requirement.
+pub fn link_test(board_name: Option<&str>, spec_id: &str, req_id: &str, path: &str) -> Result<()> {
+    let boards = list_board_files()?;
+    let board_name = board_name.unwrap_or(&boards[0]);
+    let mut spec = get_spec(board_name, spec_id)?.ok_or_else(|| anyhow!("Spec '{}' not found", spec_id))?;
+    let req = spec
+        .get_requirement_mut(req_id)
+        .ok_or_else(|| anyhow!("Requirement '{}' not found in spec '{}'", req_id, spec_id))?;
+    if !req.link_test(path) {
+        return Err(anyhow!("Test '{}' already linked", path));
+    }
+    upsert_spec(board_name, spec)?;
+    println!("{} Linked test '{}' to requirement '{}'", style::ok("✓"), path, req_id);
+    Ok(())
+}
+
 /// Link a task to a requirement.
 pub fn link_task(
     board_name: Option<&str>,
@@ -291,6 +307,13 @@ pub fn trace(board_name: Option<&str>, spec_id: &str) -> Result<()> {
         style::accent("Spec:"),
         spec.title
     );
+    // Cards that carry this spec_id (set with `barkcli add --spec <id>`).
+    let cards: Vec<String> = crate::storage::board_file::read_board(board_name)
+        .map(|b| b.cards.into_iter().filter(|c| c.spec_id.as_deref() == Some(spec_id)).map(|c| format!("{} ({})", c.id, c.column)).collect())
+        .unwrap_or_default();
+    if !cards.is_empty() {
+        println!("{} {}", style::muted("Cards:"), cards.join(", "));
+    }
     println!();
 
     for req in &spec.requirements {

@@ -1,6 +1,3 @@
 {
-  "framework": "nextjs",
-  "buildCommand": "npm run build",
-  "installCommand": "npm install",
-  "rootDirectory": "landing-next"
+  "git": { "deploymentEnabled": false }
 }

@@ -3,9 +3,9 @@ import Link from "next/link";
 import { BenchmarkPlayground } from "./playground";
 
 export const metadata: Metadata = {
-  title: "Context benchmark — 57× less context to cold-start an agent",
+  title: "Context benchmark — 57× less context to cold-start an agent (measured on the barkcli repo)",
   description:
-    "How much context does an agent need before its first real edit? barkcli's project_context.md replaces ~29k tokens of listing, searching and reading with one 515-token file. Deterministic, re-runnable on any repo, no LLM in the loop.",
+    "How much context does an agent need before its first real edit? barkcli's project_context.md replaced ~29k tokens of listing, searching and reading with one 515-token file, measured on the barkcli repo. Deterministic, re-runnable on any repo, no LLM in the loop.",
 };
 
 const BREAKDOWN = [
@@ -35,7 +35,7 @@ export default function BenchmarkPage() {
           lives, <em>search</em> for active tasks, <em>read</em> candidate files to reconstruct
           state — before the first real edit. barkcli&apos;s auto-maintained{" "}
           <code className="text-[#f5bd63]">project_context.md</code> is that state, compiled,
-          verified against git, and ~515 tokens. The page below is the measurement.
+          verified against git, and ~515 tokens. The page below is the measurement, taken on the barkcli repo; run it on yours to get your own numbers.
         </p>
 
         {/* The headline strip */}

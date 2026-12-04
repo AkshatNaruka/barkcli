@@ -146,6 +146,20 @@ exit 0
             && g_ok_pass(t));
     assert!(gate_ran, "gate must run and pass");
 
+    // Receipts name the backend that actually ran (launch Wave 0): with
+    // BARKCLI_AGENT_CMD set that is the script, never a detected CLI.
+    let receipts: Vec<_> = std::fs::read_dir(root.join(".board/receipts"))
+        .expect("a merged task writes receipts")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    assert!(!receipts.is_empty(), "a merged task writes a receipt");
+    for p in &receipts {
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        assert_eq!(v["agent"]["provider"], "agent-cmd", "receipt names the backend that ran: {}", p.display());
+    }
+
     // History shows the merge on main.
     let log = String::from_utf8(
         std::process::Command::new("git")
@@ -501,16 +515,17 @@ exit 0
     );
     // Attempts are separate processes, so the run total is the SUM of what
     // each attempt spent (a max would report one attempt as the whole run).
-    let merged = report.completed as f64;
-    assert!(merged >= 1.0);
+    assert!(report.completed >= 1);
+    // Every attempt (merged or "no changes") spent money; the total is the sum.
+    let attempts: u32 = report.tasks.iter().map(|t| t.attempts).sum();
     assert!(
-        (report.usage.cost_usd - 0.0412 * merged).abs() < 1e-9,
-        "cost sums across attempts: {:?} for {} merges",
+        (report.usage.cost_usd - 0.0412 * attempts as f64).abs() < 1e-9,
+        "cost sums across attempts: {:?} for {} attempts",
         report.usage,
-        merged
+        attempts
     );
     assert!(
-        (report.cost_per_merged_change.unwrap() - 0.0412).abs() < 1e-9,
+        (report.cost_per_merged_change.unwrap() - 0.0412 * attempts as f64 / report.completed as f64).abs() < 1e-9,
         "cost per merged change: {:?}",
         report.cost_per_merged_change
     );
@@ -574,8 +589,110 @@ exit 0
         .iter()
         .find(|c| c.provider == "agent-cmd")
         .expect("agent-cmd cost row");
-    assert_eq!(agent_cmd.merged, merged as u32);
-    assert!((agent_cmd.usd_per_merged_change.unwrap() - 0.0412).abs() < 1e-9);
+    assert_eq!(agent_cmd.merged, report.completed);
+    // Cost per merged change charges every attempt (incl. "no changes") to what landed.
+    let expected = 0.0412 * attempts as f64 / report.completed as f64;
+    assert!((agent_cmd.usd_per_merged_change.unwrap() - expected).abs() < 1e-9, "{:?}", agent_cmd);
 
     std::env::remove_var("BARKCLI_AGENT_CMD");
+}
+
+/// Launch Wave 0: an agent that changes nothing must not count as a merge.
+#[test]
+fn run_loop_no_changes_is_reported_not_merged() {
+    let _serial = SERIAL.lock().unwrap();
+    let root = unique_root("noop", 9);
+    seed_repo(&root, "#!/bin/sh\necho 'looked around, changed nothing'\nexit 0\n");
+    std::env::set_current_dir(&root).unwrap();
+    write_board("run-board", &Board::new("run-board")).unwrap();
+    std::env::set_var("BARKCLI_AGENT_CMD", "./fake-agent.sh");
+    let report = run(RunOptions {
+        intent: "Tidy the readme".into(),
+        board: Some("run-board".into()),
+        offline: true,
+        yes: true,
+        test_cmd: Some("node test.js".into()),
+        max_attempts: 1,
+        max_minutes: 2,
+        idle_minutes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    std::env::remove_var("BARKCLI_AGENT_CMD");
+    let statuses: Vec<_> = report.tasks.iter().map(|t| t.status.clone()).collect();
+    assert_eq!(report.completed, 0, "{statuses:?}");
+    assert!(report.no_changes >= 1, "{statuses:?}");
+    assert!(report.tasks.iter().all(|t| !t.merged && t.status == "no-changes"), "{statuses:?}");
+    assert!(report.merged_branches.as_ref().map_or(true, |m| m.is_empty()));
+}
+
+/// Wave 0 review: a card whose plan mixes merged tasks with "no changes"
+/// tasks must still complete (Design/Tests tasks often change nothing).
+#[test]
+fn run_loop_card_completes_when_some_tasks_change_nothing() {
+    let _serial = SERIAL.lock().unwrap();
+    let root = unique_root("mixed", 10);
+    let agent = r#"#!/bin/sh
+set -e
+if grep -q -- "- Backend" "$1"; then
+  cat > test.js <<'EOF2'
+console.log("backend ok");
+EOF2
+  echo "wrote backend"
+else
+  echo "nothing to do for this task"
+fi
+exit 0
+"#;
+    seed_repo(&root, agent);
+    std::env::set_current_dir(&root).unwrap();
+    write_board("run-board", &Board::new("run-board")).unwrap();
+    std::env::set_var("BARKCLI_AGENT_CMD", "./fake-agent.sh");
+    let report = run(RunOptions {
+        intent: "Add a backend health check".into(),
+        board: Some("run-board".into()),
+        offline: true,
+        yes: true,
+        test_cmd: Some("node test.js".into()),
+        max_attempts: 1,
+        max_minutes: 2,
+        idle_minutes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    std::env::remove_var("BARKCLI_AGENT_CMD");
+    let statuses: Vec<_> = report.tasks.iter().map(|t| (t.title.clone(), t.status.clone())).collect();
+    assert!(report.completed >= 1 && report.no_changes >= 1, "{statuses:?}");
+    let board = read_board("run-board").unwrap();
+    let card = board.cards.iter().find(|c| c.id == report.card_id).unwrap();
+    assert_eq!(card.column, "done", "card completes once every task merged or had nothing to change: {statuses:?}");
+}
+
+/// Wave 0 review: files the gate itself writes (coverage, caches) are not
+/// the agent's changes and must not turn a no-op into a merge.
+#[test]
+fn run_loop_gate_artifacts_are_not_agent_changes() {
+    let _serial = SERIAL.lock().unwrap();
+    let root = unique_root("gateart", 11);
+    seed_repo(&root, "#!/bin/sh\necho 'nothing to change'\nexit 0\n");
+    std::env::set_current_dir(&root).unwrap();
+    write_board("run-board", &Board::new("run-board")).unwrap();
+    std::env::set_var("BARKCLI_AGENT_CMD", "./fake-agent.sh");
+    let report = run(RunOptions {
+        intent: "Review the readme".into(),
+        board: Some("run-board".into()),
+        offline: true,
+        yes: true,
+        test_cmd: Some("echo cov > coverage.out && node test.js".into()),
+        max_attempts: 1,
+        max_minutes: 2,
+        idle_minutes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    std::env::remove_var("BARKCLI_AGENT_CMD");
+    let statuses: Vec<_> = report.tasks.iter().map(|t| t.status.clone()).collect();
+    assert_eq!(report.completed, 0, "gate output was merged as work: {statuses:?}");
+    assert!(report.tasks.iter().all(|t| t.status == "no-changes"), "{statuses:?}");
+    assert!(!root.join("coverage.out").exists(), "gate artifacts never reach main");
 }

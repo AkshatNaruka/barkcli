@@ -19,6 +19,8 @@ export interface ThreadTurnInfo {
   summary?: string;
   timestamp?: string;
   index: number;
+  /** run_id carried by this turn's events, when the server recorded one. */
+  eventRunId?: string;
 }
 
 interface ThreadGutterTimelineProps {
@@ -109,6 +111,7 @@ export function ThreadGutterTimeline({
           assistantText: null,
         };
       } else if (currentTurn) {
+        if (event.run_id && !currentTurn.eventRunId) currentTurn.eventRunId = event.run_id;
         if ((event.kind === "assistant" || event.author === "assistant") && event.text?.trim()) {
           const cleaned = cleanPreviewText(event.text.slice(0, 1500));
           if (cleaned) {
@@ -122,9 +125,10 @@ export function ThreadGutterTimeline({
       list.push(currentTurn as ThreadTurnInfo);
     }
 
-    // Correlate with run records
+    // Correlate with run records: by run_id, else by position. A turn with
+    // no run of its own shows no run details (never another turn's run).
     list.forEach((t, idx) => {
-      const run = runs[idx] || runs[runs.length - 1];
+      const run = (t.eventRunId && runs.find((r) => r.id === t.eventRunId)) || (t.eventRunId ? undefined : runs[idx]);
       if (run) {
         t.runId = run.id;
         t.provider = run.provider;
@@ -289,7 +293,7 @@ export function ThreadGutterTimeline({
           </button>
 
           {/* Central Track / Rail Line */}
-          <div className="absolute top-0 left-3 h-full w-px bg-white/15 rounded-full" />
+          <div data-timeline-rail className="absolute top-0 left-3 h-full w-0 border-l border-dashed border-white/20" />
 
           {/* Fisheye Strips for each turn */}
           {turns.map((turn, index) => {
@@ -306,13 +310,13 @@ export function ThreadGutterTimeline({
                 data-in-view={isInView ? "true" : "false"}
                 className={`pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 ${
                   activeDistance === 0
-                    ? "scale-x-100 bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]"
+                    ? "scale-x-100 bg-white"
                     : activeDistance === 1
                       ? "scale-x-[0.667] bg-white/70"
                       : activeDistance === 2
                         ? "scale-x-[0.417] bg-white/45"
                         : isInView
-                          ? "scale-x-[0.5] bg-accent/80 shadow-[0_0_6px_var(--accent)]"
+                          ? "scale-x-[0.5] bg-accent/80"
                           : "scale-x-[0.333] bg-white/20 group-hover/minimap:bg-white/35"
                 }`}
                 style={{ top }}
@@ -354,9 +358,25 @@ export function ThreadGutterTimeline({
                 {/* Connector notch line pointing to active strip */}
                 <div className="absolute -left-2 top-5 h-[2px] w-2 bg-white/90 rounded-full" />
 
-                {/* User Prompt Title - single line truncated */}
-                <div className="font-medium text-text text-sm leading-5 truncate">
-                  {activeTurn.userText}
+                {/* User Prompt Title - single line truncated, with run status */}
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1 font-medium text-text text-sm leading-5 truncate">
+                    {activeTurn.userText}
+                  </div>
+                  {activeTurn.status && (
+                    <span
+                      data-status={activeTurn.status}
+                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                        activeTurn.status === "passed" || activeTurn.status === "completed"
+                          ? "bg-emerald-400/10 text-emerald-400"
+                          : activeTurn.status === "failed" || activeTurn.status === "error"
+                            ? "bg-red-400/10 text-red-400"
+                            : "bg-white/5 text-muted"
+                      }`}
+                    >
+                      {activeTurn.status}
+                    </span>
+                  )}
                 </div>
 
                 {/* Assistant Response / Work Summary */}
@@ -386,9 +406,11 @@ export function ThreadGutterTimeline({
                       )}
                     </div>
                     {activeTurn.filesChanged && activeTurn.filesChanged.length > 0 && (
-                      <div className="flex items-center gap-1 text-accent/90 max-w-[120px] truncate" title={activeTurn.filesChanged[0]}>
+                      <div className="flex items-center gap-1 text-accent/90" title={activeTurn.filesChanged.join("\n")}>
                         <Icon name="pencil" size={10} className="shrink-0" />
-                        <span className="truncate">{activeTurn.filesChanged[0].split("/").pop()}</span>
+                        <span>
+                          {activeTurn.filesChanged.length} {activeTurn.filesChanged.length === 1 ? "file" : "files"}
+                        </span>
                       </div>
                     )}
                   </div>

@@ -979,3 +979,92 @@ fn digest_omits_architecture_map_and_session_list() {
     assert!(!text.contains("## Architecture map"), "auto-generated repo overviews are omitted (evidence: no gain, +20% cost)");
     assert!(!text.contains("## Recent agent sessions"), "session lists are omitted");
 }
+
+// ── Board + traceability (launch Waves 1-3, Task 11) ─────────────────────
+
+fn git_in(dir: &PathBuf, args: &[&str]) -> (String, bool) {
+    let bin_dir = board_binary().parent().unwrap().to_path_buf();
+    let path = format!("{}:{}", bin_dir.display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new("git").args(args).current_dir(dir).env("PATH", path).output().expect("git");
+    (format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), out.status.success())
+}
+
+fn git_repo() -> PathBuf {
+    let dir = in_temp_dir();
+    for args in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"]] {
+        assert!(git_in(&dir, args).1);
+    }
+    std::fs::write(dir.join("README.md"), "x\n").unwrap();
+    dir
+}
+
+#[test]
+fn add_with_spec_sets_spec_id() {
+    let dir = in_temp_dir();
+    run_board(&["init"], &dir);
+    let (out, err, ok) = run_board(&["add", "Implement login", "--spec", "auth"], &dir);
+    assert!(ok, "add --spec failed: {out}\n{err}");
+    let board = std::fs::read_to_string(dir.join("tasks.board")).unwrap();
+    assert!(board.contains("spec_id: auth"), "{board}");
+}
+
+#[test]
+fn spec_link_test_shows_in_trace() {
+    let dir = in_temp_dir();
+    run_board(&["init"], &dir);
+    assert!(run_board(&["spec", "create", "Auth"], &dir).2);
+    assert!(run_board(&["spec", "add-req", "auth", "Users can log in"], &dir).2);
+    run_board(&["add", "Implement login", "--spec", "auth"], &dir);
+    let (out, err, ok) = run_board(&["spec", "link-test", "auth", "req-users-can-log-in", "tests/login.rs"], &dir);
+    assert!(ok, "link-test failed: {out}\n{err}");
+    run_board(&["spec", "link-code", "auth", "req-users-can-log-in", "src/login.rs"], &dir);
+    let (trace, err, ok) = run_board(&["spec", "trace", "auth"], &dir);
+    assert!(ok, "{err}");
+    assert!(trace.contains("Tests: tests/login.rs"), "{trace}");
+    assert!(trace.contains("Code: src/login.rs"), "{trace}");
+    assert!(trace.contains("implement-login"), "trace lists cards linked by spec_id: {trace}");
+}
+
+#[test]
+fn init_installs_board_merge_driver() {
+    let dir = git_repo();
+    let (out, err, ok) = run_board(&["init"], &dir);
+    assert!(ok, "{out}\n{err}");
+    let attrs = std::fs::read_to_string(dir.join(".gitattributes")).unwrap_or_default();
+    assert!(attrs.lines().any(|l| l.trim() == "*.board merge=barkcli"), "{attrs}");
+    let (driver, ok) = git_in(&dir, &["config", "merge.barkcli.driver"]);
+    assert!(ok && driver.contains("barkcli merge-driver %O %A %B"), "{driver}");
+    // Idempotent: a second init does not duplicate the attribute line.
+    run_board(&["init"], &dir);
+    let attrs = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
+    assert_eq!(attrs.matches("merge=barkcli").count(), 1, "{attrs}");
+}
+
+#[test]
+fn concurrent_card_adds_on_two_branches_merge_cleanly() {
+    let dir = git_repo();
+    run_board(&["init"], &dir);
+    assert!(git_in(&dir, &["add", "-A"]).1);
+    assert!(git_in(&dir, &["commit", "-qm", "init"]).1);
+    assert!(git_in(&dir, &["checkout", "-qb", "feature"]).1);
+    assert!(run_board(&["add", "Card from feature"], &dir).2);
+    assert!(git_in(&dir, &["commit", "-qam", "feature card"]).1);
+    assert!(git_in(&dir, &["checkout", "-q", "main"]).1);
+    assert!(run_board(&["add", "Card from main"], &dir).2);
+    assert!(git_in(&dir, &["commit", "-qam", "main card"]).1);
+    let (out, ok) = git_in(&dir, &["merge", "--no-edit", "feature"]);
+    assert!(ok, "merge conflicted: {out}");
+    let (list, err, ok) = run_board(&["list"], &dir);
+    assert!(ok, "{err}");
+    assert!(list.contains("Card from feature") && list.contains("Card from main"), "{list}");
+
+    // A real conflict (same card edited on both sides) still surfaces.
+    assert!(git_in(&dir, &["checkout", "-qb", "edit"]).1);
+    assert!(run_board(&["up", "card-from-main", "--title", "Edited on edit"], &dir).2);
+    assert!(git_in(&dir, &["commit", "-qam", "edit"]).1);
+    assert!(git_in(&dir, &["checkout", "-q", "main"]).1);
+    assert!(run_board(&["up", "card-from-main", "--title", "Edited on main"], &dir).2);
+    assert!(git_in(&dir, &["commit", "-qam", "main edit"]).1);
+    let (out, ok) = git_in(&dir, &["merge", "--no-edit", "edit"]);
+    assert!(!ok, "conflicting edits must not merge silently: {out}");
+}

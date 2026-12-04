@@ -522,6 +522,18 @@ pub fn run_command_gate(cmd: &str, cwd: &Path, timeout_secs: u64) -> GateVerdict
     run_gate_v2(&profile, cwd, "", "", None, &cfg)
 }
 
+/// Gate a task completion (MCP `task_complete`, server complete route): run
+/// the gate in `path` (optional command override). A gate that ran and failed
+/// refuses completion; a repo with no tests detected may complete but is
+/// reported unverified, never "passed".
+pub fn completion_gate(path: &Path, command: Option<&str>) -> Result<GateVerdict> {
+    let verdict = check_worktree(path, command)?;
+    if !verdict.passed && verdict.reason != GateReasonCode::EmptyProfile {
+        anyhow::bail!("gate failed: {} — the task stays in progress", verdict.summary);
+    }
+    Ok(verdict)
+}
+
 /// Integration helper for `RunService::check`: derive head/target and run v2.
 pub fn check_worktree(
     worktree: &Path,

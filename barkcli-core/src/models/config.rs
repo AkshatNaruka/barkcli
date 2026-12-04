@@ -12,6 +12,10 @@ pub struct RuntimeSettings {
     pub context_budget_tokens: usize,
     #[serde(default)]
     pub auto_merge: bool,
+    /// Let memory ingest send candidate memories to the configured model
+    /// provider for rewriting. Off by default: memory stays local.
+    #[serde(default)]
+    pub memory_llm_refine: bool,
 }
 
 fn default_context_budget() -> usize {
@@ -25,6 +29,7 @@ impl Default for RuntimeSettings {
             default_provider: None,
             context_budget_tokens: default_context_budget(),
             auto_merge: false,
+            memory_llm_refine: false,
         }
     }
 }

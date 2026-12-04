@@ -2688,6 +2688,67 @@ export async function runProjectCommand(
   return postJson("/api/exec", { command, timeout_secs: timeoutSecs });
 }
 
+export type ExecStreamEvent =
+  | { type: "line"; stream: "stdout" | "stderr"; text: string }
+  | { type: "exit"; exit_code: number | null; ok: boolean; timed_out: boolean; duration_ms: number };
+
+/**
+ * Run a project command and receive its output line by line
+ * (`POST /api/exec/stream`, server-sent events). Resolves `false` when the
+ * stream could not be opened (callers fall back to `runProjectCommand`).
+ */
+export async function streamProjectCommand(
+  command: string,
+  onEvent: (event: ExecStreamEvent) => void,
+  timeoutSecs = 120,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (isVscode) return false;
+  let res: Response;
+  try {
+    res = await fetch(withToken("/api/exec/stream"), {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({ command, timeout_secs: timeoutSecs }),
+    });
+  } catch {
+    return false;
+  }
+  if (!res.ok || !res.body) return false;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch {
+      break; // aborted: the server stops the command when the stream closes
+    }
+    const { value, done } = chunk;
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut: number;
+    while ((cut = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const data = frame
+        .split("\n")
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => l.slice(5).trimStart())
+        .join("\n");
+      if (!data) continue;
+      try {
+        onEvent(JSON.parse(data) as ExecStreamEvent);
+      } catch {
+        /* ignore malformed frames */
+      }
+    }
+  }
+  return true;
+}
+
 export async function fetchRules(): Promise<Rule[]> {
   if (isVscode) return [];
   const res = await fetch(withToken("/api/rules"));
@@ -2815,6 +2876,24 @@ export async function gitCreatePr(options: {
     dry_run: options.dryRun ?? false,
     confirm: options.confirm ?? false,
   });
+}
+
+export interface DevServer {
+  port: number;
+  url: string;
+}
+
+/** Local dev servers that are accepting connections right now (`GET /api/dev-servers`). */
+export async function fetchDevServers(): Promise<DevServer[]> {
+  if (isVscode) return [];
+  try {
+    const res = await fetch(withToken("/api/dev-servers"));
+    if (!res.ok) return [];
+    const body = await res.json();
+    return Array.isArray(body?.servers) ? body.servers : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchWorktrees(): Promise<WorktreeInfo[] | null> {

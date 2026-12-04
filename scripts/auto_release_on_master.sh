@@ -120,6 +120,10 @@ if [[ "$IS_CI" == "true" ]]; then
   echo "==> Pushing release commit and tag $NEXT_TAG to origin..."
   git push origin HEAD:master
   git push origin "$NEXT_TAG"
+  # Tag pushes made with GITHUB_TOKEN start no workflows; workflow_dispatch
+  # always does (GitHub Actions docs), so dispatch the release explicitly.
+  gh workflow run release.yml --ref "$NEXT_TAG" -f version="$NEXT_TAG"
+  echo "==> Dispatched release.yml for $NEXT_TAG"
   echo "==> Pushed! GitHub Actions will now build and publish the release."
 else
   echo "==> Run 'git push origin master --tags' to publish this release."

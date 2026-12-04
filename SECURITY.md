@@ -27,7 +27,7 @@ Include: affected version or commit, a minimal reproduction, and your assessment
 
 - Social engineering, brute force, or spam of any kind
 - Vulnerabilities in third-party dependencies where the fix is a routine version bump (still appreciated — open an issue or PR)
-- GitHub Pages/Vercel platform behavior itself
+- GitHub Pages platform behavior itself
 
 ## What we aim for
 

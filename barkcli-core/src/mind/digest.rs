@@ -6,6 +6,7 @@ pub fn render(snap: &MindSnapshot) -> String {
 
     // Board Health
     out.push_str("## Board Health\n");
+    out.push_str(&format!("- {}\n", super::snapshot::health_line(snap.health_score)));
     out.push_str(&format!("- Total {} cards\n", snap.stats.total));
     let cols = ["todo", "doing", "review", "done"];
     for col in cols {
@@ -33,6 +34,21 @@ pub fn render(snap: &MindSnapshot) -> String {
     } else {
         for b in &snap.blockers {
             out.push_str(&format!("- {} ({}) blocked by {}\n", b.title, b.card_id, b.blocked_by.join(", ")));
+        }
+        out.push('\n');
+    }
+
+    // Repository findings
+    if !snap.stale_worktrees.is_empty() || !snap.orphaned_sessions.is_empty() || !snap.unmergeable_branches.is_empty() {
+        out.push_str("## Repository\n");
+        for w in &snap.stale_worktrees {
+            out.push_str(&format!("- Stale worktree: {}\n", w));
+        }
+        for id in &snap.orphaned_sessions {
+            out.push_str(&format!("- Orphaned session: {} (marked running, process gone)\n", id));
+        }
+        for b in &snap.unmergeable_branches {
+            out.push_str(&format!("- {} no longer merges cleanly into HEAD\n", b));
         }
         out.push('\n');
     }

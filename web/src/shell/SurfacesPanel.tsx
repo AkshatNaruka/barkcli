@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BrowserStartPage } from "../components/BrowserStartPage";
+import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
@@ -6,7 +8,7 @@ import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEd
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
 import { readLocal, writeLocal } from "../lib/drafts";
 import { checkState, isActiveRun } from "../lib/run-state";
-import { normalizeBrowserUrl, toInbuiltBrowserUrl } from "../lib/inbuiltBrowser";
+import { normalizeBrowserUrl, toInbuiltBrowserUrl, browserSandbox } from "../lib/inbuiltBrowser";
 
 function VsCodeIcon({ size = 15 }: { size?: number }) {
   return (
@@ -204,8 +206,12 @@ export function SurfacesPanel({
 
   // Embedded Browser Surface state
   const [browserInput, setBrowserInput] = useState("");
-  const [browserUrl, setBrowserUrl] = useState<string | null>(null);
-  const [browserKey, setBrowserKey] = useState(0);
+  const browser = useBrowserHistory();
+  const browserUrl = browser.url;
+  const browserKey = browser.reloadKey;
+  useEffect(() => {
+    if (browserUrl) setBrowserInput(browserUrl);
+  }, [browserUrl]);
   const [copiedBrowserUrl, setCopiedBrowserUrl] = useState(false);
 
   // Listen for in-app browser open events
@@ -214,10 +220,7 @@ export function SurfacesPanel({
       const ce = event as CustomEvent<{ url?: string } | string>;
       const targetUrl = typeof ce.detail === "string" ? ce.detail : ce.detail?.url;
       if (targetUrl) {
-        const normalized = normalizeBrowserUrl(targetUrl);
-        setBrowserInput(normalized);
-        setBrowserUrl(normalized);
-        setBrowserKey((k) => k + 1);
+        browser.navigate(targetUrl);
       }
       setDockView("browser");
     };
@@ -290,7 +293,6 @@ export function SurfacesPanel({
 
   // Git branch & search refs popover state
   const [branchPopoverOpen, setBranchPopoverOpen] = useState(false);
-  const [refSearch, setRefSearch] = useState("");
   const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
 
   // Push menu state
@@ -298,7 +300,6 @@ export function SurfacesPanel({
 
   // Lineage & Previous agents expandable state
   const [previousAgentsOpen, setPreviousAgentsOpen] = useState(false);
-  const [showAllRuns, setShowAllRuns] = useState(false);
   const [lineageMenuOpen, setLineageMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -345,70 +346,6 @@ export function SurfacesPanel({
       // ignore
     }
   };
-
-  const currentBranch = latestRun?.branch || "master";
-  const allRefs = useMemo(() => {
-    const list: Array<{ id: string; name: string; tag: "current" | "worktree" | "branch" }> = [
-      { id: "current", name: currentBranch, tag: "current" },
-    ];
-    if (worktrees.length > 0) {
-      for (const wt of worktrees) {
-        const name = wt.branch || wt.path.split("/").pop() || "worktree";
-        if (name !== currentBranch && !list.some((r) => r.name === name)) {
-          list.push({ id: wt.path, name, tag: "worktree" });
-        }
-      }
-    } else {
-      list.push({
-        id: "wt-default",
-        name: `bark/${(thread?.card?.id || threadId || "how-to-manage").slice(0, 10)}...4884e85e`,
-        tag: "worktree",
-      });
-    }
-    return list;
-  }, [currentBranch, worktrees, thread?.card?.id, threadId]);
-
-  const filteredRefs = useMemo(() => {
-    const s = refSearch.trim().toLowerCase();
-    if (!s) return allRefs;
-    return allRefs.filter((r) => r.name.toLowerCase().includes(s));
-  }, [allRefs, refSearch]);
-
-  const additions = latestRun?.diff_stats?.additions ?? (latestRun?.diff_stats as any)?.insertions ?? 1616;
-  const deletions = latestRun?.diff_stats?.deletions ?? 142;
-
-  const totalFailedCount = useMemo(() => {
-    const failed = runs.filter((r) => (r.status as string) === "failed" || (r.status as string) === "cancelled");
-    return failed.length > 0 ? failed.length : (runs.length === 0 ? 6 : 0);
-  }, [runs]);
-
-  const totalRunsCount = runs.length > 0 ? runs.length : 20;
-
-  const displayRuns = useMemo(() => {
-    if (runs.length > 0) {
-      return runs.map((r, i) => {
-        const isFailed = (r.status as string) === "failed" || (r.status as string) === "cancelled";
-        return {
-          id: r.id,
-          title: r.title || `Attempt ${r.ordinal || i + 1}`,
-          status: isFailed ? "failed" : "passed",
-          duration: isFailed ? "Failed" : "12s",
-          provider: r.provider || "agent",
-        };
-      });
-    }
-    return [
-      { id: "r1", title: "Try reading screenshots v...", status: "passed", duration: "12s", provider: "agent" },
-      { id: "r2", title: "Analyze T3 project scre...", status: "failed", duration: "Failed", provider: "agent" },
-      { id: "r3", title: "Analyze T3 project scre...", status: "failed", duration: "Failed", provider: "agent" },
-      { id: "r4", title: "Analyze T3 project scre...", status: "failed", duration: "Failed", provider: "agent" },
-      { id: "r5", title: "Antigravity subagent ba...", status: "failed", duration: "Failed", provider: "antigravity" },
-      { id: "r6", title: "Analyze runtime provide...", status: "failed", duration: "Failed", provider: "agent" },
-    ];
-  }, [runs]);
-
-  const visibleRuns = showAllRuns ? displayRuns : displayRuns.slice(0, 6);
-  const remainingRunsCount = Math.max(0, totalRunsCount - visibleRuns.length);
 
   const surfaceLauncherItems = useMemo(
     () => [
@@ -458,53 +395,67 @@ export function SurfacesPanel({
         title: "Open diff changes",
       },
       {
-        id: "pr",
-        label: "Pull request",
-        icon: "branch" as IconName,
+        id: "plan",
+        label: "Plan",
+        icon: "list" as IconName,
         letter: "P",
         action: () => {
-          onSelectThread("receipt");
+          onSelectThread("plan");
         },
-        keywords: "pull request pr github git",
-        title: "Open pull request",
+        keywords: "plan steps tasks",
+        title: "Open the thread's plan",
       },
       {
-        id: "linked-prs",
-        label: "Linked pull requests",
-        icon: "link" as IconName,
-        letter: "L",
+        id: "evidence",
+        label: "Evidence",
+        icon: "checkSquare" as IconName,
+        letter: "E",
         action: () => {
           onSelectThread("receipt");
         },
-        keywords: "linked pull requests prs branches",
-        title: "Open linked pull requests",
+        keywords: "evidence receipt proof verify",
+        title: "Open the run's evidence receipt",
+      },
+      {
+        id: "checks",
+        label: "Checks",
+        icon: "check" as IconName,
+        letter: "K",
+        action: () => {
+          onSelectThread("gate");
+        },
+        keywords: "checks gate tests",
+        title: "Open test gate checks",
       },
       {
         id: "device",
         label: "Device",
-        isDevice: true,
         icon: "monitor" as IconName,
         letter: "M",
         action: () => {
           onSelectThread("eval");
         },
-        keywords: "device mobile smartphone emulator",
+        keywords: "device mobile responsive preview",
         title: "Open device preview",
-      },
-      {
-        id: "side-chat",
-        label: "Side chat",
-        icon: "comment" as IconName,
-        letter: "S",
-        action: () => {
-          onSelectThread("plan");
-        },
-        keywords: "side chat plan comments discussion",
-        title: "Open side chat",
       },
     ],
     [onSelectThread]
   );
+
+  // While the "+" menu is open, a surface's letter opens it (like a click).
+  useEffect(() => {
+    if (!surfaceMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      const item = surfaceLauncherItems.find((entry) => entry.letter === e.key.toUpperCase());
+      if (!item) return;
+      e.preventDefault();
+      setSurfaceMenuOpen(false);
+      item.action();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [surfaceMenuOpen, surfaceLauncherItems]);
 
   const actions: ActionItem[] = useMemo(
     () => [
@@ -611,12 +562,6 @@ export function SurfacesPanel({
     return Array.from(set.values()).slice(0, 12);
   }, [thread, activeRun, latestRun]);
 
-  const sideChats = useMemo(() => {
-    return [
-      { id: "sc-1", title: "this sessions are r...", status: "Stopped" },
-    ];
-  }, []);
-
   const tasks: TaskItem[] = useMemo(() => {
     if (!thread) return [];
     return (thread.runs || []).map((run) => {
@@ -642,14 +587,8 @@ export function SurfacesPanel({
   const handleBrowserNavigate = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = browserInput.trim();
-    if (!raw) {
-      setBrowserUrl(null);
-      return;
-    }
-    const normalized = normalizeBrowserUrl(raw);
-    setBrowserInput(normalized);
-    setBrowserUrl(normalized);
-    setBrowserKey((k) => k + 1);
+    if (!raw) return;
+    browser.navigate(raw);
   };
 
   const handleTerminalRun = async (e: React.FormEvent) => {
@@ -790,7 +729,7 @@ export function SurfacesPanel({
             </button>
 
             {surfaceMenuOpen && (
-              <div className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+              <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
                 <div className="flex flex-col gap-0.5">
                   {surfaceLauncherItems.map((item) => (
                     <button
@@ -803,14 +742,7 @@ export function SurfacesPanel({
                       className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-[12px] text-text/90 transition-colors hover:bg-white/[0.06] hover:text-text cursor-pointer group"
                     >
                       <span className="text-muted group-hover:text-text transition-colors">
-                        {item.isDevice ? (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-                            <path d="M12 18h.01" />
-                          </svg>
-                        ) : (
-                          <Icon name={item.icon!} size={14} />
-                        )}
+                        <Icon name={item.icon!} size={14} />
                       </span>
                       <span className="flex-1 text-left font-medium">{item.label}</span>
                       {item.hasDropdown && (
@@ -885,23 +817,27 @@ export function SurfacesPanel({
           <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/50 px-2.5">
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
-              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
+              onClick={browser.back}
+              disabled={!browser.canBack}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text disabled:opacity-40 disabled:hover:bg-transparent"
               title="Back"
+              aria-label="Back"
             >
               <Icon name="chevL" size={13} />
             </button>
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
-              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
+              onClick={browser.forward}
+              disabled={!browser.canForward}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text disabled:opacity-40 disabled:hover:bg-transparent"
               title="Forward"
+              aria-label="Forward"
             >
               <Icon name="chevR" size={13} />
             </button>
             <button
               type="button"
-              onClick={() => setBrowserKey((k) => k + 1)}
+              onClick={browser.reload}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
               title="Reload preview"
             >
@@ -921,10 +857,10 @@ export function SurfacesPanel({
 
             <button
               type="button"
+              disabled={!browserUrl}
               onClick={() => {
-                const port = window.location.port || "5173";
-                const url = browserUrl || `http://localhost:${port}`;
-                navigator.clipboard.writeText(url).catch(() => {});
+                if (!browserUrl) return;
+                navigator.clipboard.writeText(browserUrl).catch(() => {});
                 setCopiedBrowserUrl(true);
                 setTimeout(() => setCopiedBrowserUrl(false), 1500);
               }}
@@ -940,34 +876,11 @@ export function SurfacesPanel({
               key={`${browserUrl}:${browserKey}`}
               src={toInbuiltBrowserUrl(browserUrl)}
               title="Surface browser preview"
-              sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+              sandbox={browserSandbox(browserUrl)}
               className="h-full w-full flex-1 border-0 bg-white"
             />
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-              <div className="relative mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border/70 bg-surface/50 text-muted shadow-inner">
-                <Icon name="globe" size={22} />
-              </div>
-              <h3 className="text-[14px] font-semibold text-text">No preview yet</h3>
-              <p className="mt-1.5 max-w-[260px] text-[12px] leading-relaxed text-muted">
-                Type a URL above, or run a dev script. Local servers this thread starts will show up here automatically.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-                {["http://localhost:5173", "http://localhost:3000", "http://localhost:4321"].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setBrowserInput(preset);
-                      setBrowserUrl(preset);
-                    }}
-                    className="rounded-md border border-border/60 bg-surface/30 px-2.5 py-1 font-mono text-[10.5px] text-muted-strong transition-colors hover:border-border-strong hover:bg-surface hover:text-text"
-                  >
-                    {preset.replace("http://", "")}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <BrowserStartPage onOpen={browser.navigate} />
           )}
         </div>
       )}
@@ -1101,54 +1014,10 @@ export function SurfacesPanel({
           }
           if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const upper = event.key.toUpperCase();
-            if (upper === "B" && hasOpenThread) {
+            const item = surfaceLauncherItems.find((entry) => entry.letter === upper);
+            if (item && hasOpenThread) {
               event.preventDefault();
-              setDockView("browser");
-              return;
-            }
-            if (upper === "T" && hasOpenThread) {
-              event.preventDefault();
-              setDockView("terminal");
-              return;
-            }
-            if (upper === "F" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("context");
-              return;
-            }
-            if (upper === "D" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("diff");
-              return;
-            }
-            if (upper === "P" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("plan");
-              return;
-            }
-            if (upper === "L" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("receipt");
-              return;
-            }
-            if (upper === "M" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("eval");
-              return;
-            }
-            if (upper === "S" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("plan");
-              return;
-            }
-            if (upper === "K" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("gate");
-              return;
-            }
-            if (upper === "C" && hasOpenThread) {
-              event.preventDefault();
-              onSelectThread("diff");
+              item.action();
               return;
             }
             const surface = WORKBENCH_SURFACES.find((entry) => entry.letter === upper);
@@ -1171,12 +1040,6 @@ export function SurfacesPanel({
 
             {/* Accessible elements for screen readers and test suite */}
             <span className="sr-only">Surfaces</span>
-            <button type="button" onClick={() => onSelectThread("plan")} className="sr-only">
-              Plan
-            </button>
-            <button type="button" onClick={() => onSelectThread("gate")} className="sr-only">
-              Checks
-            </button>
 
             <div className="flex w-full flex-col gap-1">
               {surfaceLauncherItems.map((item) => (
@@ -1187,14 +1050,7 @@ export function SurfacesPanel({
                   title={item.title}
                   className="group flex w-full items-center gap-3.5 rounded-xl px-3 py-2 text-[13px] text-text/90 transition-colors hover:bg-surface/70 hover:text-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent cursor-pointer"
                 >
-                  {item.isDevice ? (
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted group-hover:text-text transition-colors">
-                      <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-                      <path d="M12 18h.01" />
-                    </svg>
-                  ) : (
-                    <Icon name={item.icon!} size={15} className="shrink-0 text-muted group-hover:text-text transition-colors" />
-                  )}
+                  <Icon name={item.icon!} size={15} className="shrink-0 text-muted group-hover:text-text transition-colors" />
                   <span className="flex-1 text-left font-normal">{item.label}</span>
                   {item.hasDropdown && (
                     <Icon name="chevDown" size={13} className="mr-0.5 shrink-0 text-muted/70" />

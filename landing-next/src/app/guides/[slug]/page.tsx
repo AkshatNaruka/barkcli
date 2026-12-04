@@ -44,8 +44,8 @@ barkcli list  # Verify import`,
       },
       {
         title: "Step 4: Commit and Share",
-        content: "Commit the .board directory to your repo.",
-        code: `git add .board
+        content: "Commit the board files (*.board) to your repo; the .board/ folder holds local state and stays ignored.",
+        code: `git add *.board
 git commit -m "feat: migrate tasks from Linear"
 git push`,
       },
@@ -96,7 +96,7 @@ barkcli status  # Verify import`,
         title: "Step 1: Initialize in Shared Repo",
         content: "One team member initializes barkcli in the shared repo.",
         code: `barkcli init
-git add .board
+git add *.board .gitattributes
 git commit -m "chore: initialize barkcli"
 git push`,
       },
@@ -113,7 +113,7 @@ barkcli list  # See the same board`,
 barkcli move jwt-login doing
 # ... work on tasks ...
 barkcli done jwt-login
-git add .board
+git add *.board
 git commit -m "feat: complete JWT login"
 git push`,
       },
@@ -172,10 +172,9 @@ barkcli list  # See updated board`,
 # - Snapshot: mind_snapshot, overview`,
       },
       {
-        title: "Step 4: Register Your Agent",
-        content: "Register an agent id so barkcli can assign tasks and track sessions.",
-        code: `barkcli agent register --id claude-code --name "My Agent"
-barkcli agent watch   # Follow the agent's work`,
+        title: "Step 4: Watch Your Agent",
+        content: "Follow what the agent is doing on the board.",
+        code: `barkcli agent watch   # Follow the agent's work`,
       },
     ],
   },
@@ -221,33 +220,37 @@ name: Barkcli
 on:
   push:
     paths:
-      - ".board/**"
+      - "*.board"
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: barkcli sync --push`,
+      - run: curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh
+      - run: ~/.local/bin/barkcli sync --push
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}`,
       },
       {
         title: "GitLab CI",
         content: "Automate with GitLab CI.",
         code: `# .gitlab-ci.yml
-barkcli-sync:
+barkcli-check:
   script:
-    - barkcli sync --push
+    - curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh
+    - ~/.local/bin/barkcli validate
   only:
     changes:
-      - ".board/**"`,
+      - "*.board"`,
       },
       {
         title: "Auto-Changelog",
-        content: "Generate changelog from task history.",
-        code: `# Generate changelog from completed tasks
-barkcli log --since 7d --format markdown > CHANGELOG.md
+        content: "Generate a changelog and a weekly report.",
+        code: `# Changelog since a git tag or date
+barkcli changelog v0.4.0 > CHANGELOG.md
 
-# Or use barkcli report
-barkcli report > weekly-report.md`,
+# What got done this week
+barkcli report 7d > weekly-report.md`,
       },
     ],
   },

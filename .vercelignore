@@ -1,6 +1,0 @@
-# Ignore everything except landing-next
-*
-!landing-next/
-!landing-next/**
-!package.json
-!vercel.json

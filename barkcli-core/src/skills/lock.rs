@@ -80,6 +80,26 @@ impl LockFile {
 }
 
 /// sha256 of a file's bytes, hex-encoded.
+/// A pinned skill whose installed file no longer matches its lock entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drift {
+    pub id: String,
+    pub expected: String,
+    /// sha256 of the file now; None when the file is missing.
+    pub actual: Option<String>,
+}
+
+/// Re-hash every pinned skill in `skills_dir` (`<id>.md`) against the lock.
+pub fn verify_dir(skills_dir: &Path, lock: &LockFile) -> Vec<Drift> {
+    lock.skills
+        .iter()
+        .filter_map(|e| {
+            let actual = file_sha256(&skills_dir.join(format!("{}.md", e.id))).ok();
+            (actual.as_deref() != Some(e.sha256.as_str())).then(|| Drift { id: e.id.clone(), expected: e.sha256.clone(), actual })
+        })
+        .collect()
+}
+
 pub fn file_sha256(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path)?;
     let mut hasher = Sha256::new();
@@ -93,6 +113,27 @@ pub fn now_iso() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn skills_lock_verify_reports_drift() {
+        let dir = std::env::temp_dir().join(format!("bark-skilllock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("review.md"), "# Review\noriginal").unwrap();
+        let entry = |id: &str, sha: String| LockEntry {
+            id: id.into(), source: "local".into(), rev: "local".into(), origin_path: format!("{id}.md"),
+            sha256: sha, installed_at: now_iso(), author: None, license: None, upstream_url: None, installed_via: None,
+        };
+        let lock = LockFile { skills: vec![
+            entry("review", file_sha256(&dir.join("review.md")).unwrap()),
+            entry("gone", "00".repeat(32)),
+        ]};
+        assert!(verify_dir(&dir, &lock).iter().all(|d| d.id != "review"), "untouched skill verifies");
+        std::fs::write(dir.join("review.md"), "# Review\nedited after install").unwrap();
+        let drift = verify_dir(&dir, &lock);
+        assert!(drift.iter().any(|d| d.id == "review" && d.actual.is_some()), "{drift:?}");
+        assert!(drift.iter().any(|d| d.id == "gone" && d.actual.is_none()), "missing file reported: {drift:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     use super::*;
 
     #[test]

@@ -2,8 +2,8 @@ name: Deploy Site to GitHub Pages
 
 # Deploys the barkcli marketing site (landing-next/, statically exported) at
 # the Pages root, with the interactive web-app preview (web/ + demo mode)
-# mounted under /app/. On the Vercel deployment of the same landing site the
-# preview link stays hidden — it only exists in Pages builds (NEXT_PUBLIC_PAGES).
+# mounted under /app/ (the preview link only exists in Pages builds,
+# NEXT_PUBLIC_PAGES). GitHub Pages is the only place the site is published.
 #
 # The landing export uses basePath=/barkcli so framework assets are prefixed
 # correctly, but plain <a href="/docs"> links and the webmanifest icon paths

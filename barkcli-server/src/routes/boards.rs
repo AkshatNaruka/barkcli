@@ -862,7 +862,11 @@ pub(crate) async fn get_doc_handler(
 #[derive(Deserialize)]
 pub(crate) struct AddScheduleRequest {
     intent: String,
-    every: String,
+    #[serde(default)]
+    every: Option<String>,
+    /// 5-field cron expression; alternative to `every`.
+    #[serde(default)]
+    cron: Option<String>,
     #[serde(default)]
     backend: Option<String>,
     #[serde(default)]
@@ -881,13 +885,19 @@ pub(crate) async fn add_schedule_handler(
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, req.board.clone())?;
     let backend = req.backend.unwrap_or_else(|| "opencode".into());
-    let entry = barkcli_core::commands::schedule::add_schedule(
-        &board_name,
-        &req.intent,
-        &req.every,
-        &backend,
-    )
-    .map_err(|e| ServerError::bad(e.to_string()))?;
+    use barkcli_core::commands::schedule::{self as schedule, When};
+    let when = match (req.every.as_deref(), req.cron.clone()) {
+        (Some(_), Some(_)) => return Err(ServerError::bad("use either every or cron, not both")),
+        (_, Some(cron)) => {
+            schedule::CronExpr::parse(&cron).map_err(|e| ServerError::bad(e.to_string()))?;
+            When::Cron(cron)
+        }
+        (every, None) => When::Every(
+            schedule::parse_every(every.unwrap_or("1h")).map_err(|e| ServerError::bad(e.to_string()))?,
+        ),
+    };
+    let entry = schedule::add_schedule(&board_name, &req.intent, &when, &backend)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::to_value(entry).unwrap_or(serde_json::json!(null))))
 }

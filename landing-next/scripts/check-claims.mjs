@@ -26,6 +26,31 @@ export const BANNED_PHRASES = [
   "structural architecture graph discovering",
   "hovering over any step reveals",
   "creates tagged github releases",
+  // Site-wide sweep (launch Task 18): unsupported platforms, broken install
+  // paths, unmeasured figures and commands that do not exist.
+  "platform-windows",
+  "macos, linux, windows",
+  "linux, and windows",
+  "install.ps1",
+  "brew tap akshatnaruka/barkcli",
+  "o(1)",
+  "git add .board",
+  "signed native bark.app",
+  "zero configuration",
+  "in 10 seconds",
+  "about 10 seconds",
+  "\"10 seconds\"",
+  "instant (local)",
+  "100k+ token",
+  "100% offline",
+  "100% private",
+  "works fully offline",
+  "barkcli agent register",
+  "barkcli brain check",
+  "bidirectional sync",
+  "auto-close issues",
+  // The site is GitHub Pages; downloads are GitHub Releases.
+  "barkcli.vercel.app",
 ];
 
 export function checkBannedPhrases(files) {
@@ -81,6 +106,60 @@ export function checkClaims({ repoRoot, featuresSource, claims }) {
   return errors;
 }
 
+/** Split features.ts into per-slug blocks (text from one `slug:` to the next). */
+function featureBlocks(featuresSource) {
+  const parts = featuresSource.split(/(?=slug:\s*")/);
+  const blocks = {};
+  for (const part of parts) {
+    const m = part.match(/^slug:\s*"([^"]+)"/);
+    if (m) blocks[m[1]] = part;
+  }
+  return blocks;
+}
+
+/**
+ * Feature pages show only recorded CLI output (scripts/record-feature-outputs.mjs):
+ * no hand-written `output:` in features.ts, and every `barkcli …` example on a
+ * shipped page has a recorded entry.
+ */
+export function checkRecordedOutputs(featuresSource, claims, recorded) {
+  const errors = [];
+  for (const [slug, block] of Object.entries(featureBlocks(featuresSource))) {
+    if (/cliExamples[\s\S]*?\boutput\s*:/.test(block)) {
+      errors.push(`${slug}: hand-written output in cliExamples — record it instead (scripts/record-feature-outputs.mjs ${slug})`);
+    }
+    if (claims[slug]?.status !== "shipped") continue;
+    const cmdRe = /cmd:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/g;
+    const matches = [...block.matchAll(cmdRe)];
+    for (const [i, m] of matches.entries()) {
+      const cmd = (m[1] ?? m[2]).replace(/\\(["'])/g, "$1");
+      // This example's own text: up to the next example's `cmd:`.
+      const own = block.slice(m.index, i + 1 < matches.length ? matches[i + 1].index : undefined);
+      const skipped = /unrecorded:\s*(?:"[^"\s][^"]*"|'[^'\s][^']*')/.test(own);
+      if (cmd.startsWith("barkcli ") && !recorded[cmd] && !skipped) {
+        errors.push(`${slug}: no recorded output for \`${cmd}\` (run scripts/record-feature-outputs.mjs ${slug})`);
+      }
+    }
+  }
+  return errors;
+}
+
+/** Launch gate: every feature on the site is shipped. */
+/** The README names every feature title shown on the site (case-insensitive). */
+export function checkReadmeFeatures(readme, featuresSource) {
+  const lower = readme.toLowerCase();
+  return [...featuresSource.matchAll(/slug:\s*"[^"]+",\s*title:\s*"([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((title) => !lower.includes(title.toLowerCase()))
+    .map((title) => `README does not mention "${title}" — add it to the feature list (README.md ↔ features.ts)`);
+}
+
+export function checkLaunch(claims) {
+  return Object.entries(claims)
+    .filter(([, c]) => c.status !== "shipped")
+    .map(([slug, c]) => `${slug}: not shipped (${c.status}) — launch requires every feature shipped`);
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -90,7 +169,15 @@ if (isMain) {
   const sources = [...walk(join(here, "..", "src")), join(repoRoot, "README.md")]
     .filter((p) => !p.endsWith("claims.json"))
     .map((p) => ({ file: p.slice(repoRoot.length + 1), text: readFileSync(p, "utf8") }));
-  const errors = [...checkClaims({ repoRoot, featuresSource, claims }), ...checkBannedPhrases(sources)];
+  const recordedPath = join(here, "..", "src", "lib", "recorded-outputs.json");
+  const recorded = existsSync(recordedPath) ? JSON.parse(readFileSync(recordedPath, "utf8")) : {};
+  const errors = [
+    ...checkClaims({ repoRoot, featuresSource, claims }),
+    ...checkBannedPhrases(sources),
+    ...checkRecordedOutputs(featuresSource, claims, recorded),
+    ...checkReadmeFeatures(readFileSync(join(repoRoot, "README.md"), "utf8"), featuresSource),
+    ...(process.argv.includes("--launch") ? checkLaunch(claims) : []),
+  ];
   if (errors.length) {
     console.error(`claims check failed (${errors.length}):\n- ${errors.join("\n- ")}`);
     process.exit(1);

@@ -11,9 +11,9 @@
     "lint": "eslint",
     "gen:mcp": "node scripts/gen-mcp-count.mjs",
     "gen:version": "node scripts/gen-version.mjs",
-    "check:claims": "node scripts/check-claims.mjs",
-    "test:claims": "node --test scripts/check-claims.test.mjs",
-    "prebuild": "node scripts/check-claims.mjs"
+    "check:claims": "node scripts/check-claims.mjs --launch",
+    "test:claims": "node --test scripts/check-claims.test.mjs scripts/site-nav.test.mjs",
+    "prebuild": "node scripts/check-claims.mjs --launch"
   },
   "dependencies": {
     "lucide-react": "^1.34.0",

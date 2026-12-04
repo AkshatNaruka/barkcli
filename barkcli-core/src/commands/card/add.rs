@@ -47,6 +47,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
     let mut effort = None;
     let mut area = None;
     let mut acceptance = Vec::new();
+    let mut spec_id = None;
 
     let mut i = 0;
     while i < rest.len() {
@@ -95,6 +96,10 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
                 i += 1;
                 area = rest.get(i).cloned();
             }
+            "--spec" => {
+                i += 1;
+                spec_id = rest.get(i).cloned();
+            }
             "--ac" | "--criterion" => {
                 i += 1;
                 if let Some(a) = rest.get(i) {
@@ -128,6 +133,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         card.effort = effort;
         card.area = area.clone();
         card.acceptance_criteria = acceptance.clone();
+        card.spec_id = spec_id.clone();
         board.cards.push(card);
         Ok(())
     })

@@ -40,9 +40,31 @@ pub fn run_tools(_args: &[String]) -> Result<()> {
     }
 
     println!("{t}");
+    println!("{} {}", style::ok("MCP:"), mcp_summary());
     println!(
-        "{} Integrate external tools seamlessly with barkcli (fx as backend, deepsec as gate, agent-browser for UI testing).",
+        "{} fx can run as an agent backend; deepsec and agent-browser are detected only.",
         style::ok("Toolchain:")
     );
     Ok(())
 }
+
+/// One line describing barkcli's own MCP server.
+pub fn mcp_summary() -> String {
+    format!(
+        "{} MCP tools over stdio — run `barkcli mcp` from any MCP client",
+        crate::mcp::McpServer::new().tool_count()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tools_prints_mcp_tool_count() {
+        let count = crate::mcp::McpServer::new().tool_count();
+        assert!(count > 50, "{count}");
+        let line = super::mcp_summary();
+        assert!(line.contains(&format!("{count} MCP tools")), "{line}");
+        assert!(line.contains("barkcli mcp"), "{line}");
+    }
+}
+

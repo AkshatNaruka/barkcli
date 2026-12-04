@@ -340,7 +340,42 @@ pub(crate) async fn health_handler() -> Result<Json<serde_json::Value>, ServerEr
 
 #[derive(Deserialize)]
 pub(crate) struct BrowserProxyQuery {
-    url: String,
+    pub(crate) url: String,
+}
+
+/// Common local dev-server ports (Vite, Next/CRA, Astro, Angular, Django, …).
+pub(crate) const DEV_PORTS: &[u16] = &[3000, 3001, 4200, 4321, 5000, 5173, 5174, 8000, 8080, 8888];
+
+/// Ports in `ports` with something accepting TCP connections on 127.0.0.1,
+/// excluding `own` (Bark's port).
+pub(crate) async fn probe_dev_ports(ports: &[u16], own: Option<u16>) -> Vec<u16> {
+    async fn open(addr: std::net::SocketAddr) -> bool {
+        let connect = tokio::net::TcpStream::connect(addr);
+        matches!(tokio::time::timeout(std::time::Duration::from_millis(250), connect).await, Ok(Ok(_)))
+    }
+    // IPv4 and IPv6 loopback: Vite on macOS listens on `localhost` → ::1 only.
+    let checks = ports.iter().copied().filter(|p| Some(*p) != own).map(|port| async move {
+        let (v4, v6) = tokio::join!(
+            open(std::net::SocketAddr::from(([127, 0, 0, 1], port))),
+            open(std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)))
+        );
+        (v4 || v6).then_some(port)
+    });
+    futures::future::join_all(checks).await.into_iter().flatten().collect()
+}
+
+/// `GET /api/dev-servers` — local dev servers the inbuilt browser can open.
+pub(crate) async fn dev_servers_handler() -> Json<serde_json::Value> {
+    let own = match crate::SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        p => Some(p),
+    };
+    let servers: Vec<serde_json::Value> = probe_dev_ports(DEV_PORTS, own)
+        .await
+        .into_iter()
+        .map(|port| serde_json::json!({ "port": port, "url": format!("http://localhost:{port}") }))
+        .collect();
+    Json(serde_json::json!({ "servers": servers }))
 }
 
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
@@ -411,6 +446,14 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
             headers.remove(header::HeaderName::from_static("content-security-policy-report-only"));
             headers.remove(header::HeaderName::from_static("cross-origin-opener-policy"));
             headers.remove(header::HeaderName::from_static("cross-origin-embedder-policy"));
+            // Proxied pages are served from Bark's own origin. A CSP sandbox
+            // without allow-same-origin gives them an opaque origin even when
+            // opened outside the iframe, so they cannot call /api/* or read
+            // Bark's storage.
+            headers.insert(
+                header::CONTENT_SECURITY_POLICY,
+                header::HeaderValue::from_static("sandbox allow-scripts allow-forms allow-popups"),
+            );
             headers.insert(
                 header::HeaderName::from_static("access-control-allow-origin"),
                 header::HeaderValue::from_static("*"),

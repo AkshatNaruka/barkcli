@@ -62,6 +62,9 @@ use auth::*;
 static INDEX_HTML_FALLBACK: &str = include_str!("./index.html");
 
 static RELOAD_VERSION: AtomicU64 = AtomicU64::new(1);
+/// The port this server is listening on (0 until bound); dev-server
+/// detection never offers Bark's own port.
+pub(crate) static SERVER_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
 
 pub async fn run(
     port: u16,
@@ -127,6 +130,7 @@ where
     auto_init().await;
     register_recent_project_root(&project_root_or_cwd());
     reconcile_runtime_runs();
+    spawn_scheduler();
 
     // Background auto-sync of AI models if enabled
     tokio::spawn(async {
@@ -222,6 +226,7 @@ where
         .route("/api/worktrees/{slug}/checkpoint", post(worktree_checkpoint_handler))
         .route("/api/health", get(health_handler))
         .route("/api/proxy", get(browser_proxy_handler))
+        .route("/api/dev-servers", get(dev_servers_handler))
         .route("/api/voice/status", get(voice_status_handler))
         .route("/api/voice/start", post(voice_start_handler))
         .route("/api/voice/stop", post(voice_stop_handler))
@@ -271,6 +276,7 @@ where
         .route("/api/repo/tree", get(repo_tree_handler))
         .route("/api/repo/file", get(repo_file_handler))
         .route("/api/exec", post(exec_handler))
+        .route("/api/exec/stream", post(exec_stream_handler))
         .route("/api/rules", get(list_rules_handler).post(add_rule_handler))
         .route("/api/rules/{title}", delete(delete_rule_handler))
         .route(
@@ -495,6 +501,7 @@ where
         .await
         .context(format!("failed to bind to {}", addr))?;
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+    SERVER_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
     println!("Board server listening on http://localhost:{}", port);
     if let (false, Some(t)) = (is_loopback_host(host), &state.token) {
         let shown = if matches!(host, "0.0.0.0" | "::" | "[::]") { "<this-machine-ip>" } else { host };

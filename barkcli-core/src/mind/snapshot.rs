@@ -69,6 +69,15 @@ pub struct MindSnapshot {
     pub bundle_stats: Option<BundleStats>,
     #[serde(default)]
     pub health_score: f32,
+    /// Agent worktrees that are stale (orphan folders, terminal runs, old).
+    #[serde(default)]
+    pub stale_worktrees: Vec<String>,
+    /// Sessions marked running whose process is gone.
+    #[serde(default)]
+    pub orphaned_sessions: Vec<String>,
+    /// `bark/*` branches that no longer merge cleanly into HEAD.
+    #[serde(default)]
+    pub unmergeable_branches: Vec<String>,
 }
 
 /// Bundle statistics for mind snapshot.
@@ -182,10 +191,7 @@ pub fn build(board_name: &str) -> Result<MindSnapshot> {
     let dependency_cycles = board.detect_dependency_cycles();
     if !dependency_cycles.is_empty() {
         for cycle in &dependency_cycles {
-            next_actions.push(NextAction {
-                action: format!("barkcli link {} --unlink", cycle.first().cloned().unwrap_or_default()),
-                reason: format!("Dependency deadlock cycle detected: {}", cycle.join(" -> ")),
-            });
+            next_actions.push(cycle_action(cycle));
         }
     }
     let todo_no_ac: Vec<&crate::models::card::Card> = board
@@ -332,6 +338,33 @@ pub fn build(board_name: &str) -> Result<MindSnapshot> {
     let base_score = (completion_pct * 0.6) + 40.0;
     let health_score = (base_score - blocker_penalty - stale_penalty - cycle_penalty).clamp(0.0, 100.0);
 
+    // Repository findings: stale worktrees, orphaned sessions, branches that
+    // no longer merge. Best-effort: an unreadable source yields no findings.
+    let root = crate::storage::board_dir::find_project_root().ok();
+    let stale_worktrees = root.as_deref().map(find_stale_worktrees).unwrap_or_default();
+    let unmergeable_branches = root.as_deref().map(find_unmergeable_branches).unwrap_or_default();
+    let orphaned_sessions = crate::agent::session::list_sessions()
+        .map(|all| find_orphaned_sessions(&all))
+        .unwrap_or_default();
+    if !stale_worktrees.is_empty() {
+        next_actions.push(NextAction {
+            action: "barkcli worktree clean".into(),
+            reason: format!("{} stale agent worktree(s): {}", stale_worktrees.len(), stale_worktrees.join(", ")),
+        });
+    }
+    for id in &orphaned_sessions {
+        next_actions.push(NextAction {
+            action: format!("barkcli session show {id}"),
+            reason: "Session is marked running but its process is gone; it will not finish on its own".into(),
+        });
+    }
+    for branch in &unmergeable_branches {
+        next_actions.push(NextAction {
+            action: format!("git merge {branch}"),
+            reason: format!("{branch} no longer merges cleanly into HEAD; resolve or re-run the task"),
+        });
+    }
+
     Ok(MindSnapshot {
         board_name: board_name.to_string(),
         generated_at: Utc::now(),
@@ -346,7 +379,79 @@ pub fn build(board_name: &str) -> Result<MindSnapshot> {
         velocity,
         bundle_stats,
         health_score,
+        stale_worktrees,
+        orphaned_sessions,
+        unmergeable_branches,
     })
+}
+
+/// Next action for a dependency cycle: remove its first edge.
+pub(crate) fn cycle_action(cycle: &[String]) -> NextAction {
+    let a = cycle.first().cloned().unwrap_or_default();
+    let b = cycle.get(1).cloned().unwrap_or_default();
+    NextAction {
+        action: format!("barkcli unlink {a} {b}"),
+        reason: format!("Dependency deadlock cycle detected: {}", cycle.join(" -> ")),
+    }
+}
+
+/// One line shared by `barkcli overview` and the digest.
+pub fn health_line(score: f32) -> String {
+    format!("Health: {:.0}/100", score)
+}
+
+/// `bark/*` branches whose merge into HEAD would conflict (`git merge-tree`).
+pub fn find_unmergeable_branches(root: &std::path::Path) -> Vec<String> {
+    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(root).output();
+    let Ok(out) = git(&["branch", "--list", "bark/*", "--format=%(refname:short)"]) else { return Vec::new() };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .filter(|b| {
+            // exit 1 = conflicts; 0 = clean; anything else (old git) = unknown
+            git(&["merge-tree", "--write-tree", "--quiet", "HEAD", b])
+                .map(|o| o.status.code() == Some(1))
+                .unwrap_or(false)
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Sessions still marked starting/working whose recorded process is gone.
+pub fn find_orphaned_sessions(sessions: &[crate::agent::session::Session]) -> Vec<String> {
+    use crate::agent::session::SessionStatus;
+    sessions
+        .iter()
+        .filter(|s| matches!(s.status, SessionStatus::Starting | SessionStatus::Working))
+        .filter(|s| s.pid.is_some_and(|pid| !process_alive(pid)))
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    // SAFETY: kill(2) with signal 0 only checks existence/permission.
+    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn process_alive(_pid: u32) -> bool {
+    true
+}
+
+/// Agent worktrees the cleanup inventory classifies as stale.
+pub fn find_stale_worktrees(root: &std::path::Path) -> Vec<String> {
+    crate::agent::worktree::cleanup::inventory_at(root)
+        .map(|inv| {
+            inv.entries
+                .into_iter()
+                .filter(|e| matches!(e.category, crate::agent::worktree::cleanup::WorktreeCategory::Stale))
+                .map(|e| e.slug)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn save(snapshot: &MindSnapshot) -> Result<()> {
@@ -380,6 +485,71 @@ mod tests {
     use super::*;
     use crate::models::{Board, Card};
     use crate::storage::board_file;
+
+    fn git(root: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git").args(args).current_dir(root).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
+    fn cycle_action_suggests_unlink() {
+        // `barkcli link <id> --unlink` does not exist; `barkcli unlink <id> <target>` does.
+        let action = cycle_action(&["a".to_string(), "b".to_string(), "a".to_string()]);
+        assert_eq!(action.action, "barkcli unlink a b");
+        assert!(action.reason.contains("a -> b -> a"));
+    }
+
+    #[test]
+    fn overview_and_digest_include_health_score() {
+        assert_eq!(health_line(71.6), "Health: 72/100");
+        let snap: MindSnapshot = serde_json::from_value(serde_json::json!({
+            "board_name": "t", "generated_at": "2026-12-04T00:00:00Z",
+            "stats": {"total": 0, "by_column": {}, "by_priority": {}, "by_label": {}},
+            "active_sprint": null, "blockers": [], "stale_cards": [], "next_actions": [],
+            "recent_history": [], "recent_sessions": [], "top_memories": [],
+            "velocity": null, "bundle_stats": null, "health_score": 72.0
+        })).unwrap();
+        assert!(crate::mind::digest::render(&snap).contains("Health: 72/100"));
+    }
+
+    #[test]
+    fn mind_reports_stale_worktrees_orphans_and_conflicts() {
+        // Unmergeable bark/* branch: both sides change the same line.
+        let root = std::env::temp_dir().join(format!("bark-mind-git-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join(".board/worktrees")).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.email", "t@t"]);
+        git(&root, &["config", "user.name", "t"]);
+        std::fs::write(root.join("a.txt"), "base\n").unwrap();
+        git(&root, &["add", "a.txt"]);
+        git(&root, &["commit", "-qm", "base"]);
+        git(&root, &["checkout", "-q", "-b", "bark/clash"]);
+        std::fs::write(root.join("a.txt"), "branch\n").unwrap();
+        git(&root, &["commit", "-qam", "branch"]);
+        git(&root, &["checkout", "-q", "main"]);
+        git(&root, &["checkout", "-q", "-b", "bark/clean"]);
+        std::fs::write(root.join("b.txt"), "new\n").unwrap();
+        git(&root, &["add", "b.txt"]);
+        git(&root, &["commit", "-qm", "clean"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join("a.txt"), "main\n").unwrap();
+        git(&root, &["commit", "-qam", "main"]);
+        assert_eq!(find_unmergeable_branches(&root), vec!["bark/clash".to_string()]);
+
+        // Orphaned session: marked working, process gone.
+        let mut dead = crate::agent::session::Session::new("agent", crate::agent::session::SessionBackend::Human);
+        dead.status = crate::agent::session::SessionStatus::Working;
+        dead.pid = Some(999_999);
+        let mut live = crate::agent::session::Session::new("agent", crate::agent::session::SessionBackend::Human);
+        live.status = crate::agent::session::SessionStatus::Working;
+        live.pid = Some(std::process::id());
+        assert_eq!(find_orphaned_sessions(&[dead.clone(), live]), vec![dead.id.clone()]);
+
+        // Stale worktree: a folder under .board/worktrees git no longer knows.
+        std::fs::create_dir_all(root.join(".board/worktrees/task-old")).unwrap();
+        assert_eq!(find_stale_worktrees(&root), vec!["task-old".to_string()]);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn snapshot_build_from_fixture() {

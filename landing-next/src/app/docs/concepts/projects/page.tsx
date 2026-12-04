@@ -44,7 +44,7 @@ barkcli init`}</code></pre>
 barkcli init
 barkcli create sprint-1
 barkcli sprint-1 add "Feature A" -p high
-git add .board
+git add *.board
 git commit -m "Add sprint-1 board"
 git push
 
@@ -52,7 +52,7 @@ git push
 git pull
 barkcli sprint-1 list
 barkcli sprint-1 move feature-a doing
-git add .board
+git add *.board
 git commit -m "Move Feature A to doing"
 git push`}</code></pre>
       </section>

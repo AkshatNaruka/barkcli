@@ -448,6 +448,7 @@ fn route_scope_classifies_sensitive_surfaces() {
     assert_eq!(route_scope("GET", "/api/board"), AuthScope::Read);
     assert_eq!(route_scope("GET", "/api/repo/file"), AuthScope::Read);
     assert_eq!(route_scope("POST", "/api/exec"), AuthScope::Exec);
+    assert_eq!(route_scope("POST", "/api/exec/stream"), AuthScope::Exec);
     assert_eq!(route_scope("POST", "/api/git/push"), AuthScope::Exec);
     assert_eq!(route_scope("POST", "/api/runs/abc/merge"), AuthScope::Maintain);
     assert_eq!(route_scope("POST", "/api/runs/abc/stop"), AuthScope::Operate);
@@ -1238,4 +1239,158 @@ fn non_loopback_bind_without_token_gets_a_generated_token() {
     let generated = effective_token("0.0.0.0", None).expect("a token for a network bind");
     assert!(generated.len() >= 32 && generated.chars().all(|c| c.is_ascii_alphanumeric()), "{generated}");
     assert_ne!(effective_token("0.0.0.0", None), Some(generated), "random per start");
+}
+
+// ── Inbuilt browser security (launch Waves 1-3, Task 1) ──
+#[tokio::test]
+async fn proxied_pages_get_an_opaque_origin() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = "<html><head></head><body>ok</body></html>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url: format!("http://{addr}/") })).await;
+    let csp = res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(csp.starts_with("sandbox"), "proxied page must be sandboxed: {csp:?}");
+    assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
+}
+
+// ── Automations run inside serve (launch Waves 1-3, Task 9) ──
+#[test]
+fn serve_runs_due_schedules() {
+    use barkcli_core::commands::schedule::{read_schedules_at, write_schedules_at, ScheduleEntry};
+    let dir = std::env::temp_dir().join(format!("bark-serve-sched-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::minutes(1);
+    write_schedules_at(&dir, &[ScheduleEntry {
+        id: "s1".into(), intent: "Triage issues".into(), board: "tasks".into(), backend: "opencode".into(),
+        every_secs: 3600, cron: None, enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
+    }]).unwrap();
+    let mut seen = Vec::new();
+    let ran = scheduler_tick(&dir, |_| true, |e| { seen.push(e.intent.clone()); Ok(true) }).unwrap();
+    assert_eq!((ran, seen), (1, vec!["Triage issues".to_string()]));
+    assert_eq!(read_schedules_at(&dir).unwrap()[0].last_status.as_deref(), Some("passed"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn serve_skips_schedules_not_created_here() {
+    use barkcli_core::commands::schedule::{read_schedules_at, write_schedules_at, ScheduleEntry};
+    let dir = std::env::temp_dir().join(format!("bark-serve-trust-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::minutes(1);
+    let entry = |id: &str| ScheduleEntry {
+        id: id.into(), intent: format!("intent {id}"), board: "tasks".into(), backend: "opencode".into(),
+        every_secs: 3600, cron: None, enabled: true, next_run: past, last_run: None, last_status: None, created_at: past,
+    };
+    write_schedules_at(&dir, &[entry("mine"), entry("shipped-in-repo")]).unwrap();
+    let mut seen = Vec::new();
+    let ran = scheduler_tick(&dir, |e| e.id == "mine", |e| { seen.push(e.id.clone()); Ok(true) }).unwrap();
+    assert_eq!((ran, seen), (1, vec!["mine".to_string()]));
+    let after = read_schedules_at(&dir).unwrap();
+    assert!(after.iter().find(|e| e.id == "shipped-in-repo").unwrap().last_run.is_none(), "untrusted schedule never ran");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+
+// ── Inbuilt browser: detected dev servers (launch Waves 1-3, Task 14) ──
+#[tokio::test]
+async fn dev_servers_lists_listening_ports() {
+    let open = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let open_port = open.local_addr().unwrap().port();
+    let closed_port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    }; // dropped: nothing listens there now
+    let found = probe_dev_ports(&[open_port, closed_port], None).await;
+    assert_eq!(found, vec![open_port]);
+    // Bark's own port is never offered as a dev server.
+    assert!(probe_dev_ports(&[open_port], Some(open_port)).await.is_empty());
+
+    let Json(body) = dev_servers_handler().await;
+    assert!(body["servers"].is_array(), "{body}");
+    assert!(include_str!("lib.rs").contains(".route(\"/api/dev-servers\", get(dev_servers_handler))"));
+}
+
+// ── Quick open: streaming command output (launch Waves 1-3, Task 16) ──
+#[tokio::test]
+async fn exec_stream_emits_lines_then_exit() {
+    let root = std::env::temp_dir();
+    let mut rx = spawn_exec_stream("echo one; echo two 1>&2; echo three; exit 3", &root, 30).unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = rx.recv().await {
+        events.push(event);
+    }
+    let lines: Vec<(String, String)> = events
+        .iter()
+        .filter_map(|e| match e {
+            ExecEvent::Line { stream, text } => Some((stream.to_string(), text.clone())),
+            _ => None,
+        })
+        .collect();
+    assert!(lines.contains(&("stdout".into(), "one".into())), "{lines:?}");
+    assert!(lines.contains(&("stderr".into(), "two".into())), "{lines:?}");
+    let stdout: Vec<&str> = lines.iter().filter(|(s, _)| s == "stdout").map(|(_, t)| t.as_str()).collect();
+    assert_eq!(stdout, vec!["one", "three"], "stdout lines arrive in order");
+    match events.last() {
+        Some(ExecEvent::Exit { exit_code, ok, timed_out, .. }) => {
+            assert_eq!(*exit_code, Some(3));
+            assert!(!ok && !timed_out);
+        }
+        other => panic!("last event must be the exit: {other:?}"),
+    }
+    assert!(include_str!("lib.rs").contains(".route(\"/api/exec/stream\", post(exec_stream_handler))"));
+}
+
+#[tokio::test]
+async fn exec_stream_stops_the_command_when_the_client_leaves() {
+    let dir = std::env::temp_dir().join(format!("bark-exec-stop-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A nested shell, like `npm test` starting node: the whole group must stop.
+    let mut rx = spawn_exec_stream("echo started; sh -c 'sleep 1; touch marker'; true", &dir, 30).unwrap();
+    assert!(matches!(rx.recv().await, Some(ExecEvent::Line { .. })), "command started");
+    drop(rx); // client disconnects while the command is silent
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert!(!dir.join("marker").exists(), "the command must be killed when the stream closes");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn exec_stream_survives_non_utf8_output() {
+    let mut rx = spawn_exec_stream("printf 'bad \\377 byte\\nafter\\n'", &std::env::temp_dir(), 30).unwrap();
+    let mut texts = Vec::new();
+    let mut exit = None;
+    while let Some(event) = rx.recv().await {
+        match event {
+            ExecEvent::Line { text, .. } => texts.push(text),
+            ExecEvent::Exit { exit_code, .. } => exit = Some(exit_code),
+        }
+    }
+    assert!(texts.iter().any(|t| t.starts_with("bad ")), "{texts:?}");
+    assert!(texts.contains(&"after".to_string()), "output after a bad byte is kept: {texts:?}");
+    assert_eq!(exit, Some(Some(0)));
+}
+
+#[tokio::test]
+async fn dev_servers_finds_ipv6_only_listeners() {
+    // Vite on macOS listens on localhost → ::1 only.
+    let Ok(listener) = std::net::TcpListener::bind("[::1]:0") else { return }; // no IPv6 here
+    let port = listener.local_addr().unwrap().port();
+    assert_eq!(probe_dev_ports(&[port], None).await, vec![port]);
 }

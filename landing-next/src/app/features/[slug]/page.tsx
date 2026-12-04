@@ -3,6 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { FEATURES_DATA, claimFor, getFeatureBySlug } from "@/lib/features";
+import recordedOutputs from "@/lib/recorded-outputs.json";
+
+// Example output is never hand-written: it comes from a real run recorded by
+// scripts/record-feature-outputs.mjs (the claims check enforces this).
+const RECORDED = recordedOutputs as Record<string, { output: string; recordedAt: string }>;
 import { Footer } from "@/components/Footer";
 import {
   Brain,
@@ -78,39 +83,17 @@ export default async function FeatureDetailPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-[#0b0c0e] text-white selection:bg-[#f2a93b]/30 selection:text-white">
-      {/* Navigation Bar */}
-      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#0b0c0e]/85 backdrop-blur-xl">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link href="/#features" className="flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Overview</span>
+      {/* Breadcrumb (site navigation comes from the layout) */}
+      <div className="border-b border-white/5">
+        <div className="max-w-6xl mx-auto px-6 h-11 flex items-center gap-2 text-xs font-mono">
+          <Link href="/features" className="flex items-center gap-1.5 text-white/60 hover:text-white transition-colors">
+            <ArrowLeft className="w-3.5 h-3.5" />
+            features
           </Link>
-
-          <div className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#f2a93b]" />
-            <Link href="/" className="font-semibold tracking-tight text-white hover:text-white/80">
-              barkcli
-            </Link>
-            <span className="text-white/30">/</span>
-            <Link href="/features" className="text-xs font-mono text-[#f5bd63] hover:underline">
-              features
-            </Link>
-            <span className="text-white/30">/</span>
-            <span className="text-xs font-mono text-white/50">{feature.slug}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <a
-              href="https://github.com/AkshatNaruka/barkcli"
-              target="_blank"
-              rel="noreferrer"
-              className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-white/10 hover:border-white/20 hover:bg-white/5 transition-all text-white/80 hover:text-white"
-            >
-              GitHub
-            </a>
-          </div>
+          <span className="text-white/30">/</span>
+          <span className="text-white/50">{feature.slug}</span>
         </div>
-      </header>
+      </div>
 
       {/* Hero Header */}
       <section className="pt-20 pb-16 px-6 relative overflow-hidden">
@@ -201,10 +184,16 @@ export default async function FeatureDetailPage({ params }: PageProps) {
                 </div>
                 <div className="p-4 space-y-2">
                   <div className="text-[#f5bd63] font-semibold">$ {ex.cmd}</div>
-                  {ex.output && (
+                  {RECORDED[ex.cmd] && (
                     <pre className="text-white/60 whitespace-pre-wrap leading-relaxed border-t border-white/5 pt-2 font-mono">
-                      {ex.output}
+                      {RECORDED[ex.cmd].output}
                     </pre>
+                  )}
+                  {RECORDED[ex.cmd] && (
+                    <div className="text-[10px] text-white/30">recorded {RECORDED[ex.cmd].recordedAt}</div>
+                  )}
+                  {!RECORDED[ex.cmd] && ex.unrecorded && (
+                    <div className="text-[11px] text-white/40 border-t border-white/5 pt-2">{ex.unrecorded}</div>
                   )}
                 </div>
               </div>

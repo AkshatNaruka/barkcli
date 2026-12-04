@@ -519,6 +519,9 @@ fn recommendations(
             0.15,
         );
     }
+    // Rank by the UCB score (exploit evidence + explore under-reused
+    // branches), not by lane order.
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal));
     out.truncate(8);
     out
 }
@@ -546,6 +549,20 @@ mod tests {
         let mut run = RunRecord::new(&start);
         run.title = Some(format!("Run {id}"));
         run
+    }
+
+    #[test]
+    fn recommendations_are_ranked_by_ucb_score() {
+        let mut weak = node_from_run(&run("run_weak", "a"));
+        weak.evidence_score = 0.1;
+        let mut strong = node_from_run(&run("run_strong", "b"));
+        strong.evidence_score = 2.0;
+        let metrics = ContributionMetrics { total_nodes: 2, ..Default::default() };
+        // `weak` is in the leading lane, `strong` in the neglected lane: lane
+        // order must not beat the score.
+        let recs = recommendations(&[weak], &[strong], &[], &[], &metrics);
+        assert_eq!(recs[0].run_id, "run_strong", "{recs:?}");
+        assert!(recs.windows(2).all(|w| w[0].score >= w[1].score), "{recs:?}");
     }
 
     #[test]

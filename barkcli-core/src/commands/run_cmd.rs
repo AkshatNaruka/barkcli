@@ -154,6 +154,10 @@ pub struct TaskOutcome {
     /// What this attempt spent, when the backend reports it.
     #[serde(default, skip_serializing_if = "UsageTotals::is_empty")]
     pub usage: UsageTotals,
+    /// Why a non-merged task ended: gate_failed | timed_out | merge_conflict |
+    /// agent_error | no_changes (set from the run's evidence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,6 +169,9 @@ pub struct RunReport {
     pub completed: u32,
     pub failed: u32,
     pub queued: u32,
+    /// Tasks whose agent produced no commits and no diff: reported, never merged.
+    #[serde(default)]
+    pub no_changes: u32,
     pub duration_seconds: u64,
     pub note: Option<String>,
     /// Worker cap from `--agents` (None for the serial default).
@@ -297,7 +304,17 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
 
     let report = run(opts.clone())?;
-    print_report(&report, opts.json)
+    print_report(&report, opts.json)?;
+    run_exit_status(&report)
+}
+
+/// `barkcli run` exits non-zero when any task failed, so scripts and
+/// schedules can trust the exit code.
+fn run_exit_status(report: &RunReport) -> Result<()> {
+    if report.failed > 0 {
+        anyhow::bail!("{} task(s) failed", report.failed);
+    }
+    Ok(())
 }
 
 // ── worker protocol ──
@@ -401,6 +418,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                 completed: 0,
                 failed: 0,
                 queued: 0,
+                no_changes: 0,
                 duration_seconds: started.elapsed().as_secs(),
                 note: Some("dry run: nothing created".into()),
                 parallel: parallel_opt(&opts),
@@ -450,6 +468,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
             completed: 0,
             failed: 0,
             queued: 0,
+            no_changes: 0,
             duration_seconds: started.elapsed().as_secs(),
             note: Some("dry run: nothing created".into()),
             parallel: parallel_opt(&opts),
@@ -470,7 +489,12 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         let plan = decompose_task(
             &card,
             &AgentRole::TechLead,
-            Some(&CardDecompositionContext::default()),
+            Some(&CardDecompositionContext {
+                has_web_sources: find_project_root()
+                    .map(|r| crate::agent::decompose::repo_has_web_sources(&r))
+                    .unwrap_or(false),
+                ..Default::default()
+            }),
         );
         println!(
             "{} Plan: {} tasks decomposed",
@@ -536,6 +560,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                 transcript: None,
                 note: None,
                             usage: UsageTotals::default(),
+                            failure_kind: None,
 })
             .collect();
         let n = tasks.len() as u32;
@@ -551,6 +576,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
             completed: 0,
             failed: 0,
             queued: n,
+            no_changes: 0,
             tasks,
             duration_seconds: started.elapsed().as_secs(),
             note: Some(
@@ -664,6 +690,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                         transcript: None,
                         note: Some("retry ceiling reached".into()),
                                             usage: UsageTotals::default(),
+                                            failure_kind: None,
 });
                 }
                 DispatchNext::HardFail(task_id, note) => {
@@ -682,6 +709,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                             note
                         )),
                                             usage: UsageTotals::default(),
+                                            failure_kind: None,
 });
                 }
                 // Requeued for a later attempt, or nothing pending at all:
@@ -746,6 +774,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
                             let status = match outcome.status.as_str() {
                                 "completed" => RunStatus::Merged,
                                 "ready-unmerged" => RunStatus::NeedsReview,
+                                "no-changes" => RunStatus::NotVerified,
                                 _ => RunStatus::Failed,
                             };
                             (status, format!("{} ({})", outcome.status, outcome.title), outcome.note.clone())
@@ -780,6 +809,9 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         // Sum, not max: each attempt is its own process.
         usage_total.merge(&outcome.usage);
     }
+    for o in outcomes.iter_mut() {
+        o.failure_kind = classify_failure(o).map(str::to_string);
+    }
     let completed = outcomes.iter().filter(|o| o.status == "completed").count() as u32;
 
     Ok(RunReport {
@@ -788,6 +820,7 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         backend_used,
         completed,
         failed: outcomes.iter().filter(|o| o.status == "failed").count() as u32,
+        no_changes: outcomes.iter().filter(|o| o.status == "no-changes").count() as u32,
         queued: outcomes.iter().filter(|o| o.status == "queued").count() as u32,
         tasks: outcomes,
         duration_seconds: started.elapsed().as_secs(),
@@ -1328,6 +1361,12 @@ fn run_attempt(
     //   2. an agent that crashed and produced no changes can't claim a
     //      passing gate either (an empty worktree passes a trivial gate) —
     //      that attempt counts as failed.
+    // What the agent changed, measured before the gate runs: files the gate
+    // itself writes (coverage, caches) are not the agent's work.
+    let agent_dirty = !git_out(wt_path, &["status", "--porcelain"])
+        .unwrap_or_default()
+        .trim()
+        .is_empty();
     let mut gate = match detect_test_cmd(wt_path, test_cmd.clone()) {
         Some(cmd) => {
             let is_default_rust = test_cmd.is_none() && cmd == "cargo test --quiet";
@@ -1358,10 +1397,7 @@ fn run_attempt(
             duration_ms: 0,
         },
     };
-    let dirty = !git_out(wt_path, &["status", "--porcelain"])
-        .unwrap_or_default()
-        .trim()
-        .is_empty();
+    let dirty = agent_dirty;
     let branch_wt = session.branch.clone().unwrap_or_default();
 
     // ── project hooks: post_gate (a veto fails the attempt) ──
@@ -1532,6 +1568,7 @@ fn handle_done(
             transcript: transcript_path,
             note: Some(err),
                     usage: done.usage.clone(),
+                    failure_kind: None,
 });
         return Ok(HandleSignal::SoloClear(task_id));
     }
@@ -1590,6 +1627,36 @@ fn handle_done(
     );
     let _ = crate::threads::append_event(&task.card_id, &gate_ev);
 
+    // Nothing to land: say so instead of "merging" an empty branch, and do
+    // not let it complete the card.
+    if done.gate.ok && agent_ok && !changes {
+        println!("{} {} — no changes", style::muted("·"), done.title);
+        q.add_note(&task_id, "runner", "agent finished without changes; nothing to merge")?;
+        q.update_status(&task_id, TaskStatus::Cancelled)?;
+        save_queue(board_name, &q)?;
+        // This may be the card's last task to finish.
+        if card_finished(&q, &task.card_id) {
+            move_card_to_done(board_name, &task.card_id)?;
+        }
+        let mut session = session;
+        session.add_note("runner", "no changes; worktree released");
+        save_session(&session)?;
+        release_worktree(&slug, true).ok();
+        outcomes.push(TaskOutcome {
+            task_id: task_id.clone(),
+            title: done.title,
+            attempts: attempt_no,
+            status: "no-changes".into(),
+            merged: false,
+            gate: Some(done.gate),
+            transcript: transcript_path,
+            note: Some("agent made no changes".into()),
+            usage: done.usage.clone(),
+            failure_kind: None,
+        });
+        return Ok(HandleSignal::SoloClear(task_id));
+    }
+
     if candidates_ok {
         if !opts.yes {
             q.add_note(
@@ -1611,6 +1678,7 @@ fn handle_done(
                     branch
                 )),
                             usage: done.usage.clone(),
+                            failure_kind: None,
 });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1679,6 +1747,7 @@ fn handle_done(
                 transcript: transcript_path,
                 note: Some(note),
                             usage: done.usage.clone(),
+                            failure_kind: None,
 });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1739,6 +1808,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: Some(note),
                     usage: done.usage.clone(),
+                    failure_kind: None,
                 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -1799,6 +1869,7 @@ fn handle_done(
                 transcript: transcript_path,
                 note: Some(note),
                 usage: done.usage.clone(),
+                failure_kind: None,
             });
             return Ok(HandleSignal::SoloClear(task_id));
         }
@@ -1810,18 +1881,8 @@ fn handle_done(
                 crate::harness::checkpoint::prune(&root, &task_id);
                 q.complete(&task_id)?;
                 // Parent card completes when all of its queue tasks do.
-                let all_done = q
-                    .tasks
-                    .iter()
-                    .all(|t| t.card_id != task.card_id || t.status == TaskStatus::Completed);
-                if all_done {
-                    update_board(board_name, |b| {
-                        if let Some(c) = b.cards.iter_mut().find(|c| c.id == task.card_id) {
-                            c.column = "done".into();
-                            c.touch();
-                        }
-                        Ok(())
-                    })?;
+                if card_finished(&q, &task.card_id) {
+                    move_card_to_done(board_name, &task.card_id)?;
                 }
                 save_queue(board_name, &q)?;
                 println!("{} merged {}", style::ok("✔"), style::strong(&branch));
@@ -1872,6 +1933,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: None,
                                     usage: done.usage.clone(),
+                                    failure_kind: None,
 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -1906,6 +1968,7 @@ fn handle_done(
                     transcript: transcript_path,
                     note: Some("final attempt hit a merge conflict".into()),
                                     usage: done.usage.clone(),
+                                    failure_kind: None,
 });
                 return Ok(HandleSignal::SoloClear(task_id));
             }
@@ -1975,6 +2038,7 @@ fn handle_done(
         transcript: transcript_path,
         note: Some("final attempt failed the gate".into()),
             usage: done.usage.clone(),
+            failure_kind: None,
 });
     Ok(HandleSignal::SoloClear(task_id))
 }
@@ -2084,6 +2148,64 @@ fn run_verifier(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Classify why a task did not merge, from its outcome evidence.
+fn classify_failure(o: &TaskOutcome) -> Option<&'static str> {
+    if o.status == "no-changes" {
+        return Some("no_changes");
+    }
+    if o.status != "failed" {
+        return None;
+    }
+    if o.note.as_deref().is_some_and(|n| n.contains("merge conflict")) {
+        return Some("merge_conflict");
+    }
+    match &o.gate {
+        Some(g) if !g.ok && g.tail.contains("timed out") => Some("timed_out"),
+        Some(g) if !g.ok => Some("gate_failed"),
+        _ => Some("agent_error"),
+    }
+}
+
+/// A card is finished when each of its tasks either merged (`Completed`) or
+/// had nothing to change (`Cancelled` with a note), and at least one merged.
+fn card_finished(q: &TaskQueue, card_id: &str) -> bool {
+    let mut any_completed = false;
+    for t in q.tasks.iter().filter(|t| t.card_id == card_id) {
+        match t.status {
+            TaskStatus::Completed => any_completed = true,
+            TaskStatus::Cancelled => {}
+            _ => return false,
+        }
+    }
+    any_completed
+}
+
+fn move_card_to_done(board_name: &str, card_id: &str) -> Result<()> {
+    update_board(board_name, |b| {
+        if let Some(c) = b.cards.iter_mut().find(|c| c.id == card_id) {
+            c.column = "done".into();
+            c.touch();
+        }
+        Ok(())
+    })
+}
+
+/// Whether `BARKCLI_AGENT_CMD` drives this run (the same check backend
+/// selection uses).
+fn agent_cmd_injected() -> bool {
+    std::env::var("BARKCLI_AGENT_CMD").is_ok_and(|c| !c.trim().is_empty())
+}
+
+/// The backend that actually runs a task, for receipts and records:
+/// `agent-cmd` when a script is injected (even if a CLI is also installed),
+/// else the session backend, else `human`.
+fn provider_label(injected: bool, backend: Option<&SessionBackend>) -> String {
+    if injected {
+        return "agent-cmd".to_string();
+    }
+    backend.map(|b| b.as_str().to_string()).unwrap_or_else(|| "human".to_string())
+}
+
 fn write_merge_receipt(
     root: &Path,
     board_name: &str,
@@ -2109,7 +2231,7 @@ fn write_merge_receipt(
         run_id: None,
         thread_id: None,
         agent: AgentEvidence {
-            provider: session.backend.as_str().to_string(),
+            provider: provider_label(agent_cmd_injected(), Some(&session.backend)),
             model: None,
             role: task.metadata.role.clone(),
             agent_id: Some(session.agent_id.clone()),
@@ -2606,13 +2728,14 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
         let mark = match t.status.as_str() {
             "completed" => style::ok("✔"),
             "ready-unmerged" => style::accent("→"),
-            "queued" => style::muted("·"),
+            "queued" | "no-changes" => style::muted("·"),
             _ => style::warn("✘"),
         };
-        println!(
-            "  {} {} ({} attempts, {})",
-            mark, t.title, t.attempts, t.status
-        );
+        let status = match &t.failure_kind {
+            Some(kind) if t.status == "failed" => format!("failed: {kind}"),
+            _ => t.status.clone(),
+        };
+        println!("  {} {} ({} attempts, {})", mark, t.title, t.attempts, status);
         if let Some(g) = &t.gate {
             if let Some(cmd) = &g.cmd {
                 println!("      gate: {}", style::muted(cmd));
@@ -2640,15 +2763,69 @@ fn print_report(report: &RunReport, json: bool) -> Result<()> {
         }
     }
     println!();
-    println!(
-        "  {} completed · {} failed · {}s",
-        report.completed, report.failed, report.duration_seconds
-    );
+    if report.no_changes > 0 {
+        println!(
+            "  {} completed · {} failed · {} no changes · {}s",
+            report.completed, report.failed, report.no_changes, report.duration_seconds
+        );
+    } else {
+        println!(
+            "  {} completed · {} failed · {}s",
+            report.completed, report.failed, report.duration_seconds
+        );
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    fn outcome(status: &str, gate_ok: Option<bool>, tail: &str, note: Option<&str>) -> TaskOutcome {
+        TaskOutcome {
+            task_id: "t".into(),
+            title: "T".into(),
+            attempts: 1,
+            status: status.into(),
+            merged: false,
+            gate: gate_ok.map(|ok| GateResult { cmd: Some("npm test".into()), ok, skipped: false, tail: tail.into(), duration_ms: 1 }),
+            transcript: None,
+            note: note.map(str::to_string),
+            usage: UsageTotals::default(),
+            failure_kind: None,
+        }
+    }
+
+    #[test]
+    fn run_cli_fails_when_tasks_fail() {
+        // Schedules (and scripts) read the exit code: a run with failed tasks
+        // must not exit 0.
+        let mut report = RunReport {
+            intent: "x".into(), card_id: "c".into(), backend_used: None, tasks: vec![],
+            completed: 2, failed: 0, queued: 0, no_changes: 0, duration_seconds: 1, note: None,
+            parallel: None, workers_peak: None, merged_branches: None, usage: UsageTotals::default(),
+            cost_per_merged_change: None, cost_by_backend: Vec::new(), budget_ceiling_usd: None,
+        };
+        assert!(run_exit_status(&report).is_ok());
+        report.failed = 1;
+        let err = run_exit_status(&report).unwrap_err().to_string();
+        assert!(err.contains("1 task(s) failed"), "{err}");
+    }
+
+    #[test]
+    fn failed_attempts_are_classified() {
+        assert_eq!(classify_failure(&outcome("failed", Some(false), "1 test failed", None)), Some("gate_failed"));
+        assert_eq!(
+            classify_failure(&outcome("failed", Some(false), "gate command timed out after 600s", None)),
+            Some("timed_out")
+        );
+        assert_eq!(
+            classify_failure(&outcome("failed", Some(true), "", Some("final attempt hit a merge conflict"))),
+            Some("merge_conflict")
+        );
+        assert_eq!(classify_failure(&outcome("failed", Some(true), "", Some("agent exited 2"))), Some("agent_error"));
+        assert_eq!(classify_failure(&outcome("no-changes", Some(true), "", None)), Some("no_changes"));
+        assert_eq!(classify_failure(&outcome("completed", Some(true), "", None)), None);
+    }
+
     use super::*;
 
     /// Temp dir removed on drop (barkcli-core has no tempfile dev-dep).

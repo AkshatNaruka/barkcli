@@ -375,7 +375,7 @@ export function Footer() {
             </p>
             <div className="p-3 rounded-lg bg-white/5 border border-white/10 text-xs font-mono text-emerald-400 mb-6 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Zero tracking cookies active. 100% private.</span>
+              <span>No tracking cookies on this site.</span>
             </div>
             <div className="flex justify-end gap-2">
               <button

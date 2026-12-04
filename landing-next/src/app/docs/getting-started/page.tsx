@@ -6,7 +6,7 @@ import { generatePageMetadata, howToJsonLd } from "@/lib/seo";
 export const metadata: Metadata = generatePageMetadata({
   title: "Getting Started — barkcli",
   description:
-    "Install barkcli and create your first task in 10 seconds. No accounts, no cloud, no configuration.",
+    "Install barkcli and create your first task with two commands. No accounts and no cloud service.",
   path: "/docs/getting-started",
 });
 
@@ -56,7 +56,7 @@ export default function GettingStartedPage() {
 
       <h1 className="mb-4 text-4xl font-bold tracking-tight">Getting Started</h1>
       <p className="mb-12 text-lg text-white/60">
-        Get up and running with barkcli in 10 seconds.
+        Install barkcli, run barkcli init, and add your first task.
       </p>
 
       <div className="space-y-8">

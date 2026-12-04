@@ -1,0 +1,78 @@
+{
+  "barkcli add \"Implement login\" --spec auth": {
+    "output": "Added card 'Implement login' (id: implement-login) to 'tasks'",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli analyze": {
+    "output": "Contributions: 2 nodes · 0 edges · 0 verified (0%) · 0 neglected · 0 contested\n  largest lineage 50% · reuse 0% · last 7d 2 · authors 2\n\nOpen hypotheses:\n  run_918cf32cf7184a93be4ad63d9aa10661 unverified · Cache the token between requests · evidence 0.00 · children 0 · hypothesis\n\nNext experiments:\n  run_918cf32cf7184a93be4ad63d9aa10661 [open_hypothesis · score 1.33] Cache the token between requests — A hypothesis with no independent verification yet.",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli brain graph": {
+    "output": "  [subsystem] codebase:root — demo Codebase (importance 1.00)\n  [subsystem] subsystem:api — api (importance 0.90)\n  [subsystem] subsystem:ui — ui (importance 0.90)\n\n  codebase:root --(Contains, 1.00)--> subsystem:api\n  codebase:root --(Contains, 1.00)--> subsystem:ui",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli brain stats": {
+    "output": "Brain: Brain graph for 'tasks':\n  Nodes: 3   Edges: 2\n  By kind:\n    subsystem: 3\n  By layer (tier):\n    long_term: 3\n  Most connected nodes:\n    codebase:root (2 links)\n    subsystem:api (1 links)\n    subsystem:ui (1 links)",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli chat \"Hi\" --provider cursor": {
+    "output": "error: 'cursor' cannot run chat turns; runnable providers: opencode, claude-code, codex",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli context digest --polish": {
+    "output": "note: --polish needs an LLM provider (see `barkcli ai config`); passing any previous brief through\nContext: <repo>/project_context.md\n  ~324 tokens · 0 added · 2 rewritten · 0 evicted · 0 manual\n  Tip: run `barkcli context wire` so agents auto-read this file (CLAUDE.md / AGENTS.md)",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli contribute --title \"Batching cuts API calls by half\" --kind hypothesis": {
+    "output": "Contribution: run_aafff8ae553d402ab1c8fabfedb394f9 · hypothesis · Batching cuts API calls by half",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli list": {
+    "output": "┌──────────────────────────────────────┬──────────────────────────────┬────────┬──────────┬────────┐\n│ ID                                   ┆ Title                        ┆ Column ┆ Priority ┆ Labels │\n╞══════════════════════════════════════╪══════════════════════════════╪════════╪══════════╪════════╡\n│ add-rate-limiting-to-the-api-client  ┆ Add rate limiting to the API ┆ todo   ┆ high     ┆        │\n│                                      ┆ client                       ┆        ┆          ┆        │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┤\n│ fix-the-login-redirect-loop          ┆ Fix the login redirect loop  ┆ todo   ┆ medium   ┆        │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┤\n│ card-from-main                       ┆ Card from main               ┆ todo   ┆ medium   ┆        │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┤\n│ card-from-feature                    ┆ Card from feature            ┆ todo   ┆ medium   ┆        │\n└──────────────────────────────────────┴──────────────────────────────┴────────┴──────────┴────────┘",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli memory add \"Use sha256 for skill checksums\" --tier long-term": {
+    "output": "OK Memory added (Long-term)\n  ID:   mem-79a84d9a-07b5-4b6f-8ca9-7477fe6e973c\n  Text: Use sha256 for skill checksums",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli memory search \"auth\"": {
+    "output": "Search: Found 1 memories for 'auth':\n\n  1. [Short-term · 2.43] Auth errors from the proxy are retried twice",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli mind sync && barkcli overview": {
+    "output": "Mind: Syncing mind for 'tasks'...\nOK Snapshot → <repo>/.board/mind/tasks.json\nOK Digest   → <repo>/.board/mind/tasks.md\n  Cards: 2  Blockers: 0  Stale: 0  Next: barkcli plan add-rate-limiting-to-the-api-client --tasks\n# Mind — tasks — 2026-12-03T21:58Z\n\n## Board Health\n- Health: 40/100\n- Total 2 cards\n  - todo: 2\n  - doing: 0\n  - review: 0\n  - done: 0\n- By priority: high:1, medium:1\n\n## Blockers\n- None\n\n## Stale (>7d)\n- None\n\n## Next Actions\n1. `barkcli plan add-rate-limiting-to-the-api-client --tasks` — 2 todo cards without AC\n\n## Recent History (10)\n- 2026-12-03T21:58:21.182409+00:00 add fix-the-login-redirect-loop -→Fix the login redirect loop\n- 2026-12-03T21:58:21.122748+00:00 add add-rate-limiting-to-the-api-client -→Add rate limiting to the API client\n- 2026-12-03T21:58:21.047967+00:00 checkpoint tasks-ae51456daf9c -→auto/tasks-ae51456daf9c\n\n## Recent Sessions (10)\n- No sessions\n\n## Top Memories\n- No memories. Add with `barkcli memory add \"...\" --tier long`\n... (see .board/mind/<board>.md)\nOverview: Overview for 'tasks' — 2026-12-03 21:58 UTC\n────────────────────────────────────────────────────────────\n\n📦 Board Health\n  Health: 40/100\n  Total: 2 cards\n┌────────┬───────┐\n│ Column ┆ Count │\n╞════════╪═══════╡\n│ todo   ┆ 2     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ doing  ┆ 0     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ review ┆ 0     │\n├╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌┤\n│ done   ┆ 0     │\n└────────┴───────┘\n  By priority: high:1, medium:1\n\n🏃 Sprint / Velocity\n  No active sprint. Start with: barkcli sprint start <name>\n  No velocity yet (no cards in done)\n\n🚧 Blockers & Stale\n  No blockers\n  No stale cards (>7d)\n\n➡️ Next Actions\n  1. barkcli plan add-rate-limiting-to-the-api-client --tasks — 2 todo cards without AC\n\n🕒 Recent\n  2026-12-03 add fix-the-login-redirect-loop Fix the login redirect loop\n  2026-12-03 add add-rate-limiting-to-the-api-client Add rate limiting to the API client\n  2026-12-03 checkpoint tasks-ae51456daf9c auto/tasks-ae51456daf9c\n\n────────────────────────────────────────────────────────────\n  Run `barkcli mind sync` for fresh snapshot\n  Digest: <repo>/.board/mind/tasks.md",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli report 7d": {
+    "output": "## Board Report — tasks\n**Dec 03, 2026** (since 7d)\n\nCompletion rate: 33% (1 of 3 cards done)\nDelivered effort: 3 pts (of 3 pts on the board)\n\n| Category     | Count |\n|-------------|-------|\n| ✅ Completed  | 1 |\n| 🔄 In Progress | 0 |\n| 🚫 Blocked    | 0 |\n| 📋 To Do      | 2 |\n\n### ✅ Completed (1)\n\n- **Ship the health endpoint** `[medium]`",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli review queue": {
+    "output": "review queue: 1 card(s) — 0 must, 0 should, 0 skim, 1 unknown\n\nUNKNOWN    0  add-rate-limiting-to-… Add rate limiting to the API clie… —                    0f +0 -0",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli run \"Add a health check endpoint\" --agents 2 --yes": {
+    "output": "Warning: LLM failed (no API key configured.\n  export BARKCLI_API_KEY=...\n  or add OPENAI_API_KEY=... to ~/.board/config\n  or switch to a local provider: barkcli ai config set provider ollama), falling back to heuristic\nOK Intake: card add-a-health-check-endpoint created\nOK Plan: 3 tasks decomposed\nOK Backend: agent-cmd\nOK Pool: up to 2 tasks in parallel — merge train on finish\n▶ Add a health check endpoint - Design (attempt 1/3)\n  · checkpoint pinned bark/try/task-76ec46d3-109d-4837-8966-5538b4065d4d/1\n  · context 2.9 KB · ~0.8k tokens (ctx-5a451b5ba1bd165f)\n  · run run_00a550248f56466ca8e380bb4d4d96a8\n▶ Add a health check endpoint - Backend (attempt 1/3)\n… agent finished (exit Some(0), verdict: none)\n  · checkpoint pinned bark/try/task-55cf610b-b9d7-4198-986b-938777b2ab4a/1\n  · context 2.9 KB · ~0.7k tokens (ctx-6c773743c6a5ef26)\nGate: gate `npm test --silent …`\n  · run run_36f9c99c6697462f9a598430844e1bdd\n… agent finished (exit Some(0), verdict: none)\nGate: gate `npm test --silent …`\n✔ gate passed\n✔ guard: 1 finding(s) (0 error(s), 1 warning(s))\n✔ merged bark/task-76ec46d3-109d-4837-8966-5538b4065d4d\n✔ receipt rcpt_1276391de272 → .board/receipts/rcpt_1276391de272.json\n▶ Add a health check endpoint - Tests (attempt 1/3)\n  · checkpoint pinned bark/try/task-f13f48bf-0aab-42b9-95cd-64b99119fdef/1\n  · context 2.9 KB · ~0.7k tokens (ctx-3e18d1ee81aa0afc)\n  · run run_e32218705deb4940879dbed151bfe8f2\n✔ gate passed\n… agent finished (exit Some(0), verdict: none)\nGate: gate `npm test --silent …`\n✔ guard: 1 finding(s) (0 error(s), 1 warning(s))\n✔ merged bark/task-55cf610b-b9d7-4198-986b-938777b2ab4a\n✔ receipt rcpt_e83a722f29b3 → .board/receipts/rcpt_e83a722f29b3.json\n✔ gate passed\n✔ guard: 1 finding(s) (0 error(s), 1 warning(s))\n✔ merged bark/task-f13f48bf-0aab-42b9-95cd-64b99119fdef\n✔ receipt rcpt_b5554ea21456 → .board/receipts/rcpt_b5554ea21456.json\n\nRun report\n  card:     add-a-health-check-endpoint\n  backend:  agent-cmd\n  workers:  2 cap (peak 2 concurrent)\n  merges:   3\n  time:     2s\n\n  ✔ Add a health check endpoint - Design (1 attempts, completed)\n      gate: npm test --silent\n  ✔ Add a health check endpoint - Backend (1 attempts, completed)\n      gate: npm test --silent\n  ✔ Add a health check endpoint - Tests (1 attempts, completed)\n      gate: npm test --silent\n\n  cost per merged change (from .board/runs)\n    agent-cmd      3 run(s), 3 merged, $0.0000 total → no cost reported\n\n  3 completed · 0 failed · 2s",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli schedule add \"Update dependencies\" --cron \"0 9 * * 1\"": {
+    "output": "Scheduled: sched_4ebac23841474f36bfbb1e8cc257a10d (cron 0 9 * * 1, backend opencode, first run 2026-12-07 09:00)",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli schedule list": {
+    "output": "ID                                     WHEN                   STATUS   NEXT RUN          INTENT\nsched_c5a8b9df3a584dcd87410a089d727e0c every 1d               never    2026-12-05 04:10  Summarize the README",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli skills lock --verify": {
+    "output": "OK    review\nLock: 1 pinned skill(s) verified",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli spec trace auth": {
+    "output": "Spec: Auth\nCards: implement-login (todo)\n\n○ req-users-can-log-in - Users can log in\n  → Code: src/login.js\n  → Tests: test/login.test.js",
+    "recordedAt": "2026-12-03"
+  },
+  "barkcli tools": {
+    "output": "┌───────────────┬─────────────────┬───────────┬─────────────────┬─────────────────┬────────────────┐\n│ Tool          ┆ Role            ┆ Status    ┆ Version / Path  ┆ License         ┆ Install        │\n│               ┆                 ┆           ┆                 ┆                 ┆ Command        │\n╞═══════════════╪═════════════════╪═══════════╪═════════════════╪═════════════════╪════════════════╡\n│ fx            ┆ Agent Backend   ┆ Not Found ┆ —               ┆ Apache-2.0      ┆ curl -fsSL htt │\n│               ┆                 ┆           ┆                 ┆ (Vercel Labs)   ┆ ps://fx.sh/ins │\n│               ┆                 ┆           ┆                 ┆                 ┆ tall | sh      │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ deepsec       ┆ Security Gate   ┆ Not Found ┆ —               ┆ Apache-2.0      ┆ npm i -g       │\n│               ┆                 ┆           ┆                 ┆ (Vercel Labs)   ┆ deepsec        │\n├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤\n│ agent-browser ┆ Browser         ┆ Installed ┆ agent-browser   ┆ Apache-2.0      ┆ npm i -g @verc │\n│               ┆ Automation      ┆           ┆ 0.27.0 (/ ┆ (Vercel Labs)   ┆ el/agent-brows │\n│               ┆                 ┆           ┆ you/.l ┆                 ┆ er             │\n│               ┆                 ┆           ┆ ocal/bin/agent- ┆                 ┆                │\n│               ┆                 ┆           ┆ browser)        ┆                 ┆                │\n└───────────────┴─────────────────┴───────────┴─────────────────┴─────────────────┴────────────────┘\nMCP: 101 MCP tools over stdio — run `barkcli mcp` from any MCP client\nToolchain: fx can run as an agent backend; deepsec and agent-browser are detected only.",
+    "recordedAt": "2026-12-03"
+  }
+}

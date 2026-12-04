@@ -3,7 +3,7 @@
 ## Pre-Launch
 
 - [x] README.md updated and polished
-- [x] Landing page live at barkcli.vercel.app
+- [x] Landing page live at https://akshatnaruka.github.io/barkcli (GitHub Pages)
 - [x] Documentation complete (docs/)
 - [x] GitHub repo: github.com/akshatnaruka/barkcli
 - [x] All tests passing (`cargo test`)

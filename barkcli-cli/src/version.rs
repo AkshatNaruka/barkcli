@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 use barkcli_core::util::style;
 
-pub const RELEASE_BASE: &str = "https://barkcli.vercel.app/downloads";
 pub const GITHUB_REPO: &str = "AkshatNaruka/barkcli";
 pub const GITHUB_API_LATEST: &str = "https://api.github.com/repos/AkshatNaruka/barkcli/releases/latest";
 
@@ -27,30 +26,40 @@ pub fn do_update() {
         }
     };
     let version = env!("CARGO_PKG_VERSION");
-    if release.tag_name == format!("v{}", version) {
-        println!("Already up to date (v{}).", version);
+    if !is_newer(&release.tag_name, version) {
+        println!("Already up to date (v{version}; latest release {}).", release.tag_name);
         return;
     }
     println!("Updating to {}...", release.tag_name);
 
     let archive = archive_name_for_target(&target);
-    // Primary: GitHub Releases, Fallback: Vercel mirror
+    // GitHub Releases only: the exact tag that was checked above.
     let github_url = format!(
         "https://github.com/{}/releases/download/{}/{}",
         GITHUB_REPO, release.tag_name, archive
     );
-    let vercel_url = format!("{}/{}", RELEASE_BASE, archive);
-
-    let result = download_and_replace(&github_url, &exe)
-        .or_else(|e| {
-            eprintln!("GitHub download failed ({}), trying Vercel mirror...", e);
-            download_and_replace(&vercel_url, &exe)
-        });
+    let result = download_and_replace(&github_url, &exe);
 
     match result {
         Ok(()) => println!("Updated to {}. Restart to use it.", release.tag_name),
         Err(e) => { eprintln!("Update failed: {}", e); std::process::exit(1); }
     }
+}
+
+fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = v.trim().trim_start_matches('v').split('.').map(|p| p.parse::<u64>().ok());
+    Some((parts.next()??, parts.next()??, parts.next().flatten().unwrap_or(0)))
+}
+
+/// True only when `latest_tag` is a strictly newer release than `current`.
+pub fn is_newer(latest_tag: &str, current: &str) -> bool {
+    matches!((parse_version(latest_tag), parse_version(current)), (Some(l), Some(c)) if l > c)
+}
+
+/// `barkcli update` / `upgrade` with no arguments updates barkcli itself;
+/// `barkcli update <card-id> …` edits a card.
+pub fn is_self_update(rest: &[String]) -> bool {
+    matches!(rest.first().map(String::as_str), Some("update" | "upgrade")) && rest.len() == 1
 }
 
 fn archive_name_for_target(target: &str) -> String {
@@ -85,13 +94,6 @@ pub fn get_latest_release() -> Result<Release, String> {
             if tag.starts_with('v') {
                 return Ok(Release { tag_name: tag });
             }
-        }
-    }
-    // Fallback: Vercel version file (mirror)
-    if let Ok(body) = curl_get(&format!("{}/version", RELEASE_BASE)) {
-        let tag_name = body.trim().to_string();
-        if tag_name.starts_with('v') && !tag_name.contains('<') {
-            return Ok(Release { tag_name });
         }
     }
     // Fallback: GitHub redirects /releases/latest (HEAD request via curl -I)
@@ -248,4 +250,26 @@ fn curl_get(url: &str) -> Result<String, String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into())
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn self_update_never_downgrades() {
+        assert!(is_newer("v0.4.76", "0.4.75"));
+        assert!(is_newer("v0.5.0", "0.4.75"));
+        assert!(is_newer("v1.0.0", "0.10.3"));
+        assert!(!is_newer("v0.4.66", "0.4.75"), "older release must not replace a newer binary");
+        assert!(!is_newer("v0.4.75", "0.4.75"));
+        assert!(!is_newer("garbage", "0.4.75"));
+    }
+
+    #[test]
+    fn update_with_a_card_id_is_not_a_self_update() {
+        assert!(is_self_update(&["update".into()]));
+        assert!(is_self_update(&["upgrade".into()]));
+        assert!(!is_self_update(&["update".into(), "card-1".into(), "--title".into(), "x".into()]));
+    }
 }

@@ -195,7 +195,7 @@ pub(crate) fn route_scope(method: &str, path: &str) -> AuthScope {
     if path == "/api/ping" {
         return AuthScope::Public;
     }
-    if path == "/api/exec" || path == "/api/open" {
+    if path == "/api/exec" || path == "/api/exec/stream" || path == "/api/open" {
         return AuthScope::Exec;
     }
     if path.starts_with("/api/git/commit")

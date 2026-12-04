@@ -31,7 +31,7 @@ function CustomColumnTooltip({ active, payload, label, totalCards, totalEffort }
   const avgEffort = data.cards > 0 ? (data.effort / data.cards).toFixed(1) : "0.0";
 
   return (
-    <div className="rounded-xl border border-white/10 bg-[#12141a]/95 p-3 text-xs shadow-2xl backdrop-blur-xl space-y-2 min-w-[170px] select-none pointer-events-none">
+    <div className="rounded-xl border border-border bg-surface p-3 text-xs shadow-lg space-y-2 min-w-[170px] select-none pointer-events-none">
       <div className="flex items-center justify-between border-b border-border/50 pb-1.5">
         <span className="font-semibold text-text text-[13px]">{label || data.name}</span>
         <span className="rounded-full bg-surface/80 px-2 py-0.5 text-[9.5px] font-mono text-muted border border-border/40">
@@ -73,15 +73,40 @@ function CustomColumnTooltip({ active, payload, label, totalCards, totalEffort }
   );
 }
 
-function CustomPieTooltip({ active, payload }: any) {
+const PRIORITY_ORDER = ["critical", "urgent", "high", "medium", "low"];
+const PRIORITY_COLOR: Record<string, string> = {
+  critical: "var(--danger)",
+  urgent: "var(--danger)",
+  high: "var(--priority-high)",
+  medium: "var(--priority-med)",
+  low: "var(--priority-low)",
+};
+
+/** Donut slices for every priority present on the board (known ones first). */
+export function priorityDistribution(counts: Record<string, number>): { key: string; name: string; value: number; color: string }[] {
+  const keys = Object.keys(counts).filter((k) => (counts[k] || 0) > 0);
+  const rank = (k: string) => {
+    const i = PRIORITY_ORDER.indexOf(k.toLowerCase());
+    return i === -1 ? PRIORITY_ORDER.length : i;
+  };
+  keys.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return keys.map((k) => ({
+    key: k,
+    name: k.charAt(0).toUpperCase() + k.slice(1),
+    value: counts[k],
+    color: PRIORITY_COLOR[k.toLowerCase()] ?? "var(--muted)",
+  }));
+}
+
+export function PieTooltip({ active, payload }: any) {
   if (!active || !payload || !payload.length) return null;
   const item = payload[0];
   const value = item.value || 0;
   const name = item.name || "";
-  const color = item.payload?.color || item.payload?.fill || "#888";
+  const color = item.payload?.color || item.payload?.fill || "var(--muted)";
 
   return (
-    <div className="rounded-xl border border-white/10 bg-[#12141a]/95 px-3 py-2 text-xs shadow-2xl backdrop-blur-xl select-none pointer-events-none">
+    <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs shadow-lg select-none pointer-events-none">
       <div className="flex items-center gap-2">
         <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
         <span className="font-semibold text-text">{name} Priority</span>
@@ -647,7 +672,7 @@ export function ReportsView({ board, sprints }: { board: BoardType; sprints: Spr
                 Priority Distribution
               </h3>
               <p className="text-[11px] text-muted mt-0.5">
-                Share of high, medium, and low priority cards
+                Share of cards by priority
               </p>
             </div>
             <div className="relative h-44 w-full" data-testid="reports-priority-pie">
@@ -658,11 +683,7 @@ export function ReportsView({ board, sprints }: { board: BoardType; sprints: Spr
               >
                 <PieChart>
                   <Pie
-                    data={(["high", "medium", "low"] as const).map((p) => ({
-                      name: p.toUpperCase(),
-                      value: report.prioCount[p] || 0,
-                      color: p === "high" ? "#f43f5e" : p === "medium" ? "#f59e0b" : "#64748b",
-                    }))}
+                    data={priorityDistribution(report.prioCount)}
                     dataKey="value"
                     nameKey="name"
                     cx="50%"
@@ -672,11 +693,11 @@ export function ReportsView({ board, sprints }: { board: BoardType; sprints: Spr
                     paddingAngle={4}
                     cornerRadius={5}
                   >
-                    <Cell fill="#f43f5e" stroke="rgba(244, 63, 94, 0.4)" strokeWidth={1} />
-                    <Cell fill="#f59e0b" stroke="rgba(245, 158, 11, 0.4)" strokeWidth={1} />
-                    <Cell fill="#64748b" stroke="rgba(100, 116, 139, 0.4)" strokeWidth={1} />
+                    {priorityDistribution(report.prioCount).map((slice) => (
+                      <Cell key={slice.key} fill={slice.color} stroke="var(--surface)" strokeWidth={1} />
+                    ))}
                   </Pie>
-                  <Tooltip content={<CustomPieTooltip />} />
+                  <Tooltip content={<PieTooltip />} />
                 </PieChart>
               </ResponsiveContainer>
               {/* Centered label inside Donut */}
@@ -689,19 +710,13 @@ export function ReportsView({ board, sprints }: { board: BoardType; sprints: Spr
                 </span>
               </div>
             </div>
-            <div className="flex items-center justify-around text-xs pt-1 border-t border-border/40">
-              <span className="flex items-center gap-1.5 text-muted">
-                <span className="h-2 w-2 rounded-full bg-rose-500 shadow-xs shadow-rose-500/50" />
-                High ({report.prioCount.high || 0})
-              </span>
-              <span className="flex items-center gap-1.5 text-muted">
-                <span className="h-2 w-2 rounded-full bg-amber-500 shadow-xs shadow-amber-500/50" />
-                Med ({report.prioCount.medium || 0})
-              </span>
-              <span className="flex items-center gap-1.5 text-muted">
-                <span className="h-2 w-2 rounded-full bg-slate-500 shadow-xs shadow-slate-500/50" />
-                Low ({report.prioCount.low || 0})
-              </span>
+            <div className="flex flex-wrap items-center justify-around gap-x-3 gap-y-1 text-xs pt-1 border-t border-border/40">
+              {priorityDistribution(report.prioCount).map((slice) => (
+                <span key={slice.key} className="flex items-center gap-1.5 text-muted">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: slice.color }} />
+                  {slice.name} ({slice.value})
+                </span>
+              ))}
             </div>
           </div>
         </div>

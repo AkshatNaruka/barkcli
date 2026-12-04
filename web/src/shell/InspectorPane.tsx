@@ -1,3 +1,5 @@
+import { BrowserStartPage } from "../components/BrowserStartPage";
+import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Card,
@@ -51,7 +53,7 @@ import { useRouteState, updateRouteState } from "../lib/hashnav";
 import { PANEL_TO_TAB, TAB_TO_PANEL, WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { ChecksPanel } from "./ChecksPanel";
 import { QuietSelect } from "../components/QuietSelect";
-import { normalizeBrowserUrl, toInbuiltBrowserUrl } from "../lib/inbuiltBrowser";
+import { normalizeBrowserUrl, toInbuiltBrowserUrl, browserSandbox } from "../lib/inbuiltBrowser";
 
 export interface SurfaceItem {
   id: string;
@@ -90,15 +92,15 @@ export const SURFACE_ITEMS: SurfaceItem[] = [
   },
   {
     id: "receipt",
-    label: "Pull request",
-    icon: (s = 14) => <Icon name="branch" size={s} />,
-    letter: "P",
+    label: "Evidence",
+    icon: (s = 14) => <Icon name="checkSquare" size={s} />,
+    letter: "E",
   },
   {
     id: "gate",
-    label: "Linked pull requests",
-    icon: (s = 14) => <Icon name="link" size={s} />,
-    letter: "L",
+    label: "Checks",
+    icon: (s = 14) => <Icon name="check" size={s} />,
+    letter: "K",
   },
   {
     id: "device",
@@ -123,9 +125,9 @@ export const SURFACE_ITEMS: SurfaceItem[] = [
   },
   {
     id: "plan",
-    label: "Side chat",
-    icon: (s = 14) => <Icon name="comment" size={s} />,
-    letter: "S",
+    label: "Plan",
+    icon: (s = 14) => <Icon name="list" size={s} />,
+    letter: "P",
   },
 ];
 
@@ -148,8 +150,8 @@ export function getTabDisplay(id: string) {
       };
     case "receipt":
       return {
-        label: "Pull request",
-        icon: <Icon name="branch" size={12} className="text-muted-strong" />,
+        label: "Evidence",
+        icon: <Icon name="checkSquare" size={12} className="text-muted-strong" />,
       };
     case "browser":
       return {
@@ -349,9 +351,13 @@ export function InspectorPane({
   const setTab = (next: WorkbenchTab | string) => handleSelectTab(next);
 
   // Browser surface state
-  const [browserUrl, setBrowserUrl] = useState("http://localhost:5173");
-  const [browserInput, setBrowserInput] = useState("http://localhost:5173");
-  const [browserKey, setBrowserKey] = useState(0);
+  const browser = useBrowserHistory();
+  const browserUrl = browser.url;
+  const browserKey = browser.reloadKey;
+  const [browserInput, setBrowserInput] = useState("");
+  useEffect(() => {
+    if (browserUrl) setBrowserInput(browserUrl);
+  }, [browserUrl]);
   const [copiedBrowserUrl, setCopiedBrowserUrl] = useState(false);
   const browserIframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -361,10 +367,7 @@ export function InspectorPane({
       const ce = event as CustomEvent<{ url?: string } | string>;
       const targetUrl = typeof ce.detail === "string" ? ce.detail : ce.detail?.url;
       if (targetUrl) {
-        const normalized = normalizeBrowserUrl(targetUrl);
-        setBrowserInput(normalized);
-        setBrowserUrl(normalized);
-        setBrowserKey((k) => k + 1);
+        browser.navigate(targetUrl);
       }
       handleOpenSurface("browser");
     };
@@ -1015,7 +1018,7 @@ export function InspectorPane({
           </button>
 
           {surfaceMenuOpen && (
-            <div className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+            <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
               <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
                   <button
@@ -1750,7 +1753,27 @@ export function InspectorPane({
             <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/50 px-2.5">
               <button
                 type="button"
-                onClick={() => setBrowserKey((k) => k + 1)}
+                onClick={browser.back}
+                disabled={!browser.canBack}
+                className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                title="Back"
+                aria-label="Back"
+              >
+                <Icon name="chevL" size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={browser.forward}
+                disabled={!browser.canForward}
+                className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                title="Forward"
+                aria-label="Forward"
+              >
+                <Icon name="chevR" size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={browser.reload}
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
                 title="Reload preview"
               >
@@ -1760,9 +1783,7 @@ export function InspectorPane({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const target = normalizeBrowserUrl(browserInput);
-                  setBrowserUrl(target);
-                  setBrowserKey((k) => k + 1);
+                  if (browserInput.trim()) browser.navigate(browserInput);
                 }}
                 className="min-w-0 flex-1"
               >
@@ -1778,9 +1799,10 @@ export function InspectorPane({
 
               <button
                 type="button"
+                disabled={!browserUrl}
                 onClick={() => {
-                  const url = browserUrl || "http://localhost:5173";
-                  navigator.clipboard.writeText(url).catch(() => {});
+                  if (!browserUrl) return;
+                  navigator.clipboard.writeText(browserUrl).catch(() => {});
                   setCopiedBrowserUrl(true);
                   setTimeout(() => setCopiedBrowserUrl(false), 1500);
                 }}
@@ -1797,40 +1819,11 @@ export function InspectorPane({
                 ref={browserIframeRef}
                 src={toInbuiltBrowserUrl(browserUrl)}
                 title="Surface browser preview"
-                sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+                sandbox={browserSandbox(browserUrl)}
                 className="h-full w-full flex-1 border-0 bg-white"
               />
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                <div className="relative mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border/70 bg-surface/50 text-muted shadow-inner">
-                  <Icon name="globe" size={20} />
-                </div>
-                <h3 className="text-[13px] font-semibold text-text">No preview yet</h3>
-                <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-muted">
-                  Enter a URL above, or click one of the detected local dev servers.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-                  {[
-                    "http://localhost:5173",
-                    "http://localhost:3000",
-                    "http://localhost:8080",
-                    "http://localhost:4321",
-                  ].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setBrowserInput(preset);
-                        setBrowserUrl(preset);
-                        setBrowserKey((k) => k + 1);
-                      }}
-                      className="rounded-md border border-border/70 bg-surface/60 px-2 py-1 font-mono text-[10.5px] text-text hover:border-accent hover:bg-surface transition-colors cursor-pointer"
-                    >
-                      {preset.replace("http://localhost:", ":")}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <BrowserStartPage onOpen={browser.navigate} />
             )}
           </div>
         )}
@@ -2111,13 +2104,19 @@ export function InspectorPane({
                     <div className="w-2.5 h-2.5 rounded-full bg-[#18181b] ml-auto mr-2" />
                   </div>
                 )}
-                <iframe
-                  key={`device:${browserUrl}:${browserKey}`}
-                  src={toInbuiltBrowserUrl(browserUrl || "http://localhost:5173")}
-                  title="Device emulator preview"
-                  sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
-                  className="w-full h-full border-0 bg-white"
-                />
+                {browserUrl ? (
+                  <iframe
+                    key={`device:${browserUrl}:${browserKey}`}
+                    src={toInbuiltBrowserUrl(browserUrl)}
+                    title="Device emulator preview"
+                    sandbox={browserSandbox(browserUrl)}
+                    className="w-full h-full border-0 bg-white"
+                  />
+                ) : (
+                  <div className="flex h-full w-full bg-bg">
+                    <BrowserStartPage onOpen={browser.navigate} />
+                  </div>
+                )}
                 <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-1 bg-white/40 rounded-full pointer-events-none" />
               </div>
             </div>

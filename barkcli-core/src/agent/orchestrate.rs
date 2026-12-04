@@ -257,7 +257,12 @@ impl OrchestrationEngine {
             }
 
             // Decompose the card
-            let context = CardDecompositionContext::default();
+            let context = CardDecompositionContext {
+                has_web_sources: crate::storage::board_dir::find_project_root()
+                    .map(|r| super::decompose::repo_has_web_sources(&r))
+                    .unwrap_or(false),
+                ..Default::default()
+            };
             let plan = decompose_task(card, &self.state.role, Some(&context));
             plans.push(plan);
         }

@@ -106,8 +106,11 @@ impl BrainGraph {
         }
         let content = std::fs::read_to_string(&path).context("failed to read brain graph")?;
         let graph: Self = serde_json::from_str(&content).unwrap_or_default();
-        // If graph is v1 (legacy session-flooded) or missing architectural nodes, rebuild it
-        if graph.version < 2 || !graph.nodes.iter().any(|n| n.kind == NodeKind::Subsystem) {
+        // Rebuild when the graph is v1 (legacy session-flooded), lacks
+        // architectural nodes, or was discovered at a different commit.
+        let root = find_board_dir().ok().and_then(|d| d.parent().map(|p| p.to_path_buf()));
+        let moved = root.as_deref().is_some_and(|r| is_stale_for(&graph, r));
+        if graph.version < 2 || !graph.nodes.iter().any(|n| n.kind == NodeKind::Subsystem) || moved {
             let rebuilt = Self::build(board).unwrap_or(graph);
             let _ = rebuilt.save(board);
             return Ok(rebuilt);
@@ -395,6 +398,23 @@ pub fn tier_str(tier: crate::memory::MemoryTier) -> String {
         crate::memory::MemoryTier::ShortTerm => "short_term".into(),
         crate::memory::MemoryTier::LongTerm => "long_term".into(),
         crate::memory::MemoryTier::External => "external".into(),
+    }
+}
+
+/// The graph was discovered at a commit other than the repository's HEAD
+/// (new packages may have appeared). Graphs without a recorded commit, or
+/// repositories without git, are never considered stale.
+pub fn is_stale_for(graph: &BrainGraph, root: &std::path::Path) -> bool {
+    let recorded = graph
+        .nodes
+        .iter()
+        .find(|n| n.id == "codebase:root")
+        .and_then(|n| n.evidence.as_ref())
+        .and_then(|e| e.commit_sha.clone());
+    match (recorded, crate::brain::analyzer::head_sha(root)) {
+        (Some(was), Some(now)) => was != now,
+        (None, Some(_)) => true,
+        _ => false,
     }
 }
 

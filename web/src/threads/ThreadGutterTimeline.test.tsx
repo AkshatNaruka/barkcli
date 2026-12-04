@@ -78,7 +78,7 @@ describe("ThreadGutterTimeline", () => {
     // Should display files changed and diff stats
     expect(screen.getByText("+189")).toBeInTheDocument();
     expect(screen.getByText("-59")).toBeInTheDocument();
-    expect(screen.getByText("updater.ts")).toBeInTheDocument();
+    expect(screen.getByText("1 file")).toBeInTheDocument();
   });
 
   it("smoothly scrolls to turn element on click", () => {
@@ -125,5 +125,49 @@ describe("ThreadGutterTimeline", () => {
     const rail = screen.getByLabelText("Minimap rail");
     fireEvent.keyDown(rail, { key: "ArrowDown" });
     fireEvent.keyDown(rail, { key: "Enter" });
+  });
+
+  it("hover shows status and file count", async () => {
+    const containerRef = { current: document.createElement("div") };
+    const many = [{ ...runs[0], files_touched: ["a/one.ts", "b/two.ts", "c/three.ts"] }];
+    render(<ThreadGutterTimeline events={events} runs={many} containerRef={containerRef} />);
+    fireEvent.mouseMove(screen.getByLabelText("Thread history timeline"), { clientY: 50 });
+    expect(await screen.findByText("passed")).toHaveAttribute("data-status", "passed");
+    expect(screen.getByText("3 files")).toBeInTheDocument();
+  });
+
+  it("draws a dashed rail", () => {
+    const containerRef = { current: document.createElement("div") };
+    const { container } = render(<ThreadGutterTimeline events={events} runs={runs} containerRef={containerRef} />);
+    expect(container.querySelector("[data-timeline-rail]")?.className).toContain("border-dashed");
+  });
+
+  it("does not borrow the last run for turns without one", async () => {
+    const twoTurns: ThreadEvent[] = [
+      ...events,
+      { id: "ev-3", card_id: "card-1", kind: "user", author: "user", text: "second prompt", created_at: "2026-11-09T11:00:00Z" },
+    ];
+    const containerRef = { current: document.createElement("div") };
+    render(<ThreadGutterTimeline events={twoTurns} runs={runs} containerRef={containerRef} />);
+    const rail = screen.getByLabelText("Minimap rail");
+    fireEvent.keyDown(rail, { key: "End" });
+    expect(await screen.findByText("second prompt")).toBeInTheDocument();
+    expect(screen.queryByText("12m 55s")).toBeNull();
+    expect(screen.queryByText("passed")).toBeNull();
+  });
+
+  it("matches a turn to its run by run_id", async () => {
+    const tagged: ThreadEvent[] = [
+      { ...events[0] },
+      { ...events[1], run_id: "run-b" },
+    ];
+    const containerRef = { current: document.createElement("div") };
+    const twoRuns: RunRecord[] = [
+      { ...runs[0], id: "run-a", status: "failed" },
+      { ...runs[0], id: "run-b", status: "passed" },
+    ];
+    render(<ThreadGutterTimeline events={tagged} runs={twoRuns} containerRef={containerRef} />);
+    fireEvent.mouseMove(screen.getByLabelText("Thread history timeline"), { clientY: 50 });
+    expect(await screen.findByText("passed")).toBeInTheDocument();
   });
 });

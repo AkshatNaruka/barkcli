@@ -26,8 +26,13 @@ export interface FeatureDetail {
   capabilities: string[];
   cliExamples: {
     cmd: string;
-    output?: string;
     desc: string;
+    /** Shell commands run before `cmd` when recording (prepare a card, a run, …). */
+    setup?: string[];
+    /** Long-running command (e.g. `serve`): the recorder captures its startup output. */
+    live?: boolean;
+    /** Why this example has no recorded output (e.g. the reply comes from a paid agent). */
+    unrecorded?: string;
   }[];
   architecture: {
     title: string;
@@ -42,41 +47,47 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Collective memory",
     category: "Persistence & Graph",
     description:
-      "Every run is a node in a local contribution graph (.board/runs, rebuildable). Independent verification, evidence scores, neglected-branch nudging, and UCB recommendations. Agents build on verified work instead of starting from zero.",
-    code: '$ barkcli analyze && barkcli contribute --title "insight" --kind hypothesis',
+      "Every agent run becomes a node in a local contribution graph (.board/runs). Nodes earn evidence from independent verification and reuse, recommendations rank under-explored work, and the strongest verified results go into every agent's context.",
+    code: "$ barkcli analyze",
     gradient: "from-amber-500/20 to-orange-500/20",
     iconName: "Brain",
     overview:
-      "Collective memory turns transient AI coding agent sessions into a cumulative knowledge graph stored locally in .board/runs. When agents test code, solve bugs, or formulate hypotheses, their findings are recorded as verified nodes with evidence scores rather than lost in discarded context windows.",
+      "Collective memory keeps what agents learn instead of losing it with each context window. Every run (and every note you publish with `barkcli contribute`) is a node with parents, author, gate result and verifications. A node is verified only when a different identity re-checks it; the top verified results are added to the context packs agents start from.",
     capabilities: [
-      "Contribution graph recording every run (JSON in .board/runs)",
-      "Evidence scoring and independent verification gates for hypotheses",
-      "Neglected-branch nudging to prevent abandoned exploration work",
-      "Upper Confidence Bound (UCB) multi-armed bandit algorithm for agent recommendations",
-      "100% offline, zero external vector DB dependencies",
+      "Contribution graph of every run, stored as JSON in .board/runs (local, rebuildable, git-ignored by default)",
+      "Evidence score = ln(1 + independent verifications) + 0.5 × reuse + 0.25 when the gate passed; self-verification is rejected",
+      "Neglected-branch nudging: work with no follow-ups is surfaced as under-explored",
+      "Next experiments ranked by an upper-confidence-bound score (evidence plus an exploration bonus), shown with the score",
+      "Top 3 independently verified, gate-passed contributions are injected into agent context packs",
+      "Notes published with `barkcli contribute` start unverified and earn no gate bonus",
+      "Runs locally with no vector database",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli analyze && barkcli contribute --title "insight" --kind hypothesis',
-        desc: "Analyze workspace and contribute a verified hypothesis node.",
+        cmd: "barkcli analyze",
+        desc: "Show the contribution graph: verified share, leading work, neglected branches and ranked next experiments.",
+        setup: [
+          "barkcli contribute --title \"Retry wrapper fixes the flaky upload test\" --kind insight --author agent-a",
+          "barkcli contribute --title \"Cache the token between requests\" --kind hypothesis --author agent-b",
+        ],
       },
       {
-        cmd: "barkcli memory search \"oauth token race condition\"",
-        desc: "Search cross-session collective memory for prior solutions.",
+        cmd: "barkcli contribute --title \"Batching cuts API calls by half\" --kind hypothesis",
+        desc: "Publish an unverified hypothesis; another identity verifies it with `barkcli verify-run`.",
       },
     ],
     architecture: [
       {
-        title: "Node Storage in Git",
-        description: "Nodes are run records in .board/runs/*.json tracking parents, author agent, gate result, and verifications.",
+        title: "Local node storage",
+        description: "Run records in .board/runs/*.json track parents, author, gate result and verifications; the graph is rebuilt from them on every read.",
       },
       {
-        title: "Evidence & Acceptance Scoring",
-        description: "Evidence = ln(1 + independent verifications) + 0.5 × reuse + 0.25 if the gate passed.",
+        title: "Evidence & acceptance scoring",
+        description: "Evidence = ln(1 + independent verifications) + 0.5 × reuse + 0.25 if the gate passed. Manual notes have no gate.",
       },
       {
-        title: "Cumulative Context Injection",
-        description: "Planned (M4): auto-inject top verified nodes into agent context. Today agents query via MCP contribution tools.",
+        title: "Context injection",
+        description: "Each context pack lists the three highest-evidence verified contributions with their run id and score; agents can also query the graph through the MCP contribution tools.",
       },
     ],
     docsHref: "/docs/concepts/code-context",
@@ -86,33 +97,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Real local-agent chat",
     category: "Interactive Agent Harness",
     description:
-      "Ask or build with the same opencode, claude, or codex CLIs you already pay for. Read-only Ask turns stream text and tool calls; Build turns get an isolated worktree and a test gate.",
-    code: "$ barkcli serve --open # then chat in the app",
+      "Ask or build with the Claude Code, Codex or OpenCode CLI you already pay for — in the app or with `barkcli chat`. Ask turns are read-only and stream text and tool calls; Build turns run in an isolated worktree behind your tests.",
+    code: '$ barkcli chat "Where is the retry logic?"',
     gradient: "from-emerald-500/20 to-teal-500/20",
     iconName: "Terminal",
     overview:
-      "Interact with AI coding agents directly through your existing CLI subscriptions. Ask questions in read-only streaming mode, or trigger build turns where agents work inside isolated git worktrees gated on real project test suites.",
+      "Chat with your own coding agents without a proxy or token markup. An Ask turn runs the agent CLI in its read-only plan mode in your project root and streams its reply; the provider session is saved, so the next turn on the same thread resumes it (Claude Code and OpenCode; Codex starts fresh). Build turns go through a worktree and the test gate instead.",
     capabilities: [
-      "Bring Your Own Subscription (BYOS) — runs Claude Code, OpenCode, and Codex; Cursor and more via MCP",
-      "Zero token markups, zero third-party intermediaries, direct local execution",
-      "Dual mode: Read-only Ask turns for instant answers vs Build turns with isolated worktrees",
-      "Streaming of normalized agent text and tool-call events",
-      "Automatic recovery and transcript checkpointing across session restarts",
+      "Runs Claude Code, Codex and OpenCode with your own subscriptions; other CLIs (Cursor included) are detected but cannot run turns — any MCP client can still use barkcli's tools via `barkcli mcp`",
+      "No token markup and no intermediary: the agent CLI runs locally",
+      "Ask turns are read-only (plan mode) in the project root; Build turns run in an isolated git worktree with a test gate",
+      "`barkcli chat \"<message>\"` streams a read-only turn in the terminal (`--provider`, `--thread`)",
+      "Streams normalized agent text and tool-call events",
+      "Provider sessions persist per thread, so follow-up turns resume the same Claude Code or OpenCode session",
     ],
     cliExamples: [
       {
-        cmd: "barkcli serve --open",
-        desc: "Start local server with Web UI and interactive chat.",
+        cmd: 'barkcli chat "Where is the retry logic?" --provider claude-code',
+        desc: "Ask a read-only question from the terminal; the reply streams as it arrives.",
+        unrecorded: "Not recorded: the reply comes from your own Claude Code subscription, and the recorder never calls paid models.",
+      },
+      {
+        cmd: 'barkcli chat "Hi" --provider cursor',
+        desc: "Providers that cannot run turns are refused with the list of ones that can.",
       },
     ],
     architecture: [
       {
-        title: "Process Supervision",
+        title: "Process supervision",
         description: "barkcli spawns local agent CLIs and parses their JSON event streams. Claude Code runs accept live steering over its stream-json stdin (POST /api/runs/{id}/steer); Codex and OpenCode runs are one-shot and say so.",
       },
       {
-        title: "Worktree Isolation for Build Turns",
-        description: "Whenever a turn produces code modifications, barkcli spins up a lightweight ephemeral git worktree to protect your active working branch.",
+        title: "Worktree isolation for Build turns",
+        description: "Every Build turn runs in its own git worktree on a bark/<slug> branch, so your working branch stays untouched until you merge.",
       },
     ],
     docsHref: "/docs/interfaces/web",
@@ -122,32 +139,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Quick open & command runner",
     category: "Developer Ergonomics",
     description:
-      "⌘P jumps to any file with a preview; ⌘⇧R runs real project tests, builds, and git commands without leaving Bark.",
-    code: '$ barkcli code "auth" # or ⌘P / ⌘⇧R in the app',
+      "⌘P opens any file in the project with a syntax-highlighted preview; ⌘⇧R runs your tests, builds and git commands in the project root and streams the output as it runs.",
+    code: "$ barkcli serve --open # then ⌘P or ⌘⇧R",
     gradient: "from-blue-500/20 to-cyan-500/20",
     iconName: "Search",
     overview:
-      "Instant fuzzy file navigation, code intelligence search, and an integrated project command runner right within Bark desktop and web interfaces. Jump to symbols, and trigger test suites in milliseconds.",
+      "Quick open searches the project's file tree by name and previews the selected file with syntax highlighting and line numbers; from there you can open it in your editor or ask Bark about it. The command runner lists the commands Bark detected for the project (test, build, lint) or takes any shell command, runs it in the project root with your shell, and shows stdout and stderr line by line while it runs. File references like `src/auth.rs:12:5` in the output are links that open your editor at that line.",
     capabilities: [
-      "⌘P fuzzy file search with plain-text previews",
-      "⌘⇧R runner for project tests, cargo/npm builds, and arbitrary git commands",
-      "Regex-based symbol indexing across Rust, TypeScript, JavaScript, Python, Go and more",
-            "Command-palette keybindings",
+      "⌘P: file search over the project tree with a highlighted preview (language from the file extension)",
+      "⌘⇧R: detected project commands or any shell command, run in the project root",
+      "Output streams as the command runs, with exit code and duration at the end",
+      "`path:line[:col]` in output opens your editor at that line (URLs are left alone)",
+      "Copy output and run again; commands time out after 120 s by default",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli code "auth"',
-        desc: "Map files matching a query to board cards.",
+        cmd: "barkcli serve --open",
+        desc: "Open the app, then press ⌘P for quick open or ⌘⇧R for the command runner.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
     ],
     architecture: [
       {
-        title: "In-Memory Fuzzy Indexer",
-        description: "Indexes project files and regex-extracted symbols on demand.",
+        title: "Streaming command runner",
+        description: "`POST /api/exec/stream` starts the command with your shell and sends each stdout/stderr line as a server-sent event, then an exit event. Closing the runner stops the command.",
       },
       {
-        title: "Project Command Execution",
-        description: "Commands run in the project root via your shell, returning exit code, stdout and stderr when finished.",
+        title: "Highlighted preview",
+        description: "The preview renders the file through rehype-highlight with theme colors; long files show the first 800 lines.",
       },
     ],
     docsHref: "/docs/code-context",
@@ -157,37 +176,40 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Automations",
     category: "Scheduled Execution",
     description:
-      "Schedule agent runs on an interval. Each due intent invokes the normal autonomy loop — worktree, gate, merge train — and reports back.",
-    code: '$ barkcli schedule add "summarize the README" --every 1h',
+      "Schedule agent runs on an interval or a cron expression. Each due intent runs the normal loop — worktree, test gate, merge train — and its last result is recorded.",
+    code: '$ barkcli schedule add "Update dependencies" --cron "0 9 * * 1"',
     gradient: "from-rose-500/20 to-red-500/20",
     iconName: "Clock",
     overview:
-      "Set your codebase maintenance on continuous autopilot. Automations trigger AI coding agents on intervals to perform routine tasks like documentation sync, dependency audits, security scanning, and test fixes.",
+      "Automations run routine agent work on a schedule: dependency updates, doc sync, small fixes. `barkcli serve` (and the desktop app) runs due schedules every 30 seconds, so nothing else needs to stay running. Each run goes through `barkcli run --yes`: isolated worktree, test gate, merge train.",
     capabilities: [
-      "Interval scheduling (--every 30m/1h/1d). Planned (M4): cron",
-      "Full autonomy loop: intent → plan → worktree → test gate → review queue",
-      "Zero unverified commits — automated runs must pass acceptance tests before queueing",
-      "Persistent schedule registry stored in .board/schedules.json",
-      "Last-run status shown in `schedule list` and the Automations view",
+      "Interval (`--every 30m`, `1h`, `1d`) or cron (`--cron \"0 9 * * 1-5\"`, local time) schedules",
+      "The first run happens at the first scheduled time, not on creation",
+      "Due schedules run inside `barkcli serve` and the desktop app every 30 seconds — only schedules created on this machine (others need `barkcli schedule trust <id>`); `barkcli schedule run` also works on its own",
+      "Each run uses `barkcli run --yes`: worktree → test gate → merge train; failed tasks are not merged",
+      "Last-run status shows passed or failed (a run with failed tasks exits non-zero), in `schedule list` and the Automations view",
+      "Unknown flags are rejected instead of being added to the agent's instructions",
+      "Registry stored in .board/schedules.json",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli schedule add "summarize the README" --every 1h',
-        desc: "Register a recurring agent automation.",
+        cmd: 'barkcli schedule add "Update dependencies" --cron "0 9 * * 1"',
+        desc: "Run an agent every Monday at 09:00.",
       },
       {
         cmd: "barkcli schedule list",
-        desc: "List active automations and historical execution verdicts.",
+        desc: "List schedules with their next run and last-run status.",
+        setup: ['barkcli schedule add "Summarize the README" --every 1d'],
       },
     ],
     architecture: [
       {
-        title: "Daemon & Event Loop",
-        description: "`barkcli schedule run` polls every 30s (or use Run due in the app) and invokes `barkcli run --yes` for due intents.",
+        title: "Scheduler",
+        description: "Runs inside `barkcli serve` (every 30 s) or `barkcli schedule run`; each due intent invokes `barkcli run --yes`, and the next run is computed from its interval or cron expression.",
       },
       {
-        title: "Test Gate Safety Barrier",
-        description: "Even if an automation runs unattended, its output is gated by acceptance tests and lands in the human review queue before merging.",
+        title: "Test gate safety barrier",
+        description: "Unattended runs merge only what passes the project's test gate; when no test command is detected, the gate is skipped and the run says so.",
       },
     ],
     docsHref: "/docs/commands/schedule",
@@ -197,38 +219,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Mind",
     category: "Project Intelligence",
     description:
-      "A compiled snapshot of your project — health, blockers, stale work, next actions. One command answers what's happening across agents and developers.",
+      "A compiled snapshot of your project: health score, blockers, stale work, repository problems and next actions, in the CLI and the web dashboard.",
     code: "$ barkcli mind sync && barkcli overview",
     gradient: "from-violet-500/20 to-purple-500/20",
     iconName: "Sparkles",
     overview:
-      "Mind gives engineering teams and autonomous agents a single compiled source of truth. It analyzes active worktrees, open specs, test pass rates, and blocker dependencies into an actionable project health snapshot.",
+      "Mind compiles your board's cards, blockers, stale work (idle more than 7 days), dependency cycles, sprints and recent sessions, plus repository problems — stale agent worktrees, sessions marked running whose process is gone, and agent branches that no longer merge cleanly — into one snapshot with suggested next actions.",
     capabilities: [
-      "Health score (0-100) from completion, blockers, stale cards and dependency cycles (web dashboard)",
+      "Health score (0-100) from completion, blockers, stale cards and dependency cycles, shown in `barkcli overview`, the digest and the web dashboard",
       "Detection of blockers and cards idle more than 7 days",
-      "Autopilot next-action recommendations for both humans and agents",
+      "Repository checks: stale agent worktrees, orphaned sessions, and bark/* branches that would conflict with HEAD",
+      "Next-action suggestions that name real commands (for example `barkcli unlink <a> <b>` to break a dependency cycle)",
       "Lean living context file (project_context.md): rules, active work and specs — no auto-generated repo overview",
       "One idempotent managed block wired into CLAUDE.md, AGENTS.md, Cursor, Copilot, Gemini, Windsurf, Cline, and Zed",
-      "O(1) compiled overview without querying external SaaS boards",
+      "Computed offline from local files; no external boards are queried",
     ],
     cliExamples: [
       {
         cmd: "barkcli mind sync && barkcli overview",
-        desc: "Synchronize project state and print executive health overview.",
+        desc: "Rebuild the snapshot and print the health overview with next actions.",
       },
       {
         cmd: "barkcli context digest --polish",
-        desc: "Refresh living context engine for all agent sessions.",
+        desc: "Regenerate project_context.md; --polish adds a model-written brief and needs a provider.",
       },
     ],
     architecture: [
       {
-        title: "Unified Metadata Engine",
-        description: "Aggregates board cards, blockers, sprints and recent sessions into a snapshot (.board/mind/<board>.json).",
+        title: "Snapshot compiler",
+        description: "Aggregates board cards, blockers, sprints, recent sessions, worktree inventory and branch merge checks into .board/mind/<board>.json.",
       },
       {
-        title: "Living Context Compiler",
-        description: "Maintains project_context.md at repo root so incoming agents start with instant full-context comprehension without re-crawling.",
+        title: "Living context compiler",
+        description: "Maintains project_context.md at the repo root with rules, active work and specs, so agents start from current context.",
       },
     ],
     docsHref: "/docs/concepts/projects",
@@ -238,38 +261,43 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Skills & Ecosystem Tools",
     category: "Tooling & Extensions",
     description:
-      "Install remote playbooks from skills.sh with sha-pinned skills.lock files. Automatically detect, inspect, and run external agent tools including fx, deepsec, and agent-browser.",
-    code: "$ barkcli skills install owner/repo && barkcli tools list",
+      "Install skill playbooks from any git repo with their revision and sha256 pinned in skills.lock. A pinned skill that changes after install is refused, not loaded.",
+    code: "$ barkcli skills install owner/repo && barkcli skills lock --verify",
     gradient: "from-indigo-500/20 to-blue-500/20",
     iconName: "Layers",
     overview:
-      "Extend your coding agents with reproducible playbooks, specialized domain skills, and external toolchains. Remote skills are pinned in skills.lock with source revision and sha256.",
+      "Skills are markdown playbooks matched into agent prompts. barkcli ships 15 built-ins and installs more from git repositories (or a bundled skills.sh catalog), recording source, revision and sha256 in skills.lock. Every time skills load, pinned ones are re-hashed; a skill edited after install is refused with a warning.",
     capabilities: [
-      "15 world-class built-in engineering skills (TDD, debugging, refactoring, API design, SWE-bench)",
-      "Install verified skills from skills.sh with SHA-256 lockfile pinning",
-      `${MCP_TOOL_COUNT} MCP tools exposed over stdio`,
-      "Auto-discovery of external agent binaries (e.g. fx, deepsec, agent-browser)",
-      "Provenance (source, rev, sha256) recorded per skill",
-      "Cross-agent compatibility with Claude Code, Cursor, Codex, and OpenCode",
+      "15 built-in engineering skills (TDD, debugging, refactoring, API design, and more)",
+      "Install from any git repo (owner/repo or a local path) pinned to commit and sha256, or from a bundled skills.sh catalog",
+      "Pinned skills are verified on every load; drift is refused and reported (`barkcli skills lock --verify`)",
+      `${MCP_TOOL_COUNT} MCP tools exposed over stdio (\`barkcli mcp\`), counted by \`barkcli tools\``,
+      "Detection of external agent tools: fx (runs as an agent backend); deepsec and agent-browser are detected only",
+      "Skills reach Claude Code, Codex and OpenCode runs in the task packet; any MCP client, Cursor included, can read them through the skill tools",
     ],
     cliExamples: [
       {
-        cmd: "barkcli skills install rust-lang/clippy-fix",
-        desc: "Install a remote skill and pin its revision and sha256 in skills.lock.",
+        cmd: "barkcli skills lock --verify",
+        desc: "Re-hash every pinned skill against skills.lock.",
+        setup: [
+          "mkdir -p vendor-skills && printf -- '---\\nname: Review\\ndescription: Review a diff\\ntriggers: [review]\\n---\\nCheck tests first.\\n' > vendor-skills/review.md",
+          "cd vendor-skills && git init -q && git add -A && git -c user.email=a@b -c user.name=a commit -qm skill",
+          "barkcli skills install ./vendor-skills",
+        ],
       },
       {
-        cmd: "barkcli tools list",
-        desc: "Inspect available MCP tools and connected CLI helpers.",
+        cmd: "barkcli tools",
+        desc: "External agent tools with install status, plus barkcli's MCP tool count.",
       },
     ],
     architecture: [
       {
-        title: "Pinned Lockfile",
-        description: "skills.lock at the repo root records source, revision and sha256 of each installed skill.",
+        title: "Pinned lockfile",
+        description: "skills.lock at the repo root records source, revision and sha256 of each installed skill; the loader refuses a pinned skill whose file no longer matches.",
       },
       {
-        title: "Dynamic MCP Discovery",
-        description: "Agents automatically query available tools at runtime, receiving clean JSON schemas for safe programmatic invocation.",
+        title: "MCP discovery",
+        description: "MCP clients list barkcli's tools with JSON schemas over stdio (`barkcli mcp`).",
       },
     ],
     docsHref: "/docs/commands/skills",
@@ -279,36 +307,55 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Board + Traceability",
     category: "Git-Native Specs",
     description:
-      "Kanban with spec_id on every card — spec ↔ card ↔ task ↔ code, O(1). Diff it, merge it, grep it.",
-    code: "$ git diff main..feature -- *.board",
+      "Cards live in YAML .board files committed with your code. Link a card to a spec, link requirements to code and tests, and see the chain with `barkcli spec trace`.",
+    code: '$ barkcli add "Implement login" --spec auth',
     gradient: "from-zinc-500/20 to-neutral-500/20",
     iconName: "FolderOpen",
     overview:
-      "Forget SaaS task trackers that live disconnected from your source code. barkcli stores every board, card, and requirement as human-readable YAML directly in your Git repository with O(1) bi-directional traceability.",
+      "Boards are plain YAML files (`tasks.board`) in your repository, so task changes show up in `git diff`, travel with branches, and merge with your code. `barkcli init` installs a git merge driver for `.board` files: two branches that each add cards merge without a conflict, and a card edited differently on both sides is still reported as a conflict. Specs and their requirements are kept locally in `.board/`; `spec trace` shows each requirement with its linked code, tests, tasks and the cards that carry the spec.",
     capabilities: [
-      "spec ↔ card ↔ task ↔ code traceability: every change links to an exact requirement",
-      "Git-versioned .board YAML files: diff, branch, merge, and rollback tasks like code",
-            "Zero vendor lock-in, zero cloud databases, 100% works on airplanes and airgapped setups",
-      "Card ↔ file mapping via `context scan` and `barkcli code`",
+      "Cards in YAML `.board` files tracked by git: diff, branch, merge and revert them like code",
+      "`barkcli init` installs a card-aware merge driver (`*.board merge=barkcli` in .gitattributes): concurrent card adds merge cleanly; the same card changed on both sides is a conflict",
+      "`barkcli add \"…\" --spec <id>` sets the card's spec_id",
+      "`spec link-code`, `spec link-test` and `spec link-task` attach files, tests and tasks to a requirement",
+      "`spec trace <id>` lists the spec's cards and, per requirement, its code, tests, tasks and stale flags",
+      "Specs and requirements are stored locally in `.board/` (git-ignored), not in a cloud service",
     ],
     cliExamples: [
       {
-        cmd: "git diff main..feature -- *.board",
-        desc: "Review task status changes directly in Git diffs.",
+        cmd: 'barkcli add "Implement login" --spec auth',
+        desc: "Add a card linked to the `auth` spec.",
       },
       {
-        cmd: 'barkcli dev add "Implement JWT auth" -c doing --due 2026-11-15',
-        desc: "Add and organize cards from the command line.",
+        cmd: "barkcli spec trace auth",
+        desc: "Follow a spec to its cards, code and tests.",
+        setup: [
+          'barkcli spec create "Auth"',
+          'barkcli spec add-req auth "Users can log in"',
+          "barkcli spec link-code auth req-users-can-log-in src/login.js",
+          "barkcli spec link-test auth req-users-can-log-in test/login.test.js",
+          'barkcli add "Implement login" --spec auth',
+        ],
+      },
+      {
+        cmd: "barkcli list",
+        desc: "After merging two branches that each added a card: both cards, no conflict.",
+        setup: [
+          "git add -A && git commit -qm cards",
+          'git checkout -qb feature && barkcli add "Card from feature" && git commit -qam feature',
+          'git checkout -q main && barkcli add "Card from main" && git commit -qam main',
+          "git merge --no-edit -q feature",
+        ],
       },
     ],
     architecture: [
       {
-        title: "YAML Storage Engine",
-        description: "Board files are clean YAML documents structured for minimal git merge conflicts and immediate readability in editors.",
+        title: "Board merge driver",
+        description: "`barkcli merge-driver` does a three-way merge of `.board` YAML by card id: a card added, moved or deleted on one side is taken from that side; a card changed on both sides fails the merge so git marks the file conflicted. It needs `barkcli` on PATH when git runs it.",
       },
       {
-        title: "Spec ID Traceability Linker",
-        description: "Cards carry spec_id references that connect tasks to requirement specs and automated tests, generating instant audit reports.",
+        title: "Spec traceability",
+        description: "Cards carry an optional spec_id; requirements carry linked code paths, tests and task ids. `spec trace` and `spec coverage` read both.",
       },
     ],
     docsHref: "/docs/concepts/boards",
@@ -318,39 +365,42 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Agent Queue",
     category: "Task Dispatch & Fleet",
     description:
-      "Tasks dispatch to OpenCode, Claude Code, Codex, or a human. Claim, work, complete — with a test review gate before done.",
-    code: "$ barkcli dispatch && barkcli review",
+      "Tasks go to OpenCode, Claude Code, Codex, a script or a human. Claim with a lease, work in a worktree, and complete only when the project's tests pass.",
+    code: 'barkcli run "Add Stripe checkout" --agents 3 --yes',
     gradient: "from-green-500/20 to-emerald-500/20",
     iconName: "Bot",
     overview:
-      "Coordinate multiple coding agents working in parallel. barkcli manages task claiming, worker heartbeat leasing, role assignment (builder, reviewer, QA), and enforces acceptance testing before any task is marked done.",
+      "barkcli coordinates several coding agents at once: tasks are claimed under heartbeat leases, each attempt runs in its own worktree, the test gate decides what passes, and passing branches land through a merge train. Completing a task through MCP or the server also runs the gate first, and every failed attempt says why it failed.",
     capabilities: [
-      "Task claiming protocol with heartbeat leases to prevent duplicate work",
-      "LeanToken code-index evidence with automated board & session artifact blacklisting",
+      "Task claiming with heartbeat leases; an expired lease releases the task",
+      "Completion is gated: MCP `task_complete` and the server's complete route refuse when the test gate fails (no tests detected is reported as unverified)",
+      "Failed attempts are classified: gate_failed, timed_out, merge_conflict, agent_error or no_changes",
       "Retry prompts include the previous attempt's gate diagnostics",
-      "Role-based team: Builder, Reviewer, QA, and human approval",
-      "Parallel worktrees: run N agents simultaneously on separate branches",
-      "Automatic merge train: passes gate, merges in order, re-dispatches on conflict",
-      "Review queue handoff with cross-project filtering: human acts at plan approval and final acceptance",
+      "Code-index evidence from LeanToken when the leantoken binary is installed",
+      "Builder and Reviewer role profiles; an independent verifier review is opt-in",
+      "Parallel worktrees: up to N agents at once on separate branches",
+      "Merge train: branches that pass the gate merge in finish order; a conflicted branch is re-queued for a solo attempt",
+      "Human review queue across projects; without --yes, passing branches wait for your merge",
     ],
     cliExamples: [
       {
-        cmd: "barkcli dispatch && barkcli review",
-        desc: "Dispatch pending tasks and open human review queue.",
+        cmd: 'barkcli run "Add a health check endpoint" --agents 2 --yes',
+        desc: "Plan the intent, run tasks in parallel worktrees behind the test gate, and merge what passes.",
       },
       {
-        cmd: 'barkcli run "Add Stripe checkout" --agents 3 --yes',
-        desc: "Run multi-agent parallel pool with acceptance gate.",
+        cmd: "barkcli review queue",
+        desc: "Open the human review queue.",
+        setup: ["barkcli move add-rate-limiting-to-the-api-client review"],
       },
     ],
     architecture: [
       {
-        title: "Autonomous Merge Train",
-        description: "Finished branches enter a FIFO merge train where project tests run against main. Passing branches merge; conflicted branches re-run solo.",
+        title: "Merge train",
+        description: "The gate runs each branch's tests in its worktree; passing branches merge into main in finish order, and conflicted branches re-run solo.",
       },
       {
-        title: "Role Separation",
-        description: "Builders implement, reviewers/QA check the diff, and a human gives final approval.",
+        title: "Gated completion",
+        description: "A task is only marked done after the gate passes, whether it finishes inside `barkcli run` or through MCP / the HTTP API.",
       },
     ],
     docsHref: "/docs/concepts/tasks",
@@ -360,37 +410,41 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Memory",
     category: "4-Tier Architecture",
     description:
-      "Four-tier local memory with hybrid BM25 + TF-IDF search. Decisions and patterns survive across sessions — offline.",
+      "Four-tier local project memory with hybrid BM25 + TF-IDF search, plus a capped, provenance-tracked core memory for the native agent. Local by default.",
     code: '$ barkcli memory search "auth errors"',
     gradient: "from-teal-500/20 to-cyan-500/20",
     iconName: "Database",
     overview:
-      "Never repeat solved bugs or lost architectural decisions. barkcli provides a hierarchical four-tier local memory system combining BM25 exact term matching with TF-IDF semantic scoring, operating completely offline.",
+      "Project memory keeps lessons, conventions and decisions across agent sessions in .board/memory, searched with BM25 keyword matching plus TF-IDF similarity. The native agent (`barkcli agent run`) adds a small core memory that records where each entry came from and drops entries whose files are gone. Nothing leaves your machine unless you opt in to model-assisted refinement.",
     capabilities: [
-      "Four memory tiers: Working, Short-term, Long-term, External",
-      "Native agent memory (`barkcli agent run`): capped core memory with provenance and path anchors, delta-only writes, injection filtering, and full-text search over past sessions",
-      "Hybrid BM25 + TF-IDF ranking for high precision retrieval without vector embeddings",
-      "Decision preservation: records why architectural trade-offs were made",
-            "100% private and offline: zero external API calls or vector databases needed",
+      "Four memory tiers: Working, Short-term, Long-term, External; entries promote by access count and age (`barkcli memory consolidate`)",
+      "Hybrid ranking: 0.6 × BM25 + 0.4 × TF-IDF cosine, boosted by tier and recency; search prints each hit's score",
+      "Native agent memory: capped core memory (6,000 characters) with provenance and file anchors, delta-only writes, injection filtering, and full-text search over this project's past sessions",
+      "Decisions recorded as project facts (`barkcli memory fact add \"…\" --category decision`) and as tagged long-term memories",
+      "Local by default: memory ingest sends nothing to a model provider unless you set runtime.memory_llm_refine (or BARKCLI_MEMORY_LLM_REFINE=1)",
     ],
     cliExamples: [
       {
-        cmd: 'barkcli memory search "auth errors"',
-        desc: "Search project memory across all historical agent sessions.",
+        cmd: 'barkcli memory search "auth"',
+        desc: "Search project memory; each hit shows its tier and hybrid score.",
+        setup: [
+          'barkcli memory add "OAuth refresh must happen before the token expires" --tier long-term',
+          'barkcli memory add "Auth errors from the proxy are retried twice" --tier short-term',
+        ],
       },
       {
         cmd: 'barkcli memory add "Use sha256 for skill checksums" --tier long-term',
-        desc: "Persist architectural rule into long-term project memory.",
+        desc: "Store a rule in long-term project memory.",
       },
     ],
     architecture: [
       {
-        title: "Hierarchical Tiering",
-        description: "Entries promote between tiers based on access count and age (`memory consolidate`).",
+        title: "Hierarchical tiering",
+        description: "Entries promote between tiers based on access count and age (`memory consolidate`); searches bump access counts, so useful memories rise.",
       },
       {
-        title: "Hybrid Search Pipeline",
-        description: "Combines Okapi BM25 keyword relevance with document-frequency vector scoring for instant offline search.",
+        title: "Hybrid search pipeline",
+        description: "Okapi BM25 keyword relevance combined with TF-IDF cosine similarity, computed locally with no vector database.",
       },
     ],
     docsHref: "/docs/commands/memory",
@@ -400,43 +454,51 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Codebase Brain (3D)",
     category: "Architecture & Invariants",
     description:
-      "Repository knowledge graph: subsystems discovered from Cargo workspace/web/desktop, plus curated services, models and invariants. Rendered in glowing 2D & 3D with evidence inspectors.",
+      "A knowledge graph of your repository: packages discovered from Cargo workspaces, npm/pnpm workspaces and Python packages, with the commit they were found at. Browse it in 2D and 3D.",
     code: "$ barkcli brain stats && barkcli serve --open",
     gradient: "from-cyan-500/20 to-blue-500/20",
     iconName: "Brain",
     overview:
-      "The Codebase Brain gives developers and agents an architectural map of the repository: subsystems discovered from the Cargo workspace, web/ and desktop/, plus curated services, models and invariants with evidence file paths. Planned (M4): a structural analyzer that discovers services, APIs and models in any repository.",
+      "The Codebase Brain maps what is in your repository from its manifests — Cargo workspace members, npm and pnpm workspaces, Python packages and top-level packages — with evidence file paths and the commit they were discovered at. In the barkcli repository itself it also carries curated services and architectural invariants; other repositories get discovered facts only.",
     capabilities: [
-      "Subsystem discovery from Cargo workspace members, web/ and desktop/. Planned (M4): service/API/model discovery",
-      "Governing architectural invariants (e.g. isolated worktree execution, local-first data ownership, gate-driven merge trains)",
-      "Strict separation of persistent architecture knowledge from transient session activity logs",
-      "Interactive 2D & 3D knowledge graph with glowing palettes and Lucide entity kind icons",
-      "Progressive 2D flow: a 15-node anchor map that expands one neighbourhood at a time, with a one-click full map",
-      "Source evidence inspector tracking files, symbols, commit SHAs, and verification gates",
-      "Invariants and conventions injected into context packs for Claude Code, OpenCode, and Codex",
+      "Package discovery from Cargo workspaces, npm/pnpm workspaces, Python packages and top-level manifests",
+      "Each discovered node records its manifest file and the commit SHA it was found at",
+      "No invented architecture: curated services and invariants appear only in the barkcli repository",
+      "Persistent architecture knowledge kept separate from transient session activity",
+      "Interactive 2D and 3D graph with entity-kind icons",
+      "Progressive 2D flow: a small anchor map that expands one neighbourhood at a time, with a full map on request",
+      "Graph invariants and conventions are added to the context packs agents start from",
     ],
     cliExamples: [
       {
         cmd: "barkcli brain stats",
-        desc: "Inspect architectural graph nodes, kinds, and connectivity stats.",
+        desc: "Node and edge counts by kind and layer, plus the most connected nodes.",
+        setup: [
+          "mkdir -p packages/ui packages/api && echo '{}' > packages/ui/package.json && echo '{}' > packages/api/package.json",
+          "printf '{\\n  \"name\": \"demo\",\\n  \"workspaces\": [\"packages/*\"]\\n}\\n' > package.json && git add -A && git commit -qm workspaces",
+        ],
       },
       {
         cmd: "barkcli brain graph",
-        desc: "Query repository architecture hierarchy and constraints.",
+        desc: "List every node and edge (use --json for machine output).",
+        setup: [
+          "mkdir -p packages/ui packages/api && echo '{}' > packages/ui/package.json && echo '{}' > packages/api/package.json",
+          "printf '{\\n  \"name\": \"demo\",\\n  \"workspaces\": [\"packages/*\"]\\n}\\n' > package.json && git add -A && git commit -qm workspaces",
+        ],
       },
     ],
     architecture: [
       {
-        title: "Structural Codebase Analyzer",
-        description: "Planned (M4): structural analyzer. Today: workspace-member scan plus a curated barkcli architecture.",
+        title: "Manifest-based analyzer",
+        description: "Reads Cargo.toml workspace members, package.json workspaces, pnpm-workspace.yaml, Python package directories and top-level manifests; no fallback guesses.",
       },
       {
-        title: "Architectural Invariant Enforcement",
-        description: "Governing invariants and pitfalls are automatically injected into agent context packs, preventing agents from violating design rules.",
+        title: "Invariants in context",
+        description: "Invariant and convention nodes from the graph are added to agent context packs (in the barkcli repository these are curated design rules).",
       },
       {
-        title: "Source Evidence Tracing",
-        description: "Nodes carry evidence file paths and symbol names.",
+        title: "Source evidence",
+        description: "Nodes carry evidence file paths and the commit SHA; the 3D inspector shows them.",
       },
     ],
     docsHref: "/docs/code-context",
@@ -446,42 +508,40 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Continuous Releases",
     category: "Distribution & CI/CD",
     description:
-      "Automated release pipeline on every master merge. Bumps the patch version across crates and tags with a changelog. Binary builds and publishing run in release.yml (currently not auto-triggered).",
-    code: "git merge feature && git push origin master # auto-releases",
+      "Every merge to master cuts a release: the version is bumped and tagged, binaries and the Mac app are built and published, and the installer is tested against the published release.",
+    code: "curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh",
     gradient: "from-amber-500/20 to-emerald-500/20",
     iconName: "Rocket",
     overview:
-      "Ship updates with zero release overhead. When PRs or commits land in the master branch, GitHub Actions bumps the patch version across all workspace manifests and pushes a tag with automated notes. Building native binaries and ad-hoc signed desktop bundles runs in the release workflow, which currently needs a manual dispatch.",
+      "When a commit lands on master, a GitHub Actions job bumps the patch version in every workspace crate and the desktop config, tags the release with the commit log since the last tag, and starts the release workflow. That workflow builds the CLI for macOS and Linux, packages the Apple-silicon Mac app, publishes the assets with a SHA256SUMS file, then installs the published release on Linux and macOS to check that the installer delivers that version.",
     capabilities: [
-      "Automated semver version bumping across Cargo workspace manifests and Tauri desktop configuration",
-      "Multi-platform compilation: macOS (Apple Silicon + Intel), Linux (x86_64, aarch64), Windows (x64)",
-      "Native macOS Bark.app bundle creation with ad-hoc signing (not yet Apple-notarized)",
-      "Automated changelog generation from git commit history since the last release tag",
-      "SHA256 checksum generation and automated asset upload to GitHub Releases",
-      "Protected concurrency preventing overlapping release runs on rapid merges",
+      "Patch version bumped across all workspace crates and desktop/tauri.conf.json on each master merge",
+      "CLI binaries for macOS (Apple silicon, Intel) and Linux (x86_64, aarch64)",
+      "Bark.app for Apple silicon as Bark.dmg and Bark-macOS.tar.gz, ad-hoc signed (not notarized)",
+      "Release notes generated from the merged changes; the tag carries the commit log",
+      "SHA256SUMS covering every CLI archive and the Mac app",
+      "After publishing, CI installs the release with install.sh on Linux and macOS and checks the version",
+      "One release run per version: a repeat dispatch of the same tag waits for the running one",
+      "`barkcli update` replaces the binary only with a newer release, never an older one",
     ],
     cliExamples: [
       {
-        cmd: "bash scripts/auto_release_on_master.sh",
-        desc: "Run automated release script locally or in CI.",
+        cmd: "curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh",
+        desc: "Install the latest published release.",
       },
       {
-        cmd: "git push origin master",
-        desc: "Push to master to trigger automated production release.",
+        cmd: "curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | BARKCLI_VERSION=v0.4.66 sh",
+        desc: "Pin a specific version.",
       },
     ],
     architecture: [
       {
-        title: "Automated Workflow Concurrency",
-        description: "GitHub Actions workflow locks on master pushes to ensure releases are sequenced deterministically without tag collisions.",
+        title: "Auto-release on merge",
+        description: "`auto-release-on-merge.yml` runs `scripts/auto_release_on_master.sh` (serialized by a concurrency group): bump, commit, tag, then `gh workflow run release.yml` — a tag pushed by the workflow token alone would start nothing.",
       },
       {
-        title: "Multi-Platform Build Matrix",
-        description: "Compiles release binaries and bundles across Ubuntu, macOS, and Windows runners, attaching verified checksums to the release.",
-      },
-      {
-        title: "Zero-Human Release Cycle",
-        description: "Automates version bump and tagging; build/publish needs a manual workflow_dispatch today.",
+        title: "Release workflow",
+        description: "Builds the CLI matrix and the Mac app, writes checksums, publishes the GitHub release, then runs the install smoke test. The Linux desktop bundle is built when possible but never blocks a release.",
       },
     ],
     docsHref: "/docs/getting-started",
@@ -491,41 +551,39 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Interactive Threads & Timeline",
     category: "Agent Collaboration & Surfaces",
     description:
-      "Multi-turn agent threads with live tool-calling streams, a left-rail dashed timeline scrubber to inspect earlier execution checkpoints, and floating surface launcher.",
-    code: "$ barkcli serve --open # then launch thread or surface",
+      "Each card is a thread: your prompts, the agent's replies and every run, stored locally. A dashed timeline on the left marks each turn; hover one to see its status, duration, diff stats and files changed.",
+    code: "$ barkcli serve --open",
     gradient: "from-indigo-500/20 to-purple-500/20",
     iconName: "Bot",
     overview:
-      "Threads give developers and autonomous agents a persistent workspace for multi-turn collaboration. Each turn is tracked along an interactive vertical dashed timeline on the left rail; hovering a turn shows its prompt, status, files changed and diff stats. A floating surface launcher opens terminals, files, diffs and the inbuilt browser.",
+      "Threads keep the conversation and the work together. Thread events are appended to files in `.board/threads/` and runs to `.board/runs/`, on your machine. In the web and desktop app, a dashed rail beside the transcript has one tick per turn: hover or arrow through it to preview a turn, click to jump to it. The surfaces panel opens the plan, changes, checks, evidence, files, terminal, browser and device preview as closable tabs, each with a single-letter key.",
     capabilities: [
-      "Vertical dashed timeline of turns; hover shows prompt, status, files changed and diff stats",
-      "Floating surface launcher with fast single-key hotkeys (Browser, Terminal, Files, Diff)",
-      "Multi-turn streaming transcripts with collapsible thought processes and shell outputs",
-      "Tabbed surface management with clean close buttons and background task persistence",
-      "Automatic recovery and state synchronization across thread lifecycles",
+      "Dashed turn timeline: one tick per prompt; hover shows the prompt, reply, run status, duration, +/− lines and the number of files changed",
+      "A turn shows only its own run (matched by run id) — never details borrowed from another run",
+      "Keyboard: ↑/↓, Home/End and Enter on the timeline",
+      "Surface launcher with letter keys — B Browser, T Terminal, F Files, D Diff, P Plan, E Evidence, K Checks, M Device — also inside the + menu",
+      "Surfaces open as tabs with close buttons",
+      "Thread events and runs are stored locally under `.board/`",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        desc: "Launch web/desktop app with interactive thread surfaces.",
+        desc: "Open the app; each card's thread shows the timeline and surfaces.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
       {
-        cmd: "barkcli run \"implement OAuth2 refresh flow\" --agents 2",
-        desc: "Autonomous thread run with live streaming step timeline.",
+        cmd: 'barkcli run "Add a health check endpoint" --agents 2 --yes',
+        desc: "A run appends its events to the card's thread, which the timeline then shows.",
       },
     ],
     architecture: [
       {
-        title: "Step Timeline Indexer",
-        description: "Captures step indices, source annotations, tool names, and affected file paths in real-time, feeding the interactive hover scrubber.",
+        title: "Turn timeline",
+        description: "Groups thread events into turns at each user message and matches each turn to its run by run id (falling back to position only when events carry no run id).",
       },
       {
-        title: "Floating Surface Dispatcher",
-        description: "Decouples workbench views into persistent tabs with isolated keyboard shortcuts, iframe/terminal shells, and git state bindings.",
-      },
-      {
-        title: "Multi-Turn Context Preservation",
-        description: "Thread memory and session history are saved to disk with zero cloud transmission, ensuring complete privacy and offline reproducibility.",
+        title: "Surfaces panel",
+        description: "One list of surfaces drives the buttons, the + menu and the letter keys, so a key always opens what its label says.",
       },
     ],
     docsHref: "/docs/interfaces",
@@ -535,37 +593,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Inbuilt Web Browser",
     category: "Live Surfaces & Previews",
     description:
-      "Embedded browser preview surface: test and interact with local development servers (http://localhost:*), preview web apps, and inspect documentation directly inside Bark.",
-    code: "$ barkcli serve --open # open Browser surface (B)",
+      "A browser surface inside Bark for your local dev servers and any web page, next to the agent's diff and terminal. It lists the dev servers running on common ports so you can open one with a click.",
+    code: "$ barkcli serve --open # then press B",
     gradient: "from-blue-500/20 to-emerald-500/20",
     iconName: "Globe",
     overview:
-      "Bark eliminates window context switching with a built-in browser surface embedded directly inside the application. When agents spin up local development servers, web endpoints, or documentation previews, developers can view, navigate, inspect, and interact with localhost ports or external URLs without leaving Bark.",
+      "Open the Browser surface (B) to preview what an agent built without leaving the thread. Local dev servers load directly, so hot reload and WebSockets keep working. External pages load through Bark's local proxy in a sandbox with an opaque origin, so a page you open cannot call Bark's API. The start page checks common dev-server ports and lists the ones that are running.",
     capabilities: [
-      "Embedded web surface supporting arbitrary URLs and local development servers (http://localhost:*)",
-      "Address bar and reload",
-      "Tabbed multitasking alongside Terminal, Code Files, and Git Diff surfaces",
-      "Zero external window bouncing — keep agent chat, code diffs, and live app output side-by-side",
-      "One-click presets for localhost:5173, 3000 and 4321",
+      "Address bar with back, forward and reload that follow the pages you visited",
+      "Start page lists dev servers accepting connections on common ports (3000, 4321, 5173, 8080 and others), plus one-click presets",
+      "Local servers (localhost, 127.0.0.1, *.local) load directly; external URLs go through the local /api/proxy",
+      "Proxied pages are sandboxed without same-origin access and served with a CSP sandbox header, so they cannot reach Bark's API or storage",
+      "Opens as a tab next to Terminal, Files, Diff, Plan, Evidence and Checks",
     ],
     cliExamples: [
       {
         cmd: "barkcli serve --open",
-        desc: "Open Bark with built-in embedded web browser.",
+        desc: "Open Bark, then press B for the Browser surface.",
+        unrecorded: "starts the web app and opens a browser; there is no terminal output to show",
       },
     ],
     architecture: [
       {
-        title: "Loopback Proxy & Security Sandbox",
-        description: "Loads localhost directly in a sandboxed iframe; external URLs go through the local /api/proxy.",
+        title: "Direct local, proxied external",
+        description: "Local dev servers load in the iframe on their own origin. External pages go through `/api/proxy`, which removes frame-blocking headers and adds `Content-Security-Policy: sandbox`; the iframe never gets `allow-same-origin` for them.",
       },
       {
-        title: "Tabbed Surface Integration",
-        description: "Mounts as a standard workbench tab with custom URL history, reload triggers, and full-screen expansion options.",
-      },
-      {
-        title: "Developer Workflow Efficiency",
-        description: "Allows users to inspect UI renders right next to agent diffs, eliminating multi-monitor window clutter.",
+        title: "Dev-server detection",
+        description: "`GET /api/dev-servers` tries a TCP connection to each common port on 127.0.0.1 (250 ms timeout, skipping Bark's own port) when the start page opens.",
       },
     ],
     docsHref: "/docs/web-app-guide",
@@ -575,41 +630,34 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Modern Delivery Analytics",
     category: "Metrics & Throughput",
     description:
-      "Interactive column throughput and effort metrics with SVG linear gradients, view filters (All, Cards, Effort), glassmorphic tooltips, and Donut priority charts with centered totals.",
-    code: "$ barkcli report # or view Reports surface in app",
+      "See what got delivered: cards and effort per column, a priority breakdown, and a terminal report with completion rate and delivered effort for any time window.",
+    code: "$ barkcli report 7d",
     gradient: "from-emerald-500/20 to-indigo-500/20",
     iconName: "BarChart3",
     overview:
-      "Bark delivers executive-grade delivery metrics designed for modern engineering teams and autonomous fleets. The Reports surface provides real-time throughput analysis, story point effort distributions, priority breakdowns, and completion velocity with responsive dark-mode styling.",
+      "The Reports view in the web and desktop app charts cards and effort points per column (switch between All, Cards and Effort) and a donut of cards by priority that includes every priority on the board. `barkcli report [since]` prints the same numbers in the terminal for a window like `7d`, `2w` or a date: the cards completed in that window, the effort they delivered, and the board's completion rate. Everything is computed from your board files.",
     capabilities: [
-      "Interactive dual-gradient Column Throughput & Effort Chart (emerald cards, indigo story points)",
-      "Segmented view mode filters (All, Cards, Effort) to drill into volume vs complexity",
-      "Custom glassmorphic tooltips displaying percentage shares of board totals and average complexity per card",
-      "Modern Donut Priority Distribution chart with dynamic centered card count labels",
-      "Zero-glare dark-mode cursor highlight eliminating light-theme hover artifacts",
+      "Column chart of cards and effort points, with All / Cards / Effort views",
+      "Priority donut and legend built from every priority on the board (critical, high, custom ones), in theme colors",
+      "`barkcli report [since]` — window as `7d`, `2w`, `7 days ago` or a date; lists only cards completed in it",
+      "Completion rate and delivered effort in the report, and in `--json` for scripts",
+      "`barkcli report --sprint <name>` shows a sprint's effort burndown",
     ],
     cliExamples: [
       {
-        cmd: "barkcli report",
-        desc: "Generate terminal delivery and throughput report.",
-      },
-      {
-        cmd: "barkcli serve --open # navigate to Reports",
-        desc: "View interactive graphical delivery analytics in web/desktop app.",
+        cmd: "barkcli report 7d",
+        desc: "What got done this week, with completion rate and delivered effort.",
+        setup: ['barkcli add "Ship the health endpoint" -c done --effort 3'],
       },
     ],
     architecture: [
       {
-        title: "Real-Time Aggregation Engine",
-        description: "Computes column card throughput, total and completed story points, and priority counts directly from YAML boards.",
+        title: "Board-file aggregation",
+        description: "Counts and effort come straight from the `.board` YAML; a card counts as completed in a window when it is in done and was last updated inside it.",
       },
       {
-        title: "T3-Style Visual Aesthetics",
-        description: "Utilizes Recharts with SVG linear gradient fills, rounded caps, segmented pills, and dark-theme rgba cursor boundaries.",
-      },
-      {
-        title: "Story Point Velocity & Ratio Analysis",
-        description: "Calculates live complexity ratios (average points per card) to help engineering leads identify bloated epics.",
+        title: "Theme-aware charts",
+        description: "Recharts with colors from the app's theme variables, so charts and tooltips follow light and dark themes.",
       },
     ],
     docsHref: "/docs/web-app-guide",
@@ -619,7 +667,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
     title: "Worktree Cleanup",
     category: "Workspace Hygiene",
     description:
-      "Every agent checkout with its size on disk, merge state, and age in Settings → Worktrees. Merged and stale checkouts are removed only after a confirmation that names the exact bytes reclaimed.",
+      "Every agent checkout with its size on disk, merge state, and age in Settings → Worktrees. Merged and stale checkouts are removed only after a confirmation that names each worktree and the space it frees.",
     code: "$ barkcli serve --open # Settings → Worktrees",
     gradient: "from-sky-500/20 to-emerald-500/20",
     iconName: "GitBranch",
@@ -628,8 +676,9 @@ export const FEATURES_DATA: FeatureDetail[] = [
     capabilities: [
       "Size on disk per checkout, with symlinked build caches excluded so numbers are honest",
       "Merge detection against the base branch plus age and live-run status",
-      "A confirmation step that names the worktrees and the exact bytes before anything is deleted",
+      "A confirmation step that names each worktree and the space it frees before anything is deleted",
       "Hard protection for active runs, uncommitted changes, and unmerged commits",
+      "Folders git no longer lists are removable only when they hold nothing but build output (node_modules, target, dist…); any other file keeps the folder",
       "Unmerged stale branches are kept after their checkout is removed, so commits survive",
     ],
     cliExamples: [

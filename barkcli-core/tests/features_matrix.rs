@@ -168,6 +168,7 @@ fn test_feature_4_automations_and_scheduling() -> Result<()> {
         id: "sched_test_1".into(),
         intent: "summarize the README".into(),
         every_secs: 3600,
+        cron: None,
         backend: "opencode".into(),
         board: "dev".into(),
         last_run: None,
