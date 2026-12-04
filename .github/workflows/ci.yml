@@ -49,7 +49,7 @@ jobs:
         run: python3 scripts/tests/test_release_workflow.py
 
       - name: Website and README claims are backed by code (docs/claims-audit.md)
-        run: node --test landing-next/scripts/check-claims.test.mjs && node landing-next/scripts/check-claims.mjs
+        run: node --test landing-next/scripts/check-claims.test.mjs landing-next/scripts/site-nav.test.mjs && node landing-next/scripts/check-claims.mjs --launch
 
   harness-eval:
     name: Harness eval suite

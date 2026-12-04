@@ -142,3 +142,13 @@ test("recorded outputs never contain a home directory or user path", async () =>
     assert.ok(!output.includes(userInfo().username), `${cmd} leaks the local user name`);
   }
 });
+
+import { checkReadmeFeatures } from "./check-claims.mjs";
+
+test("README must name every feature on the site", () => {
+  const features = 'slug: "a",\n    title: "Agent Queue",\nslug: "b",\n    title: "Quick open & command runner",';
+  assert.deepEqual(checkReadmeFeatures("## Agent Queue\n- Quick open & command runner", features), []);
+  const errs = checkReadmeFeatures("## Agent Queue", features);
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /README does not mention "Quick open & command runner"/);
+});

@@ -143,6 +143,15 @@ export function checkRecordedOutputs(featuresSource, claims, recorded) {
 }
 
 /** Launch gate: every feature on the site is shipped. */
+/** The README names every feature title shown on the site (case-insensitive). */
+export function checkReadmeFeatures(readme, featuresSource) {
+  const lower = readme.toLowerCase();
+  return [...featuresSource.matchAll(/slug:\s*"[^"]+",\s*title:\s*"([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((title) => !lower.includes(title.toLowerCase()))
+    .map((title) => `README does not mention "${title}" — add it to the feature list (README.md ↔ features.ts)`);
+}
+
 export function checkLaunch(claims) {
   return Object.entries(claims)
     .filter(([, c]) => c.status !== "shipped")
@@ -164,6 +173,7 @@ if (isMain) {
     ...checkClaims({ repoRoot, featuresSource, claims }),
     ...checkBannedPhrases(sources),
     ...checkRecordedOutputs(featuresSource, claims, recorded),
+    ...checkReadmeFeatures(readFileSync(join(repoRoot, "README.md"), "utf8"), featuresSource),
     ...(process.argv.includes("--launch") ? checkLaunch(claims) : []),
   ];
   if (errors.length) {
