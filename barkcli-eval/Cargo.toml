@@ -2,7 +2,7 @@
 name = "barkcli-eval"
 description = "Phase 0 evaluation foundation: frozen RunRecord suite, 3-seed replay, ablations"
 license = "MIT"
-version = "0.4.80"
+version = "0.4.81"
 edition = "2021"
 repository = "https://github.com/AkshatNaruka/barkcli"
 
@@ -11,4 +11,4 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 sha2 = "0.10"
-barkcli-verify = { path = "../barkcli-verify", version = "0.4.80" }
+barkcli-verify = { path = "../barkcli-verify", version = "0.4.81" }

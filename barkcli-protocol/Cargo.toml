@@ -2,7 +2,7 @@
 name = "barkcli-protocol"
 description = "Phase 2 universal interoperability: bidirectional ACP v1 client/server and stage-scoped MCP"
 license = "MIT"
-version = "0.4.80"
+version = "0.4.81"
 edition = "2021"
 
 [dependencies]
