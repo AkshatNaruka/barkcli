@@ -131,7 +131,7 @@ pub fn pull() -> Result<()> {
 }
 
 fn get_repo_slug() -> Result<String> {
-    let output = std::process::Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["remote", "get-url", "origin"])
         .output()
         .map_err(|_| anyhow::anyhow!("Not a git repository"))?;

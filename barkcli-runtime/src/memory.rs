@@ -194,7 +194,7 @@ pub fn injection_check(text: &str) -> std::result::Result<(), String> {
 }
 
 fn git_head(root: &Path) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::git_command()
         .args(["rev-parse", "--short", "HEAD"])
         .current_dir(root)
         .stdin(std::process::Stdio::null())

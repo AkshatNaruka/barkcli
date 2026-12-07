@@ -74,7 +74,7 @@ impl RepoMap {
         let mut files = BTreeSet::new();
         let mut tracked = false;
 
-        if let Ok(output) = Command::new("git")
+        if let Ok(output) = crate::util::git::git_command()
             .args(["ls-files", "-z"])
             .current_dir(root)
             .output()
@@ -103,7 +103,7 @@ impl RepoMap {
         // Keep the omitted set alongside the map so the Context tab can
         // explain why a file did not enter the prompt.
         if tracked {
-            if let Ok(output) = Command::new("git")
+            if let Ok(output) = crate::util::git::git_command()
                 .args(["ls-files", "-z"])
                 .current_dir(root)
                 .output()
@@ -254,7 +254,7 @@ pub fn project_relative(root: &Path, path: &Path) -> Option<String> {
 }
 
 pub fn head_sha(root: &Path) -> Option<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["rev-parse", "HEAD"])
         .current_dir(root)
         .output()
@@ -293,7 +293,7 @@ fn collect_walk(root: &Path, dir: &Path, files: &mut BTreeSet<String>, depth: us
 
 /// Read the git HEAD from a board project without failing on non-git folders.
 pub fn git_toplevel(root: &Path) -> Option<PathBuf> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(root)
         .output()
@@ -308,7 +308,7 @@ pub fn git_toplevel(root: &Path) -> Option<PathBuf> {
 
 /// Best-effort git status summary used by the invalidation report.
 pub fn changed_paths(root: &Path, max: usize) -> Result<Vec<String>> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["status", "--porcelain"])
         .current_dir(root)
         .output()?;

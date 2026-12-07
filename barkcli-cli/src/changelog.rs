@@ -10,7 +10,7 @@ pub fn run(since: Option<&str>) -> Result<()> {
     let git_ref = if let Some(s) = since {
         s.to_string()
     } else {
-        let output = std::process::Command::new("git")
+        let output = barkcli_core::util::git::git_command()
             .args(["describe", "--tags", "--abbrev=0"])
             .output();
         match output {
@@ -22,7 +22,7 @@ pub fn run(since: Option<&str>) -> Result<()> {
     };
 
     let file = format!("{}.board", name);
-    let output = std::process::Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["show", &format!("{}:{}", git_ref, file)])
         .output();
 

@@ -755,7 +755,7 @@ impl ContextEngine {
                 _ => None,
             };
             if let Some(range) = range {
-                if let Ok(output) = std::process::Command::new("git")
+                if let Ok(output) = crate::util::git::git_command()
                     .args(["diff", "--name-only", &range])
                     .current_dir(&self.root)
                     .output()

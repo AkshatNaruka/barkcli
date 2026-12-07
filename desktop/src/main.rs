@@ -977,7 +977,22 @@ fn git_summary(path: &Path) -> Option<ProjectGitSummary> {
 }
 
 fn git_output(path: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
+    // Remove repo-redirecting variables inherited from the launching shell;
+    // a stale GIT_INDEX_FILE breaks git commands in linked worktrees.
+    let mut command = Command::new("git");
+    for key in [
+        "GIT_INDEX_FILE",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+    ] {
+        command.env_remove(key);
+    }
+    let output = command
         .arg("-C")
         .arg(path)
         .args(args)

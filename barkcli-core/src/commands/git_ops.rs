@@ -45,7 +45,7 @@ pub fn run_diff(board_name: Option<&str>, ref_spec: Option<&str>) -> Result<()> 
 
     // Get previous board state from git
     let file = format!("{}.board", name);
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["show", &format!("{}:{}", git_ref, file)])
         .output();
 
@@ -107,7 +107,7 @@ pub fn run_pr_summary(board_name: Option<&str>, base: Option<&str>) -> Result<()
     let base_ref = base.unwrap_or("main");
 
     let file = format!("{}.board", name);
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["show", &format!("{}:{}", base_ref, file)])
         .output();
 

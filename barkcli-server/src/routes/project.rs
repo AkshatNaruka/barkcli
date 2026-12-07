@@ -314,7 +314,7 @@ pub(crate) async fn init_git_handler(
             "root": root.display().to_string(),
         })));
     }
-    let output = std::process::Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["init", "-q"])
         .current_dir(&root)
         .output()

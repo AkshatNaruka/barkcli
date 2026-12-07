@@ -402,7 +402,7 @@ pub fn health_line(score: f32) -> String {
 
 /// `bark/*` branches whose merge into HEAD would conflict (`git merge-tree`).
 pub fn find_unmergeable_branches(root: &std::path::Path) -> Vec<String> {
-    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(root).output();
+    let git = |args: &[&str]| crate::util::git::git_command().args(args).current_dir(root).output();
     let Ok(out) = git(&["branch", "--list", "bark/*", "--format=%(refname:short)"]) else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -487,7 +487,7 @@ mod tests {
     use crate::storage::board_file;
 
     fn git(root: &std::path::Path, args: &[&str]) {
-        let out = std::process::Command::new("git").args(args).current_dir(root).output().unwrap();
+        let out = crate::util::git::git_command().args(args).current_dir(root).output().unwrap();
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 

@@ -2076,7 +2076,7 @@ fn run_verifier(
     if !harness.verify.enabled {
         return None;
     }
-    let diff = std::process::Command::new("git")
+    let diff = crate::util::git::git_command()
         .args(["diff", "--no-color", base, "HEAD"])
         .current_dir(worktree)
         .output()

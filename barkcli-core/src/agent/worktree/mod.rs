@@ -53,7 +53,7 @@ fn project_root() -> Result<PathBuf> {
 /// are created at HEAD and do not inherit them.
 pub fn main_is_dirty() -> Result<bool> {
     let root = project_root()?;
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["status", "--porcelain"])
         .current_dir(&root)
         .output()
@@ -73,7 +73,7 @@ pub fn main_is_dirty() -> Result<bool> {
 }
 
 fn git_in(root: &PathBuf, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(root)
         .output()
@@ -95,6 +95,35 @@ fn git_in(root: &PathBuf, args: &[&str]) -> Result<String> {
 /// deleting its branch. In both cases the branch is an orphan: no worktree
 /// checks it out, so a new attempt can safely reuse it instead of failing.
 /// Reusing preserves any commits the abandoned attempt made.
+fn add_worktree(root: &PathBuf, path: &PathBuf, branch: &str, branch_exists: bool) -> Result<()> {
+    let path_arg = path.to_str().context("non-utf8 worktree path")?;
+    let args: Vec<&str> = if branch_exists {
+        vec!["worktree", "add", path_arg, branch]
+    } else {
+        vec!["worktree", "add", path_arg, "-b", branch]
+    };
+    match git_in(root, &args) {
+        Ok(_) => Ok(()),
+        Err(first) => {
+            // A transient index lock or metadata left by a killed process must
+            // not stop the prompt. Prune and retry once before surfacing.
+            let _ = git_in(root, &["worktree", "prune"]);
+            if path.exists() {
+                let registered = list_worktrees_in(root)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|(other, _, _)| Path::new(other) == path);
+                if !registered {
+                    let _ = std::fs::remove_dir_all(path);
+                }
+            }
+            git_in(root, &args)
+                .map(|_| ())
+                .with_context(|| format!("{first}; retried after worktree prune and still failed"))
+        }
+    }
+}
+
 fn create_worktree_from_branch(root: &PathBuf, path: &PathBuf, branch: &str) -> Result<()> {
     let path_arg = path.to_str().context("non-utf8 worktree path")?;
     let branch_exists = !git_in(root, &["branch", "--list", branch])?.is_empty();
@@ -110,9 +139,9 @@ fn create_worktree_from_branch(root: &PathBuf, path: &PathBuf, branch: &str) -> 
             );
         }
         // Reuse the existing branch, keeping any work committed on it.
-        git_in(root, &["worktree", "add", path_arg, branch])?;
+        add_worktree(root, path, branch, true)?;
     } else {
-        git_in(root, &["worktree", "add", path_arg, "-b", branch])?;
+        add_worktree(root, path, branch, false)?;
     }
     Ok(())
 }
@@ -135,11 +164,25 @@ pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
     }
 
     if path.exists() {
-        anyhow::bail!(
-            "worktree '{}' already acquired at {}",
-            clean_slug,
-            path.display()
-        );
+        // A crashed setup or a manual cleanup can leave a directory behind
+        // that git no longer knows about. It is safe to remove an unregistered
+        // orphan; a live worktree must never be silently discarded.
+        let registered = list_worktrees_in(&root)?
+            .iter()
+            .any(|(registered, _, _)| Path::new(registered) == path);
+        if registered {
+            anyhow::bail!(
+                "worktree '{}' already acquired at {}",
+                clean_slug,
+                path.display()
+            );
+        }
+        std::fs::remove_dir_all(&path).with_context(|| {
+            format!(
+                "removing orphaned worktree directory at {}",
+                path.display()
+            )
+        })?;
     }
 
     // Check active managed worktrees against quota
@@ -316,7 +359,7 @@ pub fn configure_sparse_checkout(worktree_path: &Path, paths: &[&str]) -> Result
     }
     let mut args = vec!["sparse-checkout", "set", "--no-cone"];
     args.extend_from_slice(paths);
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(&args)
         .current_dir(worktree_path)
         .output()

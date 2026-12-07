@@ -1,11 +1,39 @@
 use std::path::Path;
 use std::process::Command;
 
+/// Git environment variables that redirect a subprocess away from the repo we
+/// are operating on. They are inherited from the desktop app / agent shell in
+/// real deployments — notably `GIT_INDEX_FILE=.git/index` — and break
+/// `git worktree add` in linked worktrees where `.git` is a *file*, producing
+/// `fatal: .git/index: index file open failed: Not a directory`.
+///
+/// Every git subprocess in barkcli goes through this constructor. Keep the
+/// list here, never in individual call sites.
+pub const REDIRECTED_GIT_ENV: &[&str] = &[
+    "GIT_INDEX_FILE",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+];
+
+/// Build a git command with repo-redirecting environment variables removed.
+pub fn git_command() -> Command {
+    let mut command = Command::new("git");
+    for key in REDIRECTED_GIT_ENV {
+        command.env_remove(key);
+    }
+    command
+}
+
 /// Minimal git helpers for context syncing. All failures degrade gracefully —
 /// a non-git repo simply yields empty results.
 
 pub fn is_repo(root: &Path) -> bool {
-    Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .arg("rev-parse")
@@ -16,7 +44,7 @@ pub fn is_repo(root: &Path) -> bool {
 }
 
 pub fn current_commit(root: &Path) -> Option<String> {
-    Command::new("git")
+    crate::util::git::git_command()
         .args(["-C", root.to_str()?, "rev-parse", "--short", "HEAD"])
         .output()
         .ok()
@@ -28,7 +56,7 @@ pub fn current_commit(root: &Path) -> Option<String> {
 
 /// Files changed in the last commit (HEAD vs HEAD~1). Empty if no commits yet.
 pub fn last_commit_files(root: &Path) -> Vec<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["-C", root.to_str().unwrap_or("."), "diff", "--name-only", "HEAD~1", "HEAD"])
         .output();
     parse_lines(output)
@@ -36,7 +64,7 @@ pub fn last_commit_files(root: &Path) -> Vec<String> {
 
 /// Files with uncommitted changes (working tree + staged).
 pub fn dirty_files(root: &Path) -> Vec<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["-C", root.to_str().unwrap_or("."), "status", "--porcelain"])
         .output();
     let mut files = Vec::new();
@@ -71,7 +99,7 @@ fn parse_lines(output: std::io::Result<std::process::Output>) -> Vec<String> {
 /// Run git in `root` and return trimmed stdout; non-zero exit is an error
 /// carrying the arguments and stderr. The one shared helper (M4b).
 pub fn git_out(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(root)
         .output()
@@ -109,7 +137,7 @@ mod tests {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("bark_core_git_{}_{}", std::process::id(), n));
         fs::create_dir_all(&dir).unwrap();
-        let _ = Command::new("git").args(["init", "-q"]).current_dir(&dir).output();
+        let _ = crate::util::git::git_command().args(["init", "-q"]).current_dir(&dir).output();
         dir
     }
 

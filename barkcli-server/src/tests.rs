@@ -497,7 +497,7 @@ fn with_temp_project() -> TempProject {
     std::fs::create_dir_all(dir.join(".board")).unwrap();
     std::fs::write(dir.join(".board").join("config.json"), r#"{"version":1}"#).unwrap();
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
+        let out = barkcli_core::util::git::git_command()
             .current_dir(&dir)
             .args(args)
             .output()

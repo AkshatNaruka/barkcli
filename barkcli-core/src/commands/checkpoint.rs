@@ -180,7 +180,7 @@ fn checkpoint_path(board: &str, id: &str) -> Result<std::path::PathBuf> {
 }
 
 fn current_commit_sha() -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["rev-parse", "HEAD"])
         .output()
         .ok()?;
@@ -192,7 +192,7 @@ fn current_commit_sha() -> Option<String> {
 
 /// Boards (`*.board` files) touched by the latest commit.
 fn changed_board_files() -> Vec<String> {
-    let Ok(out) = std::process::Command::new("git")
+    let Ok(out) = crate::util::git::git_command()
         .args(["diff-tree", "-r", "--root", "--name-only", "HEAD"])
         .output()
     else {

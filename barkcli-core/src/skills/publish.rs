@@ -108,7 +108,7 @@ fn manual_steps(registry: &str, branch: &str, id: &str, err: Option<String>) -> 
 }
 
 fn clone(url: &str, dest: &Path) -> Result<()> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["clone", url, dest.to_string_lossy().as_ref()])
         .output()
         .map_err(|e| anyhow!("git clone failed: {}", e))?;
@@ -123,7 +123,7 @@ fn clone(url: &str, dest: &Path) -> Result<()> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(dir)
         .output()?;

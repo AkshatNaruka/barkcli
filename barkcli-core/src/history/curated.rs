@@ -41,7 +41,7 @@ pub fn export_curated_branch(
     }
 
     // Verify the new branch name doesn't already exist
-    let existing = std::process::Command::new("git")
+    let existing = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["rev-parse", "--verify", new_branch])
@@ -75,7 +75,7 @@ pub fn export_curated_branch(
     // Stash any uncommitted changes (safety)
     let had_changes = has_uncommitted_changes(root)?;
     if had_changes {
-        std::process::Command::new("git")
+        crate::util::git::git_command()
             .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["stash", "push", "-m", "barkcli-curated-export-auto"])
@@ -83,7 +83,7 @@ pub fn export_curated_branch(
     }
 
     // Create the new branch from the fork point
-    let status = std::process::Command::new("git")
+    let status = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["checkout", "-b", new_branch, &fork_point])
@@ -91,7 +91,7 @@ pub fn export_curated_branch(
     if !status.status.success() {
         // Restore stash if we created one
         if had_changes {
-            let _ = std::process::Command::new("git")
+            let _ = crate::util::git::git_command()
                 .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["stash", "pop"])
@@ -117,30 +117,30 @@ pub fn export_curated_branch(
         });
 
         for sha in &shas_to_pick {
-            let status = std::process::Command::new("git")
+            let status = crate::util::git::git_command()
                 .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["cherry-pick", sha])
                 .output()?;
             if !status.status.success() {
                 // Abort the cherry-pick and go back to original branch
-                let _ = std::process::Command::new("git")
+                let _ = crate::util::git::git_command()
                     .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["cherry-pick", "--abort"])
                     .output();
-                let _ = std::process::Command::new("git")
+                let _ = crate::util::git::git_command()
                     .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["checkout", branch])
                     .output();
-                let _ = std::process::Command::new("git")
+                let _ = crate::util::git::git_command()
                     .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["branch", "-D", new_branch])
                     .output();
                 if had_changes {
-                    let _ = std::process::Command::new("git")
+                    let _ = crate::util::git::git_command()
                         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["stash", "pop"])
@@ -170,7 +170,7 @@ pub fn export_curated_branch(
         );
 
         // Create an empty commit as a marker (preserves the bundle boundary)
-        let status = std::process::Command::new("git")
+        let status = crate::util::git::git_command()
             .args([
                 "-C",
                 root.to_str().unwrap_or("."),
@@ -189,7 +189,7 @@ pub fn export_curated_branch(
     }
 
     // Go back to the original branch (never leave the user on the new branch)
-    std::process::Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["checkout", branch])
@@ -197,7 +197,7 @@ pub fn export_curated_branch(
 
     // Restore stash if we created one
     if had_changes {
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["stash", "pop"])
@@ -205,7 +205,7 @@ pub fn export_curated_branch(
     }
 
     // Return the SHA of the tip of the new branch
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["rev-parse", new_branch])
@@ -217,7 +217,7 @@ pub fn export_curated_branch(
 
 /// Get the parent SHA of a commit, or None if it's a root commit.
 fn get_parent(root: &Path, sha: &str) -> Result<Option<String>> {
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
@@ -236,7 +236,7 @@ fn get_parent(root: &Path, sha: &str) -> Result<Option<String>> {
 
 /// Check if the working tree has uncommitted changes.
 fn has_uncommitted_changes(root: &Path) -> Result<bool> {
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["status", "--porcelain"])
@@ -260,15 +260,15 @@ mod tests {
             n
         ));
         fs::create_dir_all(&dir).unwrap();
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["init", "-q", "--initial-branch=main"])
             .current_dir(&dir)
             .output();
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["config", "user.email", "test@test.com"])
             .current_dir(&dir)
             .output();
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["config", "user.name", "Test"])
             .current_dir(&dir)
             .output();
@@ -277,15 +277,15 @@ mod tests {
 
     fn commit_file(dir: &std::path::Path, name: &str, content: &str, msg: &str) -> String {
         fs::write(dir.join(name), content).unwrap();
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["add", name])
             .current_dir(dir)
             .output();
-        let _ = std::process::Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["commit", "-q", "-m", msg])
             .current_dir(dir)
             .output();
-        let output = std::process::Command::new("git")
+        let output = crate::util::git::git_command()
             .args(["rev-parse", "HEAD"])
             .current_dir(dir)
             .output()
@@ -322,7 +322,7 @@ mod tests {
         assert!(!tip.is_empty());
 
         // Verify we're back on main
-        let branch = std::process::Command::new("git")
+        let branch = crate::util::git::git_command()
             .args(["rev-parse", "--abbrev-ref", "HEAD"])
             .current_dir(&dir)
             .output()
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&branch.stdout).trim(), "main");
 
         // Verify the new branch exists
-        let exists = std::process::Command::new("git")
+        let exists = crate::util::git::git_command()
             .args(["rev-parse", "--verify", "curated-test"])
             .current_dir(&dir)
             .output()
@@ -338,7 +338,7 @@ mod tests {
         assert!(exists.status.success());
 
         // Verify the new branch has commits
-        let log = std::process::Command::new("git")
+        let log = crate::util::git::git_command()
             .args(["log", "--oneline", "curated-test"])
             .current_dir(&dir)
             .output()

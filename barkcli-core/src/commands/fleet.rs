@@ -647,12 +647,12 @@ fn run_merge(args: &[String]) -> Result<()> {
         .unwrap_or_else(|| format!("bark/{}", task.id));
 
     // Merge branch into current HEAD.
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["merge", "--no-edit", &branch])
         .output()
         .context("git merge failed to run")?;
     if !out.status.success() {
-        let conflicts = Command::new("git")
+        let conflicts = crate::util::git::git_command()
             .args(["diff", "--name-only", "--diff-filter=U"])
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())

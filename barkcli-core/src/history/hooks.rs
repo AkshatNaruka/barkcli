@@ -21,7 +21,7 @@ const BARK_END: &str = "# <<< barkcli history <<<";
 
 /// Get the git hooks directory for the repo.
 fn hooks_dir(root: &Path) -> Result<PathBuf> {
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["rev-parse", "--git-path", "hooks"])

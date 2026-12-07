@@ -454,7 +454,7 @@ pub fn verify_receipt(root: &Path, selector: &str, rerun_gate: bool) -> Result<V
 fn branch_moved(root: &Path, receipt: &Receipt) -> Option<bool> {
     let branch = receipt.workspace.branch.as_deref()?;
     let recorded = receipt.workspace.head_sha.as_deref()?;
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(["rev-parse", branch])

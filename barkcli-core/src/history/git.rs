@@ -64,7 +64,7 @@ pub fn read_commits(
     // This avoids separator issues with newlines in commit messages.
 
     // Pass 1: basic info, tab-separated
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::util::git::git_command();
     cmd.arg("-C")
         .arg(root)
         .args(["log", "--format=%H\t%P\t%s\t%an\t%ae\t%aI"])
@@ -154,7 +154,7 @@ pub fn read_commits(
 
 /// Read a single commit's body and trailers.
 fn read_commit_body(root: &Path, sha: &str) -> (String, Vec<(String, String)>) {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
         .args(["log", "-1", "--format=%B", sha])
@@ -172,7 +172,7 @@ fn read_commit_body(root: &Path, sha: &str) -> (String, Vec<(String, String)>) {
 fn read_commit_diff(root: &Path, sha: &str, is_merge: bool) -> Result<(Vec<String>, bool, u64, u64)> {
     if is_merge {
         // For merge commits, diff against first parent to see what was merged.
-        let output = Command::new("git")
+        let output = crate::util::git::git_command()
             .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["diff-tree", "--no-commit-id", "-r", "--name-only", sha])
@@ -183,7 +183,7 @@ fn read_commit_diff(root: &Path, sha: &str, is_merge: bool) -> Result<(Vec<Strin
     }
 
     // Files changed
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
@@ -198,7 +198,7 @@ fn read_commit_diff(root: &Path, sha: &str, is_merge: bool) -> Result<(Vec<Strin
     let is_empty = files.is_empty();
 
     // Shortstat for additions/deletions
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
@@ -225,7 +225,7 @@ fn read_commit_diff(root: &Path, sha: &str, is_merge: bool) -> Result<(Vec<Strin
 /// Compute git patch-id for a commit (for rebase resilience).
 fn compute_patch_id(root: &Path, sha: &str) -> Result<Option<String>> {
     // Generate the diff for this commit and pipe to git patch-id.
-    let diff_output = Command::new("git")
+    let diff_output = crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
         .args(["diff", &format!("{0}^..{1}", sha, sha)])
@@ -235,7 +235,7 @@ fn compute_patch_id(root: &Path, sha: &str) -> Result<Option<String>> {
         return Ok(None);
     }
 
-    let patch_id_output = Command::new("git")
+    let patch_id_output = crate::util::git::git_command()
         .arg("patch-id")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -360,7 +360,7 @@ fn parse_lines(output: std::io::Result<std::process::Output>) -> Vec<String> {
 
 /// Check if a SHA exists in the repository.
 pub fn commit_exists(root: &Path, sha: &str) -> bool {
-    Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["cat-file", "-e", &format!("{}^{{commit}}", sha)])
@@ -371,7 +371,7 @@ pub fn commit_exists(root: &Path, sha: &str) -> bool {
 
 /// True when `root` points at a git repository (work tree with a .git dir).
 pub fn is_git_repo(root: &Path) -> bool {
-    Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -384,7 +384,7 @@ pub fn is_git_repo(root: &Path) -> bool {
 /// Falls back to reading .git/HEAD directly for repos with no commits.
 pub fn current_branch(root: &Path) -> String {
     // Try rev-parse first
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["rev-parse", "--abbrev-ref", "HEAD"])
@@ -412,7 +412,7 @@ pub fn current_branch(root: &Path) -> String {
 
 /// Find all branch names in the repo.
 pub fn list_branches(root: &Path) -> Vec<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["branch", "--format=%(refname:short)"])
@@ -461,7 +461,7 @@ pub fn remap_sha_by_metadata(
 /// Get the diff for a commit (used for LLM input, with redaction applied
 /// by the caller).
 pub fn commit_diff(root: &Path, sha: &str) -> String {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
@@ -477,7 +477,7 @@ pub fn commit_diff(root: &Path, sha: &str) -> String {
 
 /// Get the full commit message (subject + body) for a commit.
 pub fn commit_message(root: &Path, sha: &str) -> String {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
             .arg(root.to_str().unwrap_or("."))
             .args(["log", "-1", "--format=%B", sha])
@@ -512,20 +512,20 @@ mod tests {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("bark_hist_git_{}_{}", std::process::id(), n));
         fs::create_dir_all(&dir).unwrap();
-        let _ = Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["init", "-q", "--initial-branch=main"])
             .current_dir(&dir)
             .output();
         // Fallback for older git without --initial-branch support
-        let _ = Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["branch", "-m", "main"])
             .current_dir(&dir)
             .output();
-        let _ = Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["config", "user.email", "test@test.com"])
             .current_dir(&dir)
             .output();
-        let _ = Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["config", "user.name", "Test"])
             .current_dir(&dir)
             .output();
@@ -534,17 +534,17 @@ mod tests {
 
     fn commit_file(dir: &std::path::Path, name: &str, content: &str, msg: &str) -> String {
         fs::write(dir.join(name), content).unwrap();
-        let _ = Command::new("git")
+        let _ = crate::util::git::git_command()
             .args(["add", name])
             .current_dir(dir)
             .output();
-        let output = Command::new("git")
+        let output = crate::util::git::git_command()
             .args(["commit", "-q", "-m", msg])
             .current_dir(dir)
             .output()
             .unwrap();
         assert!(output.status.success());
-        let sha_output = Command::new("git")
+        let sha_output = crate::util::git::git_command()
             .args(["rev-parse", "HEAD"])
             .current_dir(dir)
             .output()

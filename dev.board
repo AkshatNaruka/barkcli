@@ -8,4 +8,22 @@ columns:
   name: Review
 - id: done
   name: Done
-cards: []
+cards:
+- id: hi-tell-me-about-this-project
+  title: hi, tell me about this project
+  description: hi, tell me about this project
+  column: todo
+  priority: medium
+  labels:
+  - agent:opencode
+  - type:feature
+  - project:barkcli
+  - workspace:root
+  assignee: opencode
+  checklist: []
+  comments: []
+  attachments: []
+  pinned: false
+  version: 1
+  created_at: 2026-12-07T10:46:51.122264Z
+  updated_at: 2026-12-07T10:46:51.122264Z

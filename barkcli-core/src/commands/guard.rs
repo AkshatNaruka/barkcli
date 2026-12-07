@@ -193,7 +193,7 @@ fn render_report(report: &GuardReport) -> String {
 }
 
 fn repo_root() -> Result<PathBuf> {
-    let output = std::process::Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .context("failed to run git")?;

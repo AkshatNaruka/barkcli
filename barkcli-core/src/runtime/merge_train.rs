@@ -99,7 +99,7 @@ pub fn order_items(mut items: Vec<TrainItem>, runs: &[RunRecord]) -> Vec<TrainIt
 /// Conflict detection via `git merge-tree`: returns conflict files.
 /// Uses `git merge-tree <target> <branch>` — exit code 1 + conflict markers on stderr/stdout means conflict.
 pub fn detect_conflict(root: &Path, target_head: &str, branch: &str) -> Result<Vec<String>> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["merge-tree", target_head, branch])
         .current_dir(root)
         .output()

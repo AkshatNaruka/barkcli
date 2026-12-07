@@ -252,7 +252,7 @@ fn resolve_branch(
 }
 
 fn branch_exists(root: &Path, branch: &str) -> bool {
-    std::process::Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args([

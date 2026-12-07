@@ -53,7 +53,7 @@ fn safe_id(task_id: &str) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(dir)
         .output()

@@ -139,7 +139,7 @@ pub struct CleanupResult {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(root)
         .output()
@@ -205,7 +205,7 @@ fn slug_for_path(path: &str) -> String {
 }
 
 fn worktree_is_dirty(path: &Path) -> bool {
-    match Command::new("git")
+    match crate::util::git::git_command()
         .args(["status", "--porcelain"])
         .current_dir(path)
         .output()

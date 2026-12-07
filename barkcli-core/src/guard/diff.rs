@@ -275,7 +275,7 @@ pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
         });
     }
 
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(["diff", "-U0", "--no-color", "--find-renames"])
@@ -307,7 +307,7 @@ pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
 }
 
 fn has_head(root: &Path) -> bool {
-    Command::new("git")
+    crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(["rev-parse", "--verify", "HEAD"])
@@ -353,7 +353,7 @@ fn read_from_disk(root: &Path, path: &str) -> Option<String> {
 
 fn read_from_rev(root: &Path, rev: &str, path: &str) -> Option<String> {
     let spec = format!("{}:{}", rev, path);
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(["show", &spec])
@@ -372,7 +372,7 @@ mod tests {
     use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
+        let out = crate::util::git::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)

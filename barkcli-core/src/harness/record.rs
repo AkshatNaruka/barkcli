@@ -227,7 +227,7 @@ fn author_for(provider: &str) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::util::git::git_command()
         .args(args)
         .current_dir(dir)
         .output()
@@ -392,7 +392,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bark-record-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::util::git::git_command()
                 .args(args)
                 .current_dir(&dir)
                 .output()

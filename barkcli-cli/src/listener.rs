@@ -341,7 +341,7 @@ fn find_project_root() -> Result<PathBuf> {
 /// Create a git branch for the task.
 fn create_git_branch(root: &std::path::Path, branch: &str) -> Result<bool> {
     // Check if we're in a git repo
-    let is_repo = Command::new("git")
+    let is_repo = barkcli_core::util::git::git_command()
         .args(["rev-parse", "--git-dir"])
         .current_dir(root)
         .output()
@@ -353,7 +353,7 @@ fn create_git_branch(root: &std::path::Path, branch: &str) -> Result<bool> {
     }
 
     // Check current branch
-    let current = Command::new("git")
+    let current = barkcli_core::util::git::git_command()
         .args(["branch", "--show-current"])
         .current_dir(root)
         .output()
@@ -366,7 +366,7 @@ fn create_git_branch(root: &std::path::Path, branch: &str) -> Result<bool> {
     }
 
     // Create and checkout branch
-    let output = Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["checkout", "-b", branch])
         .current_dir(root)
         .output()
@@ -376,7 +376,7 @@ fn create_git_branch(root: &std::path::Path, branch: &str) -> Result<bool> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Branch might already exist, try checkout
         if stderr.contains("already exists") {
-            Command::new("git")
+            barkcli_core::util::git::git_command()
                 .args(["checkout", branch])
                 .current_dir(root)
                 .output()?;
@@ -544,7 +544,7 @@ fn run_tests(root: &std::path::Path) -> bool {
 
 /// Get list of changed files from git.
 fn get_changed_files(root: &std::path::Path) -> Vec<String> {
-    let output = Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["diff", "--name-only", "HEAD"])
         .current_dir(root)
         .output();
@@ -559,7 +559,7 @@ fn get_changed_files(root: &std::path::Path) -> Vec<String> {
         }
         _ => {
             // Fallback: check untracked files
-            let output = Command::new("git")
+            let output = barkcli_core::util::git::git_command()
                 .args(["ls-files", "--others", "--exclude-standard"])
                 .current_dir(root)
                 .output();
@@ -578,14 +578,14 @@ fn get_changed_files(root: &std::path::Path) -> Vec<String> {
 /// Commit changes with a message.
 fn commit_changes(root: &std::path::Path, message: &str) -> Result<Option<String>> {
     // Stage all changes (excluding .board/)
-    Command::new("git")
+    barkcli_core::util::git::git_command()
         .args(["add", "-A"])
         .current_dir(root)
         .output()
         .context("Failed to stage changes")?;
 
     // Check if there's anything to commit
-    let status = Command::new("git")
+    let status = barkcli_core::util::git::git_command()
         .args(["status", "--porcelain"])
         .current_dir(root)
         .output()
@@ -597,7 +597,7 @@ fn commit_changes(root: &std::path::Path, message: &str) -> Result<Option<String
     }
 
     // Commit
-    let output = Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(["commit", "-m", message])
         .current_dir(root)
         .output()
@@ -609,7 +609,7 @@ fn commit_changes(root: &std::path::Path, message: &str) -> Result<Option<String
     }
 
     // Get commit SHA
-    let sha_output = Command::new("git")
+    let sha_output = barkcli_core::util::git::git_command()
         .args(["rev-parse", "HEAD"])
         .current_dir(root)
         .output()?;

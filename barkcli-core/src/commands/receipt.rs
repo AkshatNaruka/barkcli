@@ -295,7 +295,7 @@ fn current_branch(root: &Path) -> Result<String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(args)

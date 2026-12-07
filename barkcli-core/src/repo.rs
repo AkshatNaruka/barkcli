@@ -462,7 +462,7 @@ pub fn git_working_diff(root: &Path) -> Result<GitWorkingDiff> {
         }
         included += 1;
         // Exits with 1 when the files differ; the patch on stdout is still valid.
-        let output = Command::new("git")
+        let output = crate::util::git::git_command()
             .args(["diff", "--no-color", "--no-index", "--", "/dev/null", path])
             .current_dir(root)
             .output();
@@ -961,7 +961,7 @@ fn run_git(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn run_git_raw(root: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(args)
         .current_dir(root)
         .output()
@@ -1041,7 +1041,7 @@ mod tests {
     fn git_status_and_commit_include_untracked_files_without_shell_injection() {
         let root = temp_root();
         let git = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::util::git::git_command()
                 .args(args)
                 .current_dir(&root)
                 .output()
@@ -1078,7 +1078,7 @@ mod tests {
     fn working_diff_includes_edits_and_untracked_files() {
         let root = temp_root();
         let git = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::util::git::git_command()
                 .args(args)
                 .current_dir(&root)
                 .output()

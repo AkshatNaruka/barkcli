@@ -75,7 +75,7 @@ pub fn run_refresh(board: &str, args: &[String]) -> Result<()> {
         if let Some(e) = entry {
             if !e.files.is_empty() {
                 let files: Vec<&str> = e.files.iter().map(|f| f.path.as_str()).collect();
-                if let Ok(out) = std::process::Command::new("git")
+                if let Ok(out) = crate::util::git::git_command()
                     .args(["-C", root.to_str().unwrap_or("."), "log", "--oneline", "-5", "--"])
                     .args(&files)
                     .output()

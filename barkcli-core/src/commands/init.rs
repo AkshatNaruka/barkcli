@@ -259,7 +259,7 @@ fn install_board_merge_driver(root: &Path) {
     }
     let attrs = root.join(".gitattributes");
     let _ = append_gitignore_entry(&attrs, "*.board merge=barkcli");
-    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(root).output();
+    let git = |args: &[&str]| crate::util::git::git_command().args(args).current_dir(root).output();
     let _ = git(&["config", "merge.barkcli.name", "barkcli board merge"]);
     let _ = git(&["config", "merge.barkcli.driver", "barkcli merge-driver %O %A %B"]);
 }

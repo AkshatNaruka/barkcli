@@ -295,7 +295,7 @@ pub fn scan_branch_with(
 }
 
 pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(["merge-base", "HEAD", branch])
@@ -336,7 +336,7 @@ pub fn branch_scope(root: &Path, branch: &str) -> DiffScope {
 }
 
 fn git_opt(root: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
         .args(args)

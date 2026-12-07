@@ -207,7 +207,7 @@ mod tests {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("bark_core_sess_{}_{}", std::process::id(), n));
         std::fs::create_dir_all(dir.join(".board")).unwrap();
-        let _ = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).output();
+        let _ = crate::util::git::git_command().args(["init", "-q"]).current_dir(&dir).output();
         std::env::set_current_dir(&dir).unwrap();
         dir
     }

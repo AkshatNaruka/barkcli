@@ -702,7 +702,7 @@ pub(crate) async fn task_diff_handler(
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
     let revision = format!("HEAD...{}", branch);
-    let output = std::process::Command::new("git")
+    let output = barkcli_core::util::git::git_command()
         .args(&["diff", &revision])
         .current_dir(&root)
         .output();
@@ -714,7 +714,7 @@ pub(crate) async fn task_diff_handler(
         _ => {
             let wt_path = root.join(".board").join("worktrees").join(&slug);
             if wt_path.exists() {
-                std::process::Command::new("git")
+                barkcli_core::util::git::git_command()
                     .args(&["diff", "HEAD"])
                     .current_dir(&wt_path)
                     .output()
@@ -823,7 +823,7 @@ pub(crate) async fn session_fork_handler(
     let now = chrono::Utc::now().timestamp_millis();
     let fork_branch = format!("bark/{}-fork-{}", slug, now);
 
-    let _ = std::process::Command::new("git")
+    let _ = barkcli_core::util::git::git_command()
         .args(&["branch", &fork_branch, "HEAD"])
         .current_dir(&root)
         .output();

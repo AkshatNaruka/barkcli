@@ -153,7 +153,7 @@ fn prepare_local_copy(source: &str) -> Result<PathBuf> {
         "bark_skill_install_{}",
         uuid::Uuid::new_v4()
     ));
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["clone", "--depth", "1", source, tmp.to_string_lossy().as_ref()])
         .output()
         .map_err(|e| anyhow!("git clone failed: {}", e))?;
@@ -167,7 +167,7 @@ fn prepare_local_copy(source: &str) -> Result<PathBuf> {
 }
 
 fn head_rev(dir: &Path) -> Result<String> {
-    let out = Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["rev-parse", "HEAD"])
         .current_dir(dir)
         .output()?;

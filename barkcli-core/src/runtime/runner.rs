@@ -554,13 +554,13 @@ impl RunService {
             return Err(anyhow!("guard blocked merge: {errors} error(s)"));
         }
 
-        let merge = Command::new("git")
+        let merge = crate::util::git::git_command()
             .args(["merge", "--no-ff", "--no-edit", "--no-commit", &proof.tested_head])
             .current_dir(&root)
             .output()
             .context("git merge failed to start")?;
         if !merge.status.success() {
-            let _ = Command::new("git")
+            let _ = crate::util::git::git_command()
                 .args(["merge", "--abort"])
                 .current_dir(&root)
                 .output();
@@ -661,7 +661,7 @@ impl RunService {
         }
         let root = find_project_root()?;
         let target_head = git_out(&root, &["rev-parse", "HEAD"])?;
-        let ancestor = Command::new("git")
+        let ancestor = crate::util::git::git_command()
             .args(["merge-base", "--is-ancestor", &target_head, "HEAD"])
             .current_dir(&worktree).status()?;
         if !ancestor.success() {

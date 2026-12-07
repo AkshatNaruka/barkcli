@@ -436,7 +436,7 @@ fn apply_changes(card: &mut Card, changes: &[FieldChange]) {
 
 /// Find the merge base (common ancestor) between HEAD and a branch.
 fn find_merge_base(branch: &str) -> Result<String> {
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["merge-base", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
@@ -459,7 +459,7 @@ fn read_board_from_ref(ref_name: &str, board_name: &str) -> Result<Board> {
     let board_file = format!("{}.board", board_name);
     let ref_path = format!("{}:{}", ref_name, board_file);
 
-    let output = Command::new("git")
+    let output = crate::util::git::git_command()
         .args(["show", &ref_path])
         .output()
         .context("failed to run git show")?;
@@ -615,7 +615,7 @@ pub fn run_merge_driver(args: &[String]) -> Result<()> {
         crate::storage::board_merge::BoardMerge::Conflict(ids) => {
             // Leave git's usual conflict markers in <ours> (a line merge), so
             // the user sees both sides instead of a file that silently kept ours.
-            let merged = Command::new("git")
+            let merged = crate::util::git::git_command()
                 .args(["merge-file", "-p", "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs])
                 .output()
                 .with_context(|| "cannot run git merge-file")?;

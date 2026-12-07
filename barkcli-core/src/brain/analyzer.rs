@@ -30,7 +30,7 @@ pub fn is_barkcli_repo(root: &Path) -> bool {
 }
 
 pub(crate) fn head_sha(root: &Path) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::util::git::git_command()
         .args(["rev-parse", "--short", "HEAD"])
         .current_dir(root)
         .output()
@@ -538,7 +538,7 @@ mod tests {
     }
 
     fn git(root: &Path, args: &[&str]) {
-        let ok = std::process::Command::new("git").args(args).current_dir(root).output().unwrap();
+        let ok = crate::util::git::git_command().args(args).current_dir(root).output().unwrap();
         assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
     }
 
@@ -622,7 +622,7 @@ mod tests {
         git(&root, &["add", "-A"]);
         git(&root, &["commit", "-qm", "init"]);
         let head = String::from_utf8(
-            std::process::Command::new("git").args(["rev-parse", "--short", "HEAD"]).current_dir(&root).output().unwrap().stdout,
+            crate::util::git::git_command().args(["rev-parse", "--short", "HEAD"]).current_dir(&root).output().unwrap().stdout,
         )
         .unwrap();
         let (nodes, _) = analyze_codebase_at(&root, "tasks");
