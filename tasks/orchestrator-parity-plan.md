@@ -30,10 +30,10 @@ Spec: `docs/specs/2026-12-07-orchestrator-parity-spec.md`. Branch: `feat/orchest
 - [ ] Checkpoint D: default local path unchanged, receipt verification against remote head
 
 ### Phase E — website rebuild (implementation this branch)
-- [ ] E1: Add landing data modules for new sections (board lanes, feedback loop, agents, mobile/cloud honesty)
-- [ ] E2: Rebuild homepage: hero + live board mockup, Features, Board, Feedback loop, Agents, Mobile, Cloud, Pricing, FAQ
-- [ ] E3: Keep SEO/AEO assets intact (metadata, JSON-LD, sitemap, llms.txt, ai.txt, pricing.md)
-- [ ] E4: Verify static export + generated facts, then merge to master
+- [x] E1: Add landing data modules for new sections (board lanes, feedback loop, agents, mobile/cloud honesty)
+- [x] E2: Rebuild homepage: hero + live board mockup, Features, Board, Feedback loop, Agents, Mobile, Cloud, Pricing, FAQ
+- [x] E3: Keep SEO/AEO assets intact (metadata, JSON-LD, sitemap, llms.txt, ai.txt, pricing.md)
+- [x] E4: Verify static export + generated facts, then merge to master
 
 ## Verification checkpoints
 - `cargo test --workspace`, `npm --prefix web test -- --run`
