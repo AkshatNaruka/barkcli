@@ -87,7 +87,29 @@ if tauri_conf.exists():
     data["version"] = ver
     tauri_conf.write_text(json.dumps(data, indent=2) + "\n")
     print(f"Updated desktop/tauri.conf.json to version {ver}")
+
+# Keep lockfiles aligned in the same commit; otherwise the published site and
+# local builds report a version older than the tag (docs-truth-sync invariant).
+for lockfile in ("Cargo.lock", "desktop/Cargo.lock"):
+    p = pathlib.Path(lockfile)
+    if not p.exists():
+        continue
+    txt = p.read_text()
+    txt, count = re.subn(
+        r'(name = "barkcli(?:-[a-z-]+)?"\nversion = ")[^"]+"',
+        rf'\g<1>{ver}"',
+        txt,
+    )
+    p.write_text(txt)
+    print(f"Updated {lockfile} ({count} packages) to version {ver}")
 PY
+
+# Regenerate published facts (llms.txt version, MCP tool count) from source so
+# a release bump never leaves stale AI-facing numbers on the marketing site.
+if command -v npm >/dev/null 2>&1 && [[ -f landing-next/package.json ]]; then
+  npm --prefix landing-next run gen:version
+  npm --prefix landing-next run gen:mcp
+fi
 
 # Generate release notes from git log
 CHANGELOG=$(git log "${LATEST_TAG}..HEAD" --pretty=format:"* %s (%h)" --no-merges)
@@ -102,7 +124,8 @@ echo "$CHANGELOG"
 git config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
 git config user.email "${GIT_AUTHOR_EMAIL:-github-actions[bot]@users.noreply.github.com}"
 
-git add barkcli-*/Cargo.toml desktop/Cargo.toml desktop/tauri.conf.json
+git add barkcli-*/Cargo.toml desktop/Cargo.toml desktop/tauri.conf.json \
+  Cargo.lock desktop/Cargo.lock landing-next/src/lib/version.ts landing-next/src/lib/mcp.ts
 if ! git diff --cached --quiet; then
   git commit -m "chore(release): bump version to ${NEXT_TAG} [skip ci]"
 fi
