@@ -20,13 +20,19 @@ fi
 
 echo "==> Waiting for the app daemon..."
 PORT=""
-for _ in $(seq 1 30); do
+for _ in $(seq 1 60); do
   if [[ -f .board/server-app.json ]]; then
     PORT="$(python3 -c 'import json;print(json.load(open(".board/server-app.json"))["port"])' 2>/dev/null || echo "")"
-    if [[ -n "$PORT" ]] && curl -fsS "http://127.0.0.1:${PORT}/api/ping" >/dev/null 2>&1; then
-      break
-    fi
   fi
+  # The desktop app can write its metadata into a different project root.
+  # Fall back to the port of the actual `barkcli serve --app` process.
+  if [[ -z "$PORT" ]]; then
+    PORT="$(for pid in $(pgrep -f 'barkcli serve --app' || true); do ps -o command= -p "$pid" 2>/dev/null; done | grep -o -- '--port [0-9]*' | awk '{print $2}' | head -1)"
+  fi
+  if [[ -n "$PORT" ]] && curl -fsS "http://127.0.0.1:${PORT}/api/ping" >/dev/null 2>&1; then
+    break
+  fi
+  PORT=""
   sleep 1
 done
 if [[ -z "$PORT" ]]; then
