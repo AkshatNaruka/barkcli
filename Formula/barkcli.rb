@@ -1,26 +1,26 @@
 class Barkcli < Formula
   desc "The management layer for AI agents — intent, plans, worktrees, test gate, merge train"
   homepage "https://github.com/AkshatNaruka/barkcli"
-  version "0.4.88"
+  version "0.4.89"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.88/barkcli-aarch64-apple-darwin.tar.gz"
-      sha256 "7b42d7c73caeeb450c567c49bc5325f0bb638abfc8491619d615e6ad627bfb74"
+      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.89/barkcli-aarch64-apple-darwin.tar.gz"
+      sha256 "e626ac6b5298844febdd42f2a58d773ce460ec1b44112bf55ef610745f95ff12"
     else
-      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.88/barkcli-x86_64-apple-darwin.tar.gz"
-      sha256 "0586caea4b3507858f4be157d7da656de91f957272e83ab35d88dd41e89c0e57"
+      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.89/barkcli-x86_64-apple-darwin.tar.gz"
+      sha256 "0675d5f2ef2bb4afae44d221db34933d23b897e88a8789bdda0352275d970806"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.88/barkcli-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "3acda257ae74c02d096fe9383e40dbd941fd84dec870f4c30755f4880f04fd29"
+      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.89/barkcli-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "85dcc3ec62f0281a9c2ca254dece2da5a702b7ef04b718f732092a84a31285e2"
     else
-      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.88/barkcli-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "8119a82d46ee627c9555f827664c45cf8abeba33f590f9421f5cfe2380c923c7"
+      url "https://github.com/AkshatNaruka/barkcli/releases/download/v0.4.89/barkcli-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "556f5a5cca637056d2bfafe148c91b00fb126e139566c6816dda9a5247b55d27"
     end
   end
 
