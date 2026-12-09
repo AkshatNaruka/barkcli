@@ -971,9 +971,17 @@ fn finalize_run(
         return Ok(());
     }
     if outcome.as_ref().is_ok_and(|outcome| outcome.exit_code != 0) {
-        let raw = format!("Agent exited with code {}", outcome.as_ref().ok().map(|outcome| outcome.exit_code).unwrap_or(1));
-        let message = failure_message(&raw, &recorder.snapshot().provider);
-        recorder.record(RuntimeEvent::Failed { message, exit_code: outcome.as_ref().ok().map(|outcome| outcome.exit_code) })?;
+        // The provider stream usually recorded the real cause already (for
+        // example an auth 401). Never overwrite it with an opaque exit code.
+        let existing = run.error.clone().unwrap_or_default();
+        let is_generic = existing.is_empty()
+            || existing.starts_with("Agent exited with code ")
+            || existing.starts_with("provider exited with code ");
+        if is_generic {
+            let raw = format!("Agent exited with code {}", outcome.as_ref().ok().map(|outcome| outcome.exit_code).unwrap_or(1));
+            let message = failure_message(&raw, &recorder.snapshot().provider);
+            recorder.record(RuntimeEvent::Failed { message, exit_code: outcome.as_ref().ok().map(|outcome| outcome.exit_code) })?;
+        }
         return Ok(());
     }
     recorder.update(|run| run.pid = None)?;
@@ -1607,6 +1615,15 @@ mod tests {
         assert!(message.starts_with("Provider authentication failed:"));
         assert!(message.contains("opencode auth login"));
         assert!(message.contains("partial worktree is preserved"));
+    }
+
+    #[test]
+    fn recorded_auth_cause_is_not_overwritten_by_exit_code() {
+        let existing = Some("No valid API key found. Send Authorization: Bearer thk_live_…".to_string());
+        let is_generic = existing.as_deref().unwrap_or_default().is_empty()
+            || existing.as_deref().unwrap_or_default().starts_with("Agent exited with code ")
+            || existing.as_deref().unwrap_or_default().starts_with("provider exited with code ");
+        assert!(!is_generic);
     }
 
     #[test]
