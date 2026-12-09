@@ -1,13 +1,13 @@
 [package]
 name = "barkcli-runtime"
 description = "barkcli native agent runtime: model providers, tools, OS sandbox and the turn/step loop on top of barkcli-kernel"
-version = "0.4.82"
+version = "0.4.83"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/AkshatNaruka/barkcli"
 
 [dependencies]
-barkcli-kernel = { path = "../barkcli-kernel", version = "0.4.82" }
+barkcli-kernel = { path = "../barkcli-kernel", version = "0.4.83" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

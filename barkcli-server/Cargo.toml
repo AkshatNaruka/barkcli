@@ -3,7 +3,7 @@ name = "barkcli-server"
 description = "Web server for barkcli — the management layer for AI agents, in the browser (Axum)"
 license = "MIT"
 authors = ["Akshat Naruka <narukaakshat@gmail.com>"]
-version = "0.4.82"
+version = "0.4.83"
 edition = "2021"
 repository = "https://github.com/AkshatNaruka/barkcli"
 homepage = "https://akshatnaruka.github.io/barkcli"
@@ -13,7 +13,7 @@ categories = ["command-line-utilities"]
 
 [dependencies]
 uuid = { version = "1", features = ["v4"] }
-barkcli-core = { path = "../barkcli-core", version = "0.4.82" }
+barkcli-core = { path = "../barkcli-core", version = "0.4.83" }
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
