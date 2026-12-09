@@ -178,6 +178,7 @@ impl AttemptRecord {
                 .unwrap_or_default();
             run.gate = Some(GateSummary {
                 passed: gate.passed,
+                level: None,
                 command: gate.command.clone(),
                 summary: gate.summary.clone(),
                 log_path: gate.log_path.clone(),

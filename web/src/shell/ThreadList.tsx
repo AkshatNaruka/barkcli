@@ -301,7 +301,7 @@ export function ThreadList({
                   <span className="thread-row-project">{name}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
-                  {thread.status_group === "failed" || thread.status_group === "blocked" || status.tone === "warning" ? (
+                  {status.label === "stalled" || (thread.last_event?.kind === "run_failed" && status.label !== "running") ? (
                     <span className="text-rose-400 font-medium inline-flex items-center gap-1">
                       <Icon name="warn" size={11} />
                       <span>Failed</span>

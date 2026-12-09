@@ -3238,7 +3238,17 @@ impl McpServer {
         let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
 
         let store = crate::memory::MemoryStore::open(&board_name)?;
-        let entries = store.recent(limit);
+        let entries = match args.get("tier").and_then(|v| v.as_str()) {
+            Some("working") | Some("Working") => store.by_tier(crate::memory::MemoryTier::Working),
+            Some("short_term") | Some("short-term") | Some("shortTerm") => {
+                store.by_tier(crate::memory::MemoryTier::ShortTerm)
+            }
+            Some("long_term") | Some("long-term") | Some("longTerm") => {
+                store.by_tier(crate::memory::MemoryTier::LongTerm)
+            }
+            Some("external") | Some("External") => store.by_tier(crate::memory::MemoryTier::External),
+            _ => store.recent(limit),
+        };
 
         let items: Vec<Value> = entries.iter().map(|e| {
             serde_json::json!({

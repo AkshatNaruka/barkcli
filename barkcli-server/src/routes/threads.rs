@@ -208,7 +208,10 @@ pub(crate) async fn update_thread_handler(
             changed = true;
         }
         if let Some(pinned) = req.pinned {
-            card.pinned = pinned;
+            if card.pinned != pinned {
+                card.pinned = pinned;
+                changed = true;
+            }
         }
         if let Some(settled) = req.settled {
             if settled && card.column != "done" {
@@ -327,7 +330,9 @@ pub(crate) async fn delete_thread_handler(
     if state.chat.lock().map(|chats| chats.contains_key(&card_id)).unwrap_or(false) {
         return Err(ServerError::bad("Stop the active reply before deleting this thread."));
     }
-    let runs = barkcli_core::runtime::RuntimeStore::from_project()
+    let (root, board_name) = resolve_thread_location(&card_id, params.name.as_deref())
+        .ok_or_else(|| ServerError::bad("thread not found"))?;
+    let runs = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .and_then(|store| store.list_runs(Some(&card_id)))
         .unwrap_or_default();
     if runs.iter().any(|run| {
@@ -335,8 +340,6 @@ pub(crate) async fn delete_thread_handler(
     }) {
         return Err(ServerError::bad("Stop the active build before deleting this thread."));
     }
-    let (root, board_name) = resolve_thread_location(&card_id, params.name.as_deref())
-        .ok_or_else(|| ServerError::bad("thread not found"))?;
     barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
         board.cards.retain(|card| card.id != card_id);
         Ok(())
@@ -720,6 +723,14 @@ pub(crate) async fn create_thread_handler(
             planner_threads_dir,
             "planner".to_string(),
         ) {
+            let message = error.message.to_lowercase();
+            if message.contains("already working")
+                || message.contains("auth")
+                || message.contains("api key")
+                || message.contains("401")
+            {
+                return Err(error);
+            }
             // A hard failure still yields something reviewable rather than a
             // dead thread; the user can Request Changes to refine it.
             let mut st = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
@@ -828,6 +839,16 @@ pub(crate) async fn post_thread_message_handler(
             threads_dir.clone(),
             "barkcli".to_string(),
         ) {
+            // A busy or unauthenticated provider is a real failure, not an
+            // occasion to fabricate a plan that never ran.
+            let message = error.message.to_lowercase();
+            if message.contains("already working")
+                || message.contains("auth")
+                || message.contains("api key")
+                || message.contains("401")
+            {
+                return Err(error);
+            }
             let mut planner = barkcli_core::agent::autopilot::AutopilotState::load(&board_name);
             if let Ok(proposal) = planner.propose(&board_name, &card_id, "barkcli (offline)") {
                 let event = barkcli_core::threads::ThreadEvent::new(&card_id,

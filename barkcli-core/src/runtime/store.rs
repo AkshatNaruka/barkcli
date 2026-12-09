@@ -292,12 +292,12 @@ pub struct RunRecorder {
 
 impl RunRecorder {
     pub fn record(&self, event: RuntimeEvent) -> Result<ThreadEvent> {
-        let mut run = self.run.lock().expect("run recorder poisoned");
+        let mut run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.store.record(&mut run, event)
     }
 
     pub fn snapshot(&self) -> RunRecord {
-        self.run.lock().expect("run recorder poisoned").clone()
+        self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Apply non-event fields such as worktree, pid, and head SHA.
@@ -305,7 +305,7 @@ impl RunRecorder {
     where
         F: FnOnce(&mut RunRecord),
     {
-        let mut run = self.run.lock().expect("run recorder poisoned");
+        let mut run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         update(&mut run);
         self.store.save_run(&run)?;
         Ok(run.clone())
@@ -320,7 +320,7 @@ impl RunRecorder {
         duration_ms: u64,
         status: impl Into<String>,
     ) -> Result<()> {
-        let mut run = self.run.lock().expect("run recorder poisoned");
+        let mut run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let run_id = run.id.clone();
         let trace = run.trace.get_or_insert_with(|| crate::runtime::trace::RunTrace::new(run_id));
         trace.add_span(phase, label, detail, start_ms, duration_ms, status);

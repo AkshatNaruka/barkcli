@@ -2,6 +2,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -680,7 +682,27 @@ impl RunHandle for CliHandle {
         if let Some(live) = &self.live {
             live.close();
         }
-        let _ = crate::agent::backend::kill_pid(self.pid);
+        // Signal the whole process group, not just the CLI leader: agents
+        // spawn children (shells, gate steps, MCP tools) that must die too.
+        #[cfg(unix)]
+        {
+            unsafe {
+                let _ = libc::kill(-(self.pid as libc::pid_t), libc::SIGTERM);
+            }
+            let pid = self.pid;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                unsafe {
+                    if libc::kill(-(pid as libc::pid_t), 0) == 0 {
+                        let _ = libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+                    }
+                }
+            });
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = crate::agent::backend::kill_pid(self.pid);
+        }
         Ok(())
     }
     fn wait(mut self: Box<Self>) -> Result<RunOutcome> {
@@ -715,11 +737,43 @@ fn spawn_cli_live(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dy
 /// closes after `g` of silence following a result with messages unanswered.
 fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: Option<std::time::Duration>) -> Result<Box<dyn RunHandle>> {
     let live_input = live_grace.is_some();
-    // Settings-driven environment: API keys and custom variables configured in
-    // the app must reach the agent process, otherwise those Settings panes
-    // would be decoration.
-    for (key, value) in crate::settings::load().env_for_runs() {
-        cmd.env(key, value);
+    // Settings-driven environment: only the selected provider's keys, and a
+    // small allowlist of harmless user overrides. A Claude run must never see
+    // OpenAI/Gemini keys, and a project must not inject LD_PRELOAD.
+    let settings = crate::settings::load();
+    let provider = req.provider.to_ascii_lowercase();
+    let model = req.model.as_deref().unwrap_or("").to_ascii_lowercase();
+    let wanted_key = if provider.contains("claude") || model.contains("claude") {
+        Some("ANTHROPIC_API_KEY")
+    } else if provider.contains("codex") || provider.contains("openai") || model.contains("gpt") || model.contains("codex") {
+        Some("OPENAI_API_KEY")
+    } else if provider.contains("gemini") || model.contains("gemini") {
+        Some("GEMINI_API_KEY")
+    } else if provider.contains("openrouter") || model.contains("openrouter") {
+        Some("OPENROUTER_API_KEY")
+    } else {
+        None
+    };
+    let allowed_user_key = |key: &str| {
+        let upper = key.to_ascii_uppercase();
+        !matches!(
+            upper.as_str(),
+            "PATH" | "LD_PRELOAD" | "LD_LIBRARY_PATH" | "DYLD_INSERT_LIBRARIES"
+                | "DYLD_LIBRARY_PATH" | "NODE_OPTIONS" | "RUSTFLAGS" | "HOME"
+        )
+    };
+    for (key, value) in settings.env_for_runs() {
+        if key.starts_with("ANTHROPIC_API_KEY")
+            || key.starts_with("OPENAI_API_KEY")
+            || key.starts_with("GEMINI_API_KEY")
+            || key.starts_with("OPENROUTER_API_KEY")
+        {
+            if wanted_key == Some(key.as_str()) {
+                cmd.env(key, value);
+            }
+        } else if allowed_user_key(&key) {
+            cmd.env(key, value);
+        }
     }
     cmd.current_dir(&req.cwd)
         .stdin(if live_input { Stdio::piped() } else { Stdio::null() })
@@ -727,6 +781,8 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
         .stderr(Stdio::piped());
 
     let raw_log = RawLog::new(req.raw_log_path.as_deref())?;
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = cmd
         .spawn()
         .with_context(|| format!("failed to start {}. Is it installed and authenticated?", req.provider))?;
@@ -863,18 +919,24 @@ impl RawLog {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).ok();
         }
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
+        #[cfg(unix)]
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let handle = options
             .open(path)
             .with_context(|| format!("failed to open raw provider log {}", path.display()))?;
-        Ok(Self(Some(Arc::new(Mutex::new(file)))))
+        Ok(Self(Some(Arc::new(Mutex::new(handle)))))
     }
 
     fn write_line(&self, line: &str) {
         if let Some(file) = &self.0 {
             if let Ok(mut file) = file.lock() {
-                let _ = writeln!(file, "{line}");
+                // Raw provider output can contain API keys from a CLI error.
+                // Keep the line for debugging, but redact secrets before disk.
+                let _ = writeln!(file, "{}", crate::util::redact::redact_text(line));
             }
         }
     }
@@ -1743,5 +1805,20 @@ for line in sys.stdin:
         let cause = error_message_from_raw(line).expect("auth error must be captured");
         assert!(cause.contains("No valid API key"));
         assert!(error_message_from_raw("assistant: the auth docs are useful").is_none());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn raw_log_is_0600_and_secrets_are_redacted() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("bark-rawlog-{}", uuid::Uuid::new_v4()));
+        let log = RawLog::new(Some(path.to_string_lossy().as_ref())).unwrap();
+        log.write_line("Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz1234");
+        drop(log);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("sk-abcdefghijklmnopqrstuvwxyz1234"));
+        std::fs::remove_file(path).ok();
     }
 }

@@ -294,8 +294,9 @@ pub(crate) fn apply_plan(
 ) -> Result<Vec<String>> {
 use crate::storage::board_file::read_board;
 
-    // Re-read for a fresh base (callers may hold a stale clone).
-    let base = read_board(board_name).unwrap_or_else(|_| board.clone());
+    // Re-read for a fresh base. Never fall back to a stale clone on a write
+    // path: that silently overwrites changes made since the plan was read.
+    let base = read_board(board_name)?;
     let mut board_mut = base.clone();
 
     // Update card with plan

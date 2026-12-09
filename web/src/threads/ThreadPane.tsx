@@ -594,7 +594,12 @@ export function ThreadPane({
             ?.slice(5);
           if (cardRole) setRole(cardRole);
         }
-        if (!data) setLoadError(!cached);
+        if (!data) {
+          // The thread was deleted or moved. A cached detail must not leave
+          // a blank pane with no explanation.
+          threadDetailCache.delete(key);
+          setLoadError(true);
+        }
       })
       .catch(() => {
         if (!cancelled && !threadDetailCache.has(key)) setLoadError(true);
@@ -1122,10 +1127,20 @@ export function ThreadPane({
     if (wasBusyRef.current && !isNowBusy && queuedMessages.length > 0 && threadId) {
       const next = queuedMessages[0];
       setQueuedMessages((prev) => prev.slice(1));
-      void postThreadMessage(threadId, next.text, { board: boardName }).then(() => {
+      // A queued prompt must start a turn, not just append a user row that
+      // nothing answers. Use the same chat path as sending normally.
+      void startThreadChat(threadId, {
+        text: next.text,
+        provider: agent.backend === "claude" ? "claude-code" : agent.backend,
+        model: model.trim() || undefined,
+        board: boardName,
+      }).then(() => {
         void fetchThread(threadId, boardName).then((updated) => {
           if (updated) setThread(updated);
         });
+      }).catch(() => {
+        setQueuedMessages((prev) => [next, ...prev]);
+        setSendError("Queued message could not be sent. It was restored to the queue.");
       });
     }
     wasBusyRef.current = isNowBusy;
@@ -2269,7 +2284,12 @@ export function ThreadPane({
             if (!target) return;
             setQueuedMessages((prev) => prev.filter((m) => m.id !== id));
             if (threadId) {
-              void postThreadMessage(threadId, target.text, { board: boardName }).then(() => {
+              void startThreadChat(threadId, {
+                text: target.text,
+                provider: agent.backend === "claude" ? "claude-code" : agent.backend,
+                model: model.trim() || undefined,
+                board: boardName,
+              }).then(() => {
                 void fetchThread(threadId, boardName).then((next) => {
                   if (next) setThread(next);
                 });
@@ -2304,7 +2324,11 @@ export function ThreadPane({
           attachments={attachments}
           onAttachmentsChange={setAttachments}
           onSubmit={handleSendMessage}
-          showSuggestions={!latestRun?.error}
+          showSuggestions={
+            !latestRun?.error &&
+            !sendError &&
+            !displayEvents.some((event) => event.kind === "run_failed" && (!event.run_id || event.run_id.startsWith("chat_")))
+          }
           onQueue={() => {
             const text = input.trim();
             if (!text) return;

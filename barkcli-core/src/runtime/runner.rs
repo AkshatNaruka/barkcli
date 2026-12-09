@@ -21,7 +21,7 @@ use crate::receipt::{
     AgentEvidence, DiffEvidence, GateEvidence, WorkspaceEvidence,
 };
 use crate::storage::board_dir::find_project_root;
-use crate::storage::board_file::{read_board, update_board};
+use crate::storage::board_file::{read_board, read_board_at, update_board, update_board_at};
 use crate::storage::config_store::read_config;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -210,7 +210,15 @@ impl RunService {
             }
         }
 
-        let board = read_board(&self.board_name)
+        // Board files are project-scoped. A cross-project thread constructs this
+        // service with that project's root, so read/write the board there —
+        // never the ambient current checkout's board.
+        let board_root = self
+            .store()
+            .board_dir()
+            .parent()
+            .context("runtime store has no project root")?;
+        let board = read_board_at(board_root, &self.board_name)
             .with_context(|| format!("board '{}' could not be read", self.board_name))?;
         let card = board
             .cards
@@ -503,7 +511,14 @@ impl RunService {
             .gate
             .as_ref()
             .ok_or_else(|| anyhow!("run has no gate verdict; run the gate before merging"))?;
-        if !gate.verified() || run.status != RunStatus::Passed {
+        if !gate.verified()
+            || run.status != RunStatus::Passed
+            || !matches!(
+                gate.level,
+                Some(crate::agent::gate::VerificationLevel::V2Tested)
+                    | Some(crate::agent::gate::VerificationLevel::V3Proven)
+            )
+        {
             return Err(anyhow!("Run real checks on the current revision before merging. Missing, skipped, or historical check results are not verification."));
         }
         let review = crate::review::ReviewStore::from_project()?.load(&run.id)?;
@@ -548,6 +563,9 @@ impl RunService {
                     Some(scan)
                 }
                 Err(err) => {
+                    if config.guard.block {
+                        return Err(anyhow!("guard could not scan the branch: {err}; blocking merge as configured"));
+                    }
                     eprintln!("guard: skipped ({err})");
                     None
                 }
@@ -623,7 +641,13 @@ impl RunService {
         let _ = release_worktree(&slug, true);
         let board_name = self.board_name.clone();
         let card_id = run.card_id.clone();
-        let _ = update_board(&board_name, |board| {
+        let board_root = self
+            .store()
+            .board_dir()
+            .parent()
+            .context("runtime store has no project root")?
+            .to_path_buf();
+        let _ = update_board_at(&board_root, &board_name, |board| {
             if let Some(card) = board.cards.iter_mut().find(|card| card.id == card_id) {
                 card.column = "done".into();
                 card.touch();
@@ -1060,7 +1084,12 @@ fn finalize_run(
     let run_id = recorder.snapshot().id;
     recorder.record(gate_event(&recorder.snapshot(), gate))?;
     if matches!(recorder.snapshot().status, RunStatus::Passed | RunStatus::NotVerified) {
-        let _ = update_board(&board_name, |board| {
+        let board_root = store
+            .board_dir()
+            .parent()
+            .context("runtime store has no project root")?
+            .to_path_buf();
+        let _ = update_board_at(&board_root, &board_name, |board| {
             if let Some(card) = board.cards.iter_mut().find(|card| card.id == card_id) {
                 card.column = "review".into();
                 card.touch();
@@ -1181,8 +1210,21 @@ struct GateOutcome {
 }
 
 fn check_event(run: &RunRecord, outcome: CheckOutcome, command: Option<String>, summary: String, log_path: Option<String>, exit_code: Option<i32>) -> RuntimeEvent {
+    // Only a detected test command that actually ran can produce V2. A
+    // build/lint-only command is V1 and must never authorize a merge.
+    let level = if outcome == CheckOutcome::Passed {
+        let lower = command.as_deref().unwrap_or("").to_ascii_lowercase();
+        if ["test", "vitest", "pytest", "jest", "cargo nextest"].iter().any(|t| lower.contains(t)) {
+            Some(crate::agent::gate::VerificationLevel::V2Tested)
+        } else {
+            Some(crate::agent::gate::VerificationLevel::V1Built)
+        }
+    } else {
+        Some(crate::agent::gate::VerificationLevel::V0Unverified)
+    };
     RuntimeEvent::Gate {
         passed: outcome == CheckOutcome::Passed,
+        level,
         command,
         summary,
         log_path,
@@ -1352,7 +1394,7 @@ fn write_merge_receipt(
     head_sha: Option<String>,
     guard_scan: Option<&(DiffSet, GuardReport)>,
 ) -> Result<receipt::Receipt> {
-    let board = read_board(board_name)?;
+    let board = read_board_at(root, board_name)?;
     let card = board
         .find_card(&run.card_id)
         .ok_or_else(|| anyhow!("card `{}` not found", run.card_id))?;
@@ -1500,6 +1542,7 @@ mod tests {
     fn gate_evidence_from_summary_maps_fields() {
         let summary = GateSummary {
             passed: true,
+                level: None,
             command: Some("cargo test".into()),
             summary: Some("ok".into()),
             log_path: Some("gate.log".into()),
@@ -1523,6 +1566,7 @@ mod tests {
     fn legacy_gate_boolean_without_evidence_is_not_verified() {
         let summary = GateSummary {
             passed: true,
+                level: None,
             command: Some("cargo test".into()),
             summary: Some("ok".into()),
             log_path: None,

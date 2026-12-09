@@ -45,8 +45,8 @@ export const DEFAULT_MCP_SERVERS: McpServerConfig[] = [
     name: "Filesystem",
     transport: "stdio",
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "."],
-    enabled: true,
+    args: ["-y", "@modelcontextprotocol/server-filesystem@2025.11.25", "."],
+    enabled: false,
     description: "Read, write, search, and manage repository files safely",
   },
   {
@@ -64,8 +64,8 @@ export const DEFAULT_MCP_SERVERS: McpServerConfig[] = [
     name: "Knowledge Graph Memory",
     transport: "stdio",
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-memory"],
-    enabled: true,
+    args: ["-y", "@modelcontextprotocol/server-memory@2025.9.29"],
+    enabled: false,
     description: "Persistent cross-session entity memory and relationship graphs",
   },
   {

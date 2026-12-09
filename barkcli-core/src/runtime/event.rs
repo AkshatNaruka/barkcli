@@ -83,6 +83,10 @@ pub struct GateSummary {
     /// Missing on legacy records. A historical boolean alone never authorizes a merge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verification: Option<CheckVerification>,
+    /// Verification level from gate v2. Legacy records without this field are
+    /// never enough to authorize a merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<crate::agent::gate::VerificationLevel>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -545,6 +549,7 @@ impl RunRecord {
             }
             RuntimeEvent::Gate {
                 passed,
+                level,
                 command,
                 summary,
                 log_path,
@@ -552,6 +557,7 @@ impl RunRecord {
             } => {
                 self.gate = Some(GateSummary {
                     passed: *passed,
+                    level: *level,
                     command: command.clone(),
                     summary: Some(summary.clone()),
                     log_path: log_path.clone(),
@@ -718,6 +724,8 @@ pub enum RuntimeEvent {
     Gate {
         #[serde(default)]
         passed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<crate::agent::gate::VerificationLevel>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,
         #[serde(default)]

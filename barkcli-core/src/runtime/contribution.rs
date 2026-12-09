@@ -578,6 +578,7 @@ mod tests {
         let mut root = run("run_root", "agent-a");
         root.gate = Some(crate::runtime::event::GateSummary {
             passed: true,
+                level: None,
             command: None,
             summary: None,
             log_path: None,
@@ -588,6 +589,7 @@ mod tests {
         child.add_parent("run_root").unwrap();
         child.gate = Some(crate::runtime::event::GateSummary {
             passed: true,
+                level: None,
             command: None,
             summary: None,
             log_path: None,
@@ -610,6 +612,7 @@ mod tests {
         let mut result = run("run_result", "agent-a");
         result.gate = Some(crate::runtime::event::GateSummary {
             passed: true,
+                level: None,
             command: None,
             summary: None,
             log_path: None,

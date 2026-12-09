@@ -95,26 +95,42 @@ pub(crate) fn broadcast_contribution(
 }
 
 pub(crate) fn reconcile_runtime_runs() {
-    let Ok(store) = barkcli_core::runtime::RuntimeStore::from_project() else {
-        return;
-    };
-    for mut run in store.list_runs(None).unwrap_or_default() {
-        if run.status.is_terminal() {
+    // The thread navigator is global: reconcile runs in the open project and
+    // every recent project, otherwise a cross-project run stays "running"
+    // forever after a restart.
+    let mut roots = vec![std::env::current_dir().unwrap_or_default()];
+    roots.extend(crate::recent_projects::read_desktop_recent_project_roots());
+    let mut seen = std::collections::HashSet::new();
+    for root in roots {
+        if !seen.insert(root.clone()) {
             continue;
         }
-        let alive = run
-            .pid
-            .map(barkcli_core::agent::backend::pid_alive)
-            .unwrap_or(false);
-        if alive {
+        let Ok(store) = barkcli_core::runtime::RuntimeStore::from_project_root(&root) else {
             continue;
+        };
+        for mut run in store.list_runs(None).unwrap_or_default() {
+            if run.status.is_terminal() {
+                continue;
+            }
+            // Waiting / needs-review runs are deliberately idle: no process is
+            // expected. A restart must not turn a pending approval into a crash.
+            if matches!(run.status.as_str(), "waiting" | "needs_review") {
+                continue;
+            }
+            let alive = run
+                .pid
+                .map(barkcli_core::agent::backend::pid_alive)
+                .unwrap_or(false);
+            if alive {
+                continue;
+            }
+            run.status = barkcli_core::runtime::RunStatus::Interrupted;
+            run.ended_at = Some(chrono::Utc::now());
+            if run.error.is_none() {
+                run.error = Some("Interrupted while the server was offline".into());
+            }
+            let _ = store.save_run(&run);
         }
-        run.status = barkcli_core::runtime::RunStatus::Interrupted;
-        run.ended_at = Some(chrono::Utc::now());
-        if run.error.is_none() {
-            run.error = Some("Interrupted while the server was offline".into());
-        }
-        let _ = store.save_run(&run);
     }
 }
 

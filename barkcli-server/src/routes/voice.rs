@@ -97,7 +97,7 @@ pub(crate) async fn voice_status_handler(
 
     let supported = is_macos && has_recorder;
 
-    let guard = state.voice_recording.lock().unwrap();
+    let guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (recording, duration_secs) = match &*guard {
         Some(rec) => (true, rec.started_at.elapsed().as_secs()),
         None => (false, 0),
@@ -152,7 +152,7 @@ pub(crate) async fn voice_start_handler(
         }
     };
 
-    let mut guard = state.voice_recording.lock().unwrap();
+    let mut guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(mut prev) = guard.take() {
         let _ = prev.child.kill();
         let _ = std::fs::remove_file(&prev.wav_path);
@@ -174,7 +174,7 @@ pub(crate) async fn voice_stop_handler(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<VoiceTranscribeResponse>, ServerError> {
     let rec = {
-        let mut guard = state.voice_recording.lock().unwrap();
+        let mut guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.take()
     };
 
@@ -211,7 +211,7 @@ pub(crate) async fn voice_stop_handler(
 pub(crate) async fn voice_cancel_handler(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let mut guard = state.voice_recording.lock().unwrap();
+    let mut guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(mut rec) = guard.take() {
         let _ = rec.child.kill();
         let _ = std::fs::remove_file(&rec.wav_path);

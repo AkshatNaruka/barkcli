@@ -362,6 +362,18 @@ describe("ThreadPane", () => {
     expect(screen.queryByRole("button", { name: "Add regression test" })).not.toBeInTheDocument();
   });
 
+  it("shows a clear error when a cached thread was deleted", async () => {
+    api.fetchThread.mockResolvedValue(detail);
+    const first = render(<ThreadPane threadId={detail.id} />);
+    await screen.findByText("Static demo hosting");
+    first.unmount();
+
+    clearThreadDetailCache();
+    api.fetchThread.mockResolvedValue(null);
+    render(<ThreadPane threadId={detail.id} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load this thread/i);
+  });
+
   it("leaves Details closed when a run starts working", async () => {
     const active = { ...run, status: "running", gate: undefined };
     api.fetchThread.mockResolvedValue({ ...detail, runs: [active] });

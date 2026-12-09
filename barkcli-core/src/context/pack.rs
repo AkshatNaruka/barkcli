@@ -1629,7 +1629,8 @@ mod tests {
             let mut run = store.create_run(&start).unwrap();
             run.title = Some(title.into());
             run.author = Some("agent-a".into());
-            run.gate = Some(GateSummary { passed: true, command: Some("cargo test".into()), summary: None,
+            run.gate = Some(GateSummary { level: None, passed: true,
+                command: Some("cargo test".into()), summary: None,
                 log_path: None, finished_at: chrono::Utc::now(), verification: None });
             if verified {
                 run.add_verification("agent-b", true, None).unwrap();
