@@ -349,6 +349,19 @@ describe("ThreadPane", () => {
     expect(screen.getByTestId("thread-composer")).toHaveValue("Add regression test");
   });
 
+  it("hides code-fix suggestions and explains auth failures", async () => {
+    const failed = {
+      ...run,
+      status: "failed" as const,
+      error: "No valid API key found. Send Authorization: Bearer thk_live_…",
+    };
+    api.fetchThread.mockResolvedValue({ ...detail, runs: [failed] });
+
+    render(<ThreadPane threadId={detail.id} />);
+    expect(await screen.findByText(/provider sign-in problem/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add regression test" })).not.toBeInTheDocument();
+  });
+
   it("leaves Details closed when a run starts working", async () => {
     const active = { ...run, status: "running", gate: undefined };
     api.fetchThread.mockResolvedValue({ ...detail, runs: [active] });

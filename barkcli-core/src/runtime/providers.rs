@@ -98,6 +98,12 @@ fn auth_state(id: &str) -> Option<bool> {
     }
 }
 
+/// Public auth hint used by run failure messages so the UI can tell the user
+/// exactly how to fix an authentication failure instead of offering code fixes.
+pub fn auth_hint_for(id: &str) -> Option<String> {
+    auth_metadata(id).1
+}
+
 fn auth_metadata(id: &str) -> (Option<String>, Option<String>) {
     match id {
         "opencode" => (
@@ -644,6 +650,10 @@ struct CliHandle {
     provider: String,
     pid: u32,
     interrupted: Arc<AtomicBool>,
+    /// First structured failure seen in the stream (for example a 401 with an
+    /// auth hint). Kept so a non-zero exit can report the *cause*, not just
+    /// "provider exited with code 1".
+    first_error: Arc<Mutex<Option<String>>>,
     join: Option<thread::JoinHandle<Result<RunOutcome>>>,
     /// Present only for providers started with a live input channel.
     live: Option<Arc<crate::runtime::live::LiveInput>>,
@@ -752,16 +762,19 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
     });
     let interrupted = Arc::new(AtomicBool::new(false));
     let interrupted_for_thread = interrupted.clone();
+    let first_error = Arc::new(Mutex::new(None));
     let run_id = req.run_id.clone();
     let sink_for_wait = sink.clone();
 
+    let first_error_for_stdout = first_error.clone();
+    let first_error_for_stderr = first_error.clone();
     let stdout_reader = if let Some(stdout) = stdout {
         let sink = sink.clone();
         let raw_log = raw_log.clone();
         let live = live.clone();
         thread::Builder::new()
             .name(format!("{run_id}-stdout"))
-            .spawn(move || read_stream(stdout, sink, raw_log, false, live))
+            .spawn(move || read_stream(stdout, sink, raw_log, false, live, first_error_for_stdout))
             .ok()
     } else { None };
     let stderr_reader = if let Some(stderr) = stderr {
@@ -769,11 +782,12 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
         let raw_log = raw_log.clone();
         thread::Builder::new()
             .name(format!("{run_id}-stderr"))
-            .spawn(move || read_stream(stderr, sink, raw_log, true, None))
+            .spawn(move || read_stream(stderr, sink, raw_log, true, None, first_error_for_stderr))
             .ok()
     } else { None };
 
     let live_for_wait = live.clone();
+    let first_error_for_wait = first_error.clone();
     let join = thread::Builder::new()
         .name(format!("{run_id}-wait"))
         .spawn(move || -> Result<RunOutcome> {
@@ -804,8 +818,16 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
                     session_id: None,
                 });
             } else {
+                // The streamed provider error is the real cause. Keep it so
+                // the run record and UI can offer a recovery action instead
+                // of an opaque "Build failed".
+                let cause = first_error_for_wait
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+                    .unwrap_or_else(|| format!("provider exited with code {exit_code}"));
                 sink_for_wait(RuntimeEvent::Failed {
-                    message: format!("provider exited with code {exit_code}"),
+                    message: cause,
                     exit_code: Some(exit_code),
                 });
             }
@@ -823,6 +845,7 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
         run_id: req.run_id,
         pid,
         interrupted,
+        first_error,
         join: Some(join),
         live,
     }))
@@ -863,6 +886,7 @@ fn read_stream<R: std::io::Read>(
     raw_log: RawLog,
     is_stderr: bool,
     live: Option<Arc<crate::runtime::live::LiveInput>>,
+    first_error: Arc<Mutex<Option<String>>>,
 ) {
     let reader = BufReader::new(reader);
     for line in reader.lines().map_while(Result::ok) {
@@ -879,6 +903,14 @@ fn read_stream<R: std::io::Read>(
             continue;
         }
         for event in normalize_line(trimmed) {
+            if let RuntimeEvent::Failed { message, .. } = &event {
+                let mut slot = first_error
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if slot.is_none() {
+                    *slot = Some(message.clone());
+                }
+            }
             sink(event);
         }
         if let Some(live) = &live {

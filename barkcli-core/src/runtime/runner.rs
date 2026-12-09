@@ -195,6 +195,21 @@ impl RunService {
             }
         }
 
+        // Preflight authentication before acquiring a worktree. A provider we
+        // *know* is not signed in must fail with a hint, not build a worktree
+        // and then die with an opaque exit code.
+        if let Some(provider) = request.provider.as_deref().filter(|value| !value.trim().is_empty()) {
+            if let Some(adapter) = crate::runtime::provider::ProviderRegistry::standard().get(provider) {
+                let status = adapter.probe();
+                if status.available && status.authenticated == Some(false) {
+                    let hint = status.auth_hint.clone().unwrap_or_else(|| {
+                        "Sign in to the selected provider or choose a model you can access.".into()
+                    });
+                    anyhow::bail!("Provider authentication required: {hint}");
+                }
+            }
+        }
+
         let board = read_board(&self.board_name)
             .with_context(|| format!("board '{}' could not be read", self.board_name))?;
         let card = board
@@ -894,6 +909,33 @@ fn merge_run_skills(
     merged
 }
 
+/// Turn a raw provider failure into a message that tells the user what to do
+/// next. Auth failures are never reported as code failures.
+pub(crate) fn failure_message(raw: &str, provider: &str) -> String {
+    let lower = raw.to_lowercase();
+    let is_auth = [
+        "api key",
+        "invalid_api_key",
+        "unauthorized",
+        "401",
+        "authentication",
+        "authenticate",
+        "sign in",
+        "signed in",
+        "not signed",
+        "auth",
+        "token expired",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    if is_auth {
+        let hint = crate::runtime::providers::auth_hint_for(provider)
+            .unwrap_or_else(|| "Sign in to the selected provider or choose a model you can access.".to_string());
+        return format!("Provider authentication failed: {raw}. {hint} Then retry — your partial worktree is preserved.");
+    }
+    format!("{raw}. Your partial worktree is preserved; fix the cause, then retry.")
+}
+
 fn finalize_run(
     store: RuntimeStore,
     recorder: Arc<RunRecorder>,
@@ -913,8 +955,9 @@ fn finalize_run(
         return Ok(());
     }
     if let Err(error) = outcome {
+        let message = failure_message(&error.to_string(), &recorder.snapshot().provider);
         recorder.record(RuntimeEvent::Failed {
-            message: error.to_string(),
+            message,
             exit_code: None,
         })?;
         record_terminal_session(
@@ -928,7 +971,9 @@ fn finalize_run(
         return Ok(());
     }
     if outcome.as_ref().is_ok_and(|outcome| outcome.exit_code != 0) {
-        recorder.record(RuntimeEvent::Failed { message: "The agent exited unsuccessfully. Its partial worktree is preserved.".into(), exit_code: outcome.as_ref().ok().map(|outcome| outcome.exit_code) })?;
+        let raw = format!("Agent exited with code {}", outcome.as_ref().ok().map(|outcome| outcome.exit_code).unwrap_or(1));
+        let message = failure_message(&raw, &recorder.snapshot().provider);
+        recorder.record(RuntimeEvent::Failed { message, exit_code: outcome.as_ref().ok().map(|outcome| outcome.exit_code) })?;
         return Ok(());
     }
     recorder.update(|run| run.pid = None)?;
@@ -1551,5 +1596,23 @@ mod tests {
         assert_eq!(entry.matched_card_ids, vec!["card-1"]);
         assert!(entry.summary.as_deref().unwrap_or("").contains("Ship the real app"));
         assert!(entry.prompt.as_deref().unwrap_or("").contains("Ship the real app"));
+    }
+
+    #[test]
+    fn auth_failure_is_actionable_not_a_code_failure() {
+        let message = failure_message(
+            "No valid API key found. Send Authorization: Bearer thk_live_… with your full key.",
+            "opencode",
+        );
+        assert!(message.starts_with("Provider authentication failed:"));
+        assert!(message.contains("opencode auth login"));
+        assert!(message.contains("partial worktree is preserved"));
+    }
+
+    #[test]
+    fn generic_failure_keeps_the_original_cause() {
+        let message = failure_message("Agent exited with code 2", "opencode");
+        assert!(message.contains("Agent exited with code 2"));
+        assert!(!message.contains("authentication failed"));
     }
 }

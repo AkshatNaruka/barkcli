@@ -28,7 +28,12 @@ export function runLabel(run: RunRecord): string {
   if (run.status === "queued") return "Queued";
   if (run.status === "starting") return "Starting";
   if (run.gate) return checkState(run.gate).label;
-  if (run.status === "failed") return "Build failed";
+  if (run.status === "failed") {
+    if (/api key|invalid_api_key|unauthori[sz]ed|401|authentication|sign in|auth/i.test(run.error || "")) {
+      return "Sign-in required";
+    }
+    return "Build failed";
+  }
   if (run.status === "running") return "Building";
   return "Not verified";
 }

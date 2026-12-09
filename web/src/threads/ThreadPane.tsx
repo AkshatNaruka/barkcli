@@ -2231,7 +2231,7 @@ export function ThreadPane({
                 {canRetry ? (
                   <button className="thread-statusbar-action" disabled={startingRun} onClick={() => handleStartRun(latestRun!.id)}>
                     <Icon name="refresh" size={12} />
-                    <span>Retry</span>
+                    <span>{/api key|invalid_api_key|unauthori[sz]ed|401|authentication|sign in|auth/i.test(latestRun!.error || "") ? "Retry after sign-in" : "Retry"}</span>
                   </button>
                 ) : null}
               </div>
@@ -2239,9 +2239,15 @@ export function ThreadPane({
           );
         })()}
         {latestRun?.error && !activeRun && !chatBusy && (
-          <p className="composer-error" role="alert">
-            {latestRun.error}
-          </p>
+          <div className="composer-error" role="alert">
+            <p>{latestRun.error}</p>
+            {/api key|invalid_api_key|unauthori[sz]ed|401|authentication|sign in|auth/i.test(latestRun.error) && (
+              <p className="mt-1 text-muted">
+                This is a provider sign-in problem, not a code failure. Sign in to the selected
+                provider (or choose a model you can access), then retry. Your worktree is preserved.
+              </p>
+            )}
+          </div>
         )}
         {newOutput && (
           <button
@@ -2298,7 +2304,7 @@ export function ThreadPane({
           attachments={attachments}
           onAttachmentsChange={setAttachments}
           onSubmit={handleSendMessage}
-          showSuggestions={true}
+          showSuggestions={!latestRun?.error}
           onQueue={() => {
             const text = input.trim();
             if (!text) return;
