@@ -58,6 +58,7 @@ project/
   - The repository includes a post-commit hook (`scripts/post_commit_update_app.sh` installed into `.git/hooks/post-commit` via `bash scripts/install-hooks.sh` or `npm run app:install-hooks`) that automatically rebuilds, deploys, and verifies `/Applications/Bark.app` upon commit when app-related files change.
   - Agents committing app changes must ensure this deployment step runs and succeeds (either automatically via the post-commit hook or explicitly via `bash scripts/deploy_mac_app.sh` / `npm run app:update`).
   - To bypass the auto-update during fast rebase or non-app commits, set `BARK_NO_AUTO_UPDATE=1`.
+  - For hands-on testing, run `bash scripts/verify_local_app.sh` after a change: it rebuilds/deploys `/Applications/Bark.app`, waits for the daemon, pings `/api/ping`, and smoke-tests the MCP server (`initialize`, `tools/list`, `health`). Use `--no-deploy` to test an already-running app. barkcli's MCP server is registered with this workspace as `barkcli` (`<repo>/target/release/barkcli mcp`); call its tools for end-to-end checks instead of only reading files.
 
 ## Documentation, README & Public Website Rule (MANDATORY FOR AGENTS)
 

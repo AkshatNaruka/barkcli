@@ -13,6 +13,7 @@
     "docs:gen-cli": "cd docs && node scripts/gen-cli-docs.mjs",
     "docs:start": "cd docs && npm run start",
     "app:update": "bash scripts/deploy_mac_app.sh",
+    "app:verify": "bash scripts/verify_local_app.sh",
     "app:install-hooks": "bash scripts/install-hooks.sh"
   }
 }
