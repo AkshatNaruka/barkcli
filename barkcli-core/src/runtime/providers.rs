@@ -880,6 +880,30 @@ impl RawLog {
     }
 }
 
+/// Extract a provider error from a raw stdout/stderr line before protocol
+/// normalization. Some CLIs write auth failures to stderr as JSON; skipping
+/// that path used to turn a clear 401 into an opaque "exited with code 1".
+fn error_message_from_raw(line: &str) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<Value>(line) {
+        if let Some(message) = value
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .or_else(|| value.get("message").and_then(Value::as_str))
+            .or_else(|| value.get("error").and_then(Value::as_str))
+        {
+            let lower = message.to_lowercase();
+            if ["api key", "unauthorized", "401", "invalid_api_key", "auth", "sign in"].iter().any(|term| lower.contains(term)) {
+                return Some(message.to_string());
+            }
+        }
+    }
+    let lower = line.to_lowercase();
+    if ["no valid api key", "invalid_api_key", "unauthorized", "401 unauthorized"].iter().any(|term| lower.contains(term)) {
+        return Some(line.trim().to_string());
+    }
+    None
+}
+
 fn read_stream<R: std::io::Read>(
     reader: R,
     sink: EventSink,
@@ -895,6 +919,17 @@ fn read_stream<R: std::io::Read>(
             continue;
         }
         raw_log.write_line(trimmed);
+        // Capture auth/API-key errors from stderr as well as the normalized
+        // stdout stream. A CLI that fails before a protocol event still gives
+        // us a cause the UI can act on.
+        if let Some(cause) = error_message_from_raw(trimmed) {
+            let mut slot = first_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if slot.is_none() {
+                *slot = Some(cause);
+            }
+        }
         if is_stderr {
             sink(RuntimeEvent::Log {
                 level: "stderr".into(),
@@ -1700,5 +1735,13 @@ for line in sys.stdin:
         let msg = err.to_string();
         assert!(msg.contains("not yet runnable") || msg.contains("Aider"), "unexpected: {msg}");
         assert!(status.detail.as_deref().unwrap_or("").contains("Probe-only") || !provider.capabilities().headless);
+    }
+
+    #[test]
+    fn auth_error_on_stderr_is_recognized_as_a_cause() {
+        let line = r#"{"type":"error","error":{"type":"provider.auth","message":"No valid API key found. Send Authorization: Bearer thk_live_… with your full key.","status":401}}"#;
+        let cause = error_message_from_raw(line).expect("auth error must be captured");
+        assert!(cause.contains("No valid API key"));
+        assert!(error_message_from_raw("assistant: the auth docs are useful").is_none());
     }
 }

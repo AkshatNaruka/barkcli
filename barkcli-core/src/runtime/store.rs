@@ -203,6 +203,18 @@ impl RuntimeStore {
                 }
             }
         }
+        // Providers emit a failure on the stream and again with the exit code.
+        // Keep the first cause; a duplicate would show two misleading
+        // "Run failed" rows for the same problem.
+        if let RuntimeEvent::Failed { message, .. } = &event {
+            let existing = run.error.clone().unwrap_or_default();
+            if !existing.is_empty() && (existing == *message || existing.contains(message.as_str())) {
+                event = RuntimeEvent::Log {
+                    level: "info".into(),
+                    message: format!("Duplicate failure suppressed: {message}"),
+                };
+            }
+        }
         run.apply(&event);
         let author = run
             .agent_id
