@@ -59,6 +59,7 @@ project/
   - Agents committing app changes must ensure this deployment step runs and succeeds (either automatically via the post-commit hook or explicitly via `bash scripts/deploy_mac_app.sh` / `npm run app:update`).
   - To bypass the auto-update during fast rebase or non-app commits, set `BARK_NO_AUTO_UPDATE=1`.
   - For hands-on testing, run `bash scripts/verify_local_app.sh` after a change: it rebuilds/deploys `/Applications/Bark.app`, waits for the daemon, pings `/api/ping`, and smoke-tests the MCP server (`initialize`, `tools/list`, `health`). Use `--no-deploy` to test an already-running app. barkcli's MCP server is registered with this workspace as `barkcli` (`<repo>/target/release/barkcli mcp`); call its tools for end-to-end checks instead of only reading files.
+  - **Size budget:** the release CLI binary must stay under **15 MiB**. Run `bash scripts/check_binary_size.sh`; CI enforces the same gate. The release profile in `Cargo.toml` keeps all features and `panic="unwind"`, with debug info externalized to dSYM/PDB. `opt-level="s"`, fat LTO, codegen-units=1. Release builds take ~3 min; dev/test profiles are unchanged. For local disk cleanup only, `cargo clean` removes the large build cache (not shipped; design: `docs/superpowers/specs/2026-12-09-lightweight-release-profile-design.md`).
 
 ## Documentation, README & Public Website Rule (MANDATORY FOR AGENTS)
 

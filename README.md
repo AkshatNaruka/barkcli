@@ -173,6 +173,8 @@ Try it live without installing — [**the Web demo**](https://akshatnaruka.githu
 
 ## Install
 
+One Rust binary contains the CLI, TUI, web server, MCP/ACP server, and every optional subsystem. The release binary is kept under **15 MiB** by the verified release profile (all features, `panic="unwind"`, debug info in a separate dSYM/PDB); `bash scripts/check_binary_size.sh` enforces the budget. A typical release archive is ~6 MB compressed. Source: [size design](docs/superpowers/specs/2026-12-09-lightweight-release-profile-design.md).
+
 ### One-liner (macOS & Linux)
 
 ```bash

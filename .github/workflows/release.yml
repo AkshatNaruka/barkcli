@@ -91,7 +91,14 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -e
+          # `packed` split-debuginfo is macOS/Windows-only.
+          case "${{ matrix.target }}" in
+            *linux*) export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off ;;
+          esac
+          cargo build --release --target ${{ matrix.target }}
 
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
@@ -126,6 +133,15 @@ jobs:
           path: |
             barkcli-${{ matrix.target }}.tar.gz
             barkcli-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload debug symbols
+        if: contains(matrix.target, 'apple-darwin')
+        uses: actions/upload-artifact@v4
+        with:
+          name: barkcli-${{ matrix.target }}-dsym
+          path: target/${{ matrix.target }}/release/barkcli.dSYM
           if-no-files-found: ignore
           retention-days: 7
 

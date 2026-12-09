@@ -36,6 +36,9 @@ jobs:
       - name: Run tests
         run: cargo test --verbose
 
+      - name: Release binary size gate (<15 MiB) and MCP smoke
+        run: bash scripts/check_binary_size.sh
+
       - name: Protocol schema and TS bindings are up to date
         run: test -z "$(git status --porcelain -- barkcli-kernel/protocol barkcli-kernel/bindings)"
 

@@ -17,5 +17,17 @@ members = [
 # The desktop shell builds separately (Tauri pulls its own dependency tree).
 exclude = ["desktop"]
 
+# Verified 2026-12-09: all features retained, panic=unwind, 14.98 MiB CLI.
+# Debug info is external (dSYM/PDB) so backtraces stay symbolicated without
+# embedding the symbol table in the shipped binary.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = "symbols"
+debug = 1
+split-debuginfo = "packed"
+
 [workspace.dependencies]
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
