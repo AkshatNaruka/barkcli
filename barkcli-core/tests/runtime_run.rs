@@ -77,6 +77,9 @@ impl ProviderAdapter for ScriptProvider {
             authenticated: Some(true),
             auth_command: None,
             auth_hint: None,
+            selectable: true,
+            blocked_reason: None,
+            auth_source: Some("builtin".into()),
             capabilities: self.capabilities(),
         }
     }

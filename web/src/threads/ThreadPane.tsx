@@ -742,6 +742,10 @@ export function ThreadPane({
         return;
       }
       setDismissedQuestionId(pendingAgentQuestion.eventId);
+      // A `bark-secret` answer may have configured credentials. Re-probe so
+      // the composer only offers providers confirmed working.
+      agent.recheck();
+      window.dispatchEvent(new Event("bark-providers-changed"));
       const refreshed = await fetchThread(threadId, boardName);
       if (refreshed) setThread(refreshed);
       refreshInboxRef.current?.();

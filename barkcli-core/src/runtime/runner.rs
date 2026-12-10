@@ -198,16 +198,17 @@ impl RunService {
         // Preflight authentication before acquiring a worktree. A provider we
         // *know* is not signed in must fail with a hint, not build a worktree
         // and then die with an opaque exit code.
-        if let Some(provider) = request.provider.as_deref().filter(|value| !value.trim().is_empty()) {
-            if let Some(adapter) = crate::runtime::provider::ProviderRegistry::standard().get(provider) {
-                let status = adapter.probe();
-                if status.available && status.authenticated == Some(false) {
-                    let hint = status.auth_hint.clone().unwrap_or_else(|| {
-                        "Sign in to the selected provider or choose a model you can access.".into()
-                    });
-                    anyhow::bail!("Provider authentication required: {hint}");
-                }
-            }
+        if let Some(provider) = request
+            .provider
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_string)
+        {
+            crate::runtime::provider::ensure_provider_ready_in(
+                self.runtime.registry(),
+                &provider,
+            )?;
+            request.provider = Some(crate::runtime::provider::canonical_provider_id(&provider));
         }
 
         // Board files are project-scoped. A cross-project thread constructs this

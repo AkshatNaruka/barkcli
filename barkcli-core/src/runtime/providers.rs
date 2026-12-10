@@ -153,7 +153,32 @@ fn status_for(
 ) -> ProviderStatus {
     let available = is_installed(command);
     let (auth_command, auth_hint) = auth_metadata(id);
-    ProviderStatus {
+    let settings = crate::settings::load();
+    let keys: &[&str] = match id {
+        "claude-code" | "claude" => &["ANTHROPIC_API_KEY"],
+        "codex" | "openai" => &["OPENAI_API_KEY"],
+        // OpenCode runs whichever provider the user configured, so any stored
+        // provider key makes it usable.
+        "opencode" => &[
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "OPENROUTER_API_KEY",
+            "GEMINI_API_KEY",
+        ],
+        _ => &[],
+    };
+    let stored_key = keys.iter().any(|key| settings.has_secret(key));
+    let (authenticated, auth_source) = match auth_state(id) {
+        Some(true) => (Some(true), Some("cli".to_string())),
+        case => {
+            if stored_key {
+                (Some(true), Some("env".to_string()))
+            } else {
+                (case, Some("none".to_string()))
+            }
+        }
+    };
+    let status = ProviderStatus {
         id: id.to_string(),
         name: name.to_string(),
         available,
@@ -161,11 +186,15 @@ fn status_for(
         version: if available { version_of(command) } else { None },
         command: command.to_string(),
         detail,
-        authenticated: if available { auth_state(id) } else { None },
+        authenticated: if available { authenticated } else { None },
+        auth_source,
         auth_command,
         auth_hint,
+        selectable: false,
+        blocked_reason: None,
         capabilities,
-    }
+    };
+    status.finalize()
 }
 
 fn opencode_models() -> Vec<String> {
@@ -622,6 +651,9 @@ impl ProviderAdapter for HumanProvider {
             authenticated: Some(true),
             auth_command: None,
             auth_hint: None,
+            selectable: false,
+            blocked_reason: None,
+            auth_source: Some("builtin".to_string()),
             capabilities: self.capabilities(),
         }
     }
@@ -1406,7 +1438,7 @@ impl ProviderAdapter for ProbeOnlyProvider {
         if status.auth_hint.is_none() {
             status.auth_hint = self.auth_hint.map(str::to_string);
         }
-        status
+        status.finalize()
     }
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {

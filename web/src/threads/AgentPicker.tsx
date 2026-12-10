@@ -4,6 +4,7 @@ import { fetchProviderModels } from "../lib/api";
 import { navigate } from "../lib/hashnav";
 import { readLocal, writeLocal } from "../lib/drafts";
 import type { AgentSelection } from "../lib/useAgentSelection";
+import { isWorkingProvider } from "../lib/providerStatus";
 import { Icon } from "../components/Icon";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { QuietSelect } from "../components/QuietSelect";
@@ -201,6 +202,14 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
   visibleRef.current = visible;
 
   const choose = (provider: string, model: string) => {
+    const target = agent.providers.find((item) => item.id === provider);
+    // Stale selections can happen after credentials change. Never hand a
+    // blocked provider to the run entrypoint; the server would reject it.
+    if (target && !isWorkingProvider(target)) {
+      setView(provider);
+      setQuery("");
+      return;
+    }
     agent.selectChoice(provider, model);
     close(true);
   };

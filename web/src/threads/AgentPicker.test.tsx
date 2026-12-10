@@ -123,15 +123,34 @@ describe("AgentPicker", () => {
 
   it("switches providers from the rail and keeps the panel open until a model is chosen", async () => {
     const user = userEvent.setup();
-    const { agent } = renderPicker();
+    const claude = provider("claude", "Claude Code", true, true);
+    const opencode = provider("opencode", "OpenCode");
+    const agent = makeAgent({ providers: [opencode, claude], backend: "opencode", selected: opencode });
+    renderPicker(agent);
     await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
 
-    await user.click(screen.getByRole("button", { name: /Claude Code: Sign-in needed/ }));
+    await user.click(screen.getByRole("button", { name: /Claude Code: Ready/ }));
     expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
     await screen.findByText("sonnet");
     await user.click(screen.getByRole("button", { name: /^sonnet/ }));
 
     expect(agent.selectChoice).toHaveBeenCalledWith("claude", "sonnet");
+  });
+
+  it("never selects a provider that is not signed in", async () => {
+    const user = userEvent.setup();
+    const opencode = provider("opencode", "OpenCode");
+    const claude = provider("claude", "Claude Code", true, false);
+    const agent = makeAgent({ providers: [opencode, claude], backend: "opencode", selected: opencode });
+    renderPicker(agent);
+    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+
+    await user.click(screen.getByRole("button", { name: /Claude Code: Sign-in needed/ }));
+    await screen.findByText("sonnet");
+    await user.click(screen.getByRole("button", { name: /^sonnet/ }));
+
+    expect(agent.selectChoice).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
   });
 
   it("filters models and keeps favorites", async () => {

@@ -557,6 +557,10 @@ export function App() {
         setSettingsSection("projects");
         setSettingsOpen(true);
         break;
+      case "settings-providers":
+        setSettingsSection("agents");
+        setSettingsOpen(true);
+        break;
       case "usage": setUsageOpen(true); break;
       case "docs": setDocsOpen(true); break;
       case "projects": navigate("projects"); break;

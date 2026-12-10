@@ -12,6 +12,7 @@ pub(crate) async fn probe_provider_handler(
     Path(provider_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let registry = barkcli_core::runtime::ProviderRegistry::standard();
+    let provider_id = barkcli_core::runtime::provider::canonical_provider_id(&provider_id);
     let adapter = registry
         .get(&provider_id)
         .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider_id}")))?;
@@ -26,6 +27,7 @@ pub(crate) async fn provider_models_handler(
     Path(provider_id): Path<String>,
 ) -> Result<Json<Vec<String>>, ServerError> {
     let registry = barkcli_core::runtime::ProviderRegistry::standard();
+    let provider_id = barkcli_core::runtime::provider::canonical_provider_id(&provider_id);
     let models = registry
         .models(&provider_id)
         .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider_id}")))?;

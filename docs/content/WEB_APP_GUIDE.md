@@ -23,6 +23,24 @@ If no `.board/` directory exists, barkcli automatically:
 2. Adds `.gitignore` for metadata files
 3. Creates a default board (`my-project.board`)
 
+## Connecting a Provider
+
+Threads only list providers that are installed, runnable, and signed in. The
+server computes that state (`selectable`, plus a reason such as
+`not_installed`, `not_runnable`, `sign_in_required`, or `auth_unknown`) and
+every run entrypoint re-checks it before starting a process or worktree.
+
+1. Open **Settings → Agents**.
+2. Find the provider under its group — **Connected**, **Sign in to use**,
+   **Sign-in not confirmed**, **Detected, not runnable**, or **Not installed**.
+3. Choose **Connect** to open its official login command in a terminal.
+4. Choose **Verify** when the login finishes. The provider moves to
+   **Connected** and appears in the thread picker.
+
+Stored API keys in **Settings → API keys** also count as credentials. A
+provider whose credentials cannot be determined stays out of threads rather than
+failing on the first prompt.
+
 ## Navigation
 
 Bark has exactly one navigation surface: the rail on the left edge. There is no

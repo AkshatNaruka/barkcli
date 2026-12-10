@@ -1052,6 +1052,8 @@ summary.sidebar-group { cursor: pointer; }
 .settings-theme-swatch { display: flex; width: 32px; height: 32px; flex-shrink: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; }
 .settings-theme-swatch i { flex: 1; }
 .settings-agents { display: grid; }
+.settings-agent-group { margin: 10px 0 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.settings-agent-group:first-child { margin-top: 0; }
 .settings-agent { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); }
 .settings-agent:first-child { padding-top: 2px; }
 .settings-agent:last-child { border-bottom: 0; padding-bottom: 2px; }

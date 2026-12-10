@@ -3,6 +3,7 @@ import { fetchProviderModels, fetchProviders, fetchRoles } from "./api";
 import type { ProviderStatus, RoleDef } from "./types";
 import { readLocal, writeLocal } from "./drafts";
 import { loadApiKeySettings } from "./appSettings";
+import { isWorkingProvider, providerBlockReason } from "./providerStatus";
 
 export interface AgentChoice { backend: string; model: string; role: string; testCommand: string; }
 export function useAgentSelection(scope: string) {
@@ -31,6 +32,7 @@ export function useAgentSelection(scope: string) {
   const [role, setRole] = useState(() => { try { return JSON.parse(readLocal(key) || "{}").role || "builder"; } catch { return "builder"; } });
   const [testCommand, setTestCommand] = useState(() => { try { return JSON.parse(readLocal(key) || "{}").testCommand || ""; } catch { return ""; } });
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [allProviders, setAllProviders] = useState<ProviderStatus[]>([]);
   const [roles, setRoles] = useState<RoleDef[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,13 +43,21 @@ export function useAgentSelection(scope: string) {
     Promise.all([fetchProviders(), fetchRoles()]).then(([all, nextRoles]) => {
       if (cancelled) return;
       const visible = all.filter((provider) => !["fake", "human"].includes(provider.id));
-      setProviders(visible); setRoles(nextRoles);
-      // Only a first-time user gets a default. A saved unavailable choice stays
-      // selected so changing providers is always a deliberate action.
-      changeBackend((current: string) => current || visible.find((provider) => provider.available && provider.authenticated !== false)?.id || "");
+      const working = visible.filter(isWorkingProvider);
+      setProviders(working); setAllProviders(visible); setRoles(nextRoles);
+      // Thread surfaces only list providers confirmed working. A saved id that
+      // is now blocked stays in place and is explained in the composer instead
+      // of being silently swapped for a different agent.
+      changeBackend((current: string) => current || working[0]?.id || "");
     }).catch(() => { if (!cancelled) setProviders([]); }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [refresh]);
+
+  useEffect(() => {
+    const recheck = () => setRefresh((value) => value + 1);
+    window.addEventListener("bark-providers-changed", recheck);
+    return () => window.removeEventListener("bark-providers-changed", recheck);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     setModelOptions([]);
@@ -68,9 +78,16 @@ export function useAgentSelection(scope: string) {
   const restoreChoice = (provider: string, selectedModel: string) => { changeBackend(provider); changeModel(selectedModel); };
   useEffect(() => { if (!loading && backend) writeLocal(key, JSON.stringify({ backend, model, role, testCommand })); }, [key, backend, model, role, testCommand, loading]);
   const selected = providers.find((provider) => provider.id === backend);
-  const ready = Boolean(selected?.available && selected.authenticated !== false);
-  const readiness = loading ? "Checking agents…" : !selected?.available ? "Choose an installed agent" : selected.authenticated === false ? "Sign-in needed" : selected.authenticated === true ? "Ready" : "Installed; sign-in not confirmed";
-  return { backend, setBackend, model, setModel, selectChoice, restoreChoice, role, setRole, testCommand, setTestCommand, providers, roles, modelOptions, loading, ready, readiness, selected,
+  const blockedSelected = selected ? undefined : allProviders.find((provider) => provider.id === backend);
+  const ready = Boolean(selected && isWorkingProvider(selected));
+  const readiness = loading
+    ? "Checking agents…"
+    : selected
+    ? "Ready"
+    : blockedSelected
+    ? `${blockedSelected.name}: ${providerBlockReason(blockedSelected).toLowerCase()}`
+    : "Connect an agent in Settings to use it here";
+  return { backend, setBackend, model, setModel, selectChoice, restoreChoice, role, setRole, testCommand, setTestCommand, providers, roles, modelOptions, loading, ready, readiness, selected, blockedSelected,
     recheck: () => setRefresh((value) => value + 1), choice: { backend, model, role, testCommand } as AgentChoice };
 }
 export type AgentSelection = ReturnType<typeof useAgentSelection>;

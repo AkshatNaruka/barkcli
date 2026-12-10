@@ -37,6 +37,7 @@ vi.mock("../lib/api", () => ({
   removeCustomModel: vi.fn(async () => []),
   updateModelAutoSync: vi.fn(async (auto) => auto),
   ping: vi.fn(async () => ({ status: "ok", timestamp: "", version: "0.0.0-test", uptime_seconds: 0 })),
+  probeProvider: vi.fn(async () => null),
   saveSettings: vi.fn(async () => null),
   validateBoards: vi.fn(async () => ({ all_valid: true })),
 }));
@@ -150,21 +151,48 @@ describe("SettingsView", () => {
     expect(screen.getAllByRole("heading", { name: "Diagnostics" })).toHaveLength(1);
   });
 
-  it("shows provider sign-in only when auth is required", async () => {
+  it("offers connect and verify only for providers that need sign-in", async () => {
     const { fetchProviders } = await import("../lib/api");
     vi.mocked(fetchProviders).mockResolvedValue([
       provider({ id: "claude-code", name: "Claude Code", authenticated: false, auth_command: "claude auth login" }),
       provider({ id: "codex", name: "Codex", authenticated: true }),
+      provider({ id: "gemini", name: "Gemini", available: false, command: "gemini" }),
     ]);
     const user = userEvent.setup();
     render(<SettingsView board={board} onSaveBoard={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: /Agents/ }));
     const claude = await screen.findByText("Claude Code");
-    const row = claude.closest(".settings-agent");
-    expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.getByText("Codex").closest(".settings-agent")).not.toHaveTextContent("Sign in");
+    const row = claude.closest(".settings-agent") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Connect" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Verify" })).toBeInTheDocument();
+    expect(within(row).getByText("Sign-in needed")).toBeInTheDocument();
+
+    const codex = screen.getByText("Codex").closest(".settings-agent") as HTMLElement;
+    expect(within(codex).queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+    expect(within(codex).getByText("Connected")).toBeInTheDocument();
+
+    const gemini = screen.getByText("Gemini").closest(".settings-agent") as HTMLElement;
+    expect(within(gemini).getByText("Not installed")).toBeInTheDocument();
+    expect(within(gemini).queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
+  });
+
+  it("verifies a provider and confirms it is ready", async () => {
+    const { fetchProviders, probeProvider } = await import("../lib/api");
+    vi.mocked(fetchProviders).mockResolvedValue([
+      provider({ id: "claude-code", name: "Claude Code", authenticated: false, auth_command: "claude auth login" }),
+    ]);
+    vi.mocked(probeProvider).mockResolvedValue(
+      provider({ id: "claude-code", name: "Claude Code", authenticated: true, selectable: true }),
+    );
+    const user = userEvent.setup();
+    render(<SettingsView board={board} onSaveBoard={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /Agents/ }));
+    await user.click(await screen.findByRole("button", { name: "Verify" }));
+
+    expect(probeProvider).toHaveBeenCalledWith("claude-code");
+    expect(await screen.findByText(/connected and ready/)).toBeInTheDocument();
   });
 
   it("renders the MCP section with Bark MCP server and client snippet generator", async () => {

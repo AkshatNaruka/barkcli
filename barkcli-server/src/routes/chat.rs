@@ -61,25 +61,12 @@ pub(crate) fn spawn_planning_turn(
         ));
     }
 
-    let registry = barkcli_core::runtime::ProviderRegistry::standard();
-    let adapter = registry
+    let provider = barkcli_core::runtime::provider::canonical_provider_id(&provider);
+    let status = barkcli_core::runtime::provider::ensure_provider_ready(&provider)
+        .map_err(|error| ServerError::bad(error.to_string()))?;
+    let adapter = barkcli_core::runtime::ProviderRegistry::standard()
         .get(&provider)
         .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider}")))?;
-    let status = adapter.probe();
-    if !status.available {
-        return Err(ServerError::bad(format!(
-            "{} is not installed. Install it or choose another local agent.",
-            status.name
-        )));
-    }
-    if status.authenticated == Some(false) {
-        return Err(ServerError::bad(
-            status
-                .auth_hint
-                .clone()
-                .unwrap_or_else(|| format!("{} is not signed in.", status.name)),
-        ));
-    }
 
     let skill = barkcli_core::skills::SkillRegistry::load_all(Some(&board_name))
         .ok()
@@ -338,25 +325,11 @@ pub(crate) async fn chat_thread_handler(
         "claude" | "claude-code" => "claude-code".to_string(),
         other => other.to_string(),
     };
-    let registry = barkcli_core::runtime::ProviderRegistry::standard();
-    let adapter = registry
+    let status = barkcli_core::runtime::provider::ensure_provider_ready(&provider)
+        .map_err(|error| ServerError::bad(error.to_string()))?;
+    let adapter = barkcli_core::runtime::ProviderRegistry::standard()
         .get(&provider)
         .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider}")))?;
-    let status = adapter.probe();
-    if !status.available {
-        return Err(ServerError::bad(format!(
-            "{} is not installed. Install it or choose another local agent.",
-            status.name
-        )));
-    }
-    if status.authenticated == Some(false) {
-        return Err(ServerError::bad(
-            status
-                .auth_hint
-                .clone()
-                .unwrap_or_else(|| format!("{} is not signed in.", status.name)),
-        ));
-    }
     let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
         .map_err(|e| ServerError::internal(e.to_string()))?;
     if !board.cards.iter().any(|card| card.id == card_id) {

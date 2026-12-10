@@ -79,7 +79,7 @@ fn runnable_ids(registry: &ProviderRegistry) -> Vec<String> {
     registry
         .statuses()
         .into_iter()
-        .filter(|s| s.runnable && s.id != "human")
+        .filter(|s| s.selectable && s.id != "human")
         .map(|s| s.id)
         .collect()
 }
@@ -88,7 +88,7 @@ fn default_provider(registry: &ProviderRegistry) -> Result<String> {
     registry
         .statuses()
         .into_iter()
-        .find(|s| s.runnable && s.available && s.id != "human")
+        .find(|s| s.selectable && s.id != "human")
         .map(|s| s.id)
         .ok_or_else(|| anyhow!("no agent CLI found; install Claude Code, Codex or OpenCode, or pass --provider"))
 }

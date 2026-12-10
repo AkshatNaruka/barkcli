@@ -171,8 +171,8 @@ export async function revealProject(path?: string): Promise<boolean> {
 }
 
 /** Open the official provider login command in a terminal window. */
-export async function openProviderLogin(provider: string): Promise<boolean> {
-  return (await invoke<boolean>("open_provider_login", { provider })) ?? false;
+export async function openProviderLogin(provider: string, command?: string): Promise<boolean> {
+  return (await invoke<boolean>("open_provider_login", command ? { provider, command } : { provider })) ?? false;
 }
 
 /** Open a native terminal at the project root (or a supplied folder). */

@@ -16,6 +16,7 @@ const dummyAgent: AgentSelection = {
   roles: [],
   modelOptions: [],
   selected: undefined,
+  blockedSelected: undefined,
   setBackend: vi.fn(),
   setModel: vi.fn(),
   setRole: vi.fn(),

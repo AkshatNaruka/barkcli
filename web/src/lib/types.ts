@@ -455,6 +455,7 @@ export interface ProviderCapabilities {
   skills: boolean;
   mcp: boolean;
   headless: boolean;
+  live_input?: boolean;
 }
 
 export interface ProviderStatus {
@@ -473,6 +474,12 @@ export interface ProviderStatus {
   auth_command?: string;
   /** Short, truthful state for the UI. */
   auth_hint?: string;
+  /** Server-computed: installed, runnable, and authenticated. */
+  selectable?: boolean;
+  /** Why it cannot be used: not_installed | not_runnable | sign_in_required | auth_unknown. */
+  blocked_reason?: string;
+  /** Where credentials came from: cli | env | builtin | none. */
+  auth_source?: string;
 }
 
 export interface ProjectGitState {

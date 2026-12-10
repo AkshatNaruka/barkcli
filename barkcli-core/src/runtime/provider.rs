@@ -65,7 +65,118 @@ pub struct ProviderStatus {
     pub auth_command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_hint: Option<String>,
+    /// Server-computed: installed, runnable, and authenticated. The UI and
+    /// run entrypoints use this single source of truth.
+    #[serde(default)]
+    pub selectable: bool,
+    /// Why a provider is not selectable: not_installed | not_runnable |
+    /// sign_in_required | auth_unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_reason: Option<String>,
+    /// Where credentials came from: cli | env | builtin | none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_source: Option<String>,
     pub capabilities: ProviderCapabilities,
+}
+
+impl ProviderStatus {
+    /// Finalize derived fields once, after adapter-specific probing.
+    pub fn finalize(mut self) -> Self {
+        let blocked = if !self.available {
+            Some("not_installed")
+        } else if !self.runnable {
+            Some("not_runnable")
+        } else if self.authenticated == Some(false) {
+            Some("sign_in_required")
+        } else if self.authenticated != Some(true) {
+            Some("auth_unknown")
+        } else {
+            None
+        };
+        self.selectable = blocked.is_none();
+        self.blocked_reason = blocked.map(str::to_string);
+        self
+    }
+
+    /// Built-in deterministic provider used by tests.
+    pub fn test(id: &str, name: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            name: name.to_string(),
+            available: true,
+            runnable: true,
+            version: None,
+            command: id.to_string(),
+            detail: None,
+            authenticated: Some(true),
+            auth_command: None,
+            auth_hint: None,
+            selectable: false,
+            blocked_reason: None,
+            auth_source: Some("builtin".to_string()),
+            capabilities: ProviderCapabilities::default(),
+        }
+        .finalize()
+    }
+}
+
+/// Map user-facing aliases onto registry ids.
+pub fn canonical_provider_id(id: &str) -> String {
+    match id.trim().to_ascii_lowercase().as_str() {
+        "claude" => "claude-code".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Reject a provider that cannot actually run, with an actionable message.
+pub fn ensure_provider_ready(id: &str) -> anyhow::Result<ProviderStatus> {
+    ensure_provider_ready_in(&ProviderRegistry::standard(), id)
+}
+
+/// Same preflight, against an explicit registry so custom/test providers work.
+pub fn ensure_provider_ready_in(
+    registry: &ProviderRegistry,
+    id: &str,
+) -> anyhow::Result<ProviderStatus> {
+    let normalized = canonical_provider_id(id);
+    let id = normalized.as_str();
+    if registry.get(id).is_none() && !id.eq_ignore_ascii_case("deepseek") {
+        anyhow::bail!("unknown provider: {id}");
+    }
+    let status = match registry.get(id) {
+        Some(adapter) => adapter.probe(),
+        // The native harness is not a CLI adapter but is always runnable.
+        None => ProviderStatus {
+            id: "deepseek".into(),
+            name: "DeepSeek".into(),
+            available: true,
+            runnable: true,
+            version: None,
+            command: "native".into(),
+            detail: None,
+            authenticated: Some(true),
+            auth_command: None,
+            auth_hint: None,
+            selectable: false,
+            blocked_reason: None,
+            auth_source: Some("builtin".into()),
+            capabilities: ProviderCapabilities::default(),
+        }
+        .finalize(),
+    };
+    if status.selectable {
+        return Ok(status);
+    }
+    let hint = status.auth_hint.clone().unwrap_or_else(|| match status.blocked_reason.as_deref() {
+        Some("not_installed") => format!("Install {} to use it.", status.command),
+        Some("not_runnable") => "This agent is detected but not runnable yet.".to_string(),
+        Some("sign_in_required") => status
+            .auth_command
+            .clone()
+            .unwrap_or_else(|| "Sign in to the selected provider.".to_string()),
+        _ => "Sign in or choose a different provider.".to_string(),
+    });
+    anyhow::bail!("Provider '{}' is not ready: {}", id, hint)
 }
 
 pub trait ProviderAdapter: Send + Sync {
@@ -390,8 +501,12 @@ impl ProviderAdapter for FakeProvider {
             authenticated: Some(true),
             auth_command: None,
             auth_hint: None,
+            selectable: false,
+            blocked_reason: None,
+            auth_source: Some("builtin".to_string()),
             capabilities: self.capabilities(),
         }
+        .finalize()
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
@@ -576,5 +691,38 @@ mod tests {
             registry.get("fake").is_none(),
             "the fake provider must never ship in the standard registry"
         );
+    }
+
+    #[test]
+    fn unknown_provider_is_rejected_with_its_name() {
+        let error = ensure_provider_ready("not-a-provider").unwrap_err().to_string();
+        assert!(error.contains("unknown provider"), "{error}");
+    }
+
+    #[test]
+    fn claude_alias_is_canonicalized() {
+        assert_eq!(canonical_provider_id("claude"), "claude-code");
+        assert_eq!(canonical_provider_id("CLAUDE"), "claude-code");
+        assert_eq!(canonical_provider_id("codex"), "codex");
+    }
+
+    #[test]
+    fn selectable_requires_installed_runnable_and_authenticated() {
+        let mut status = ProviderStatus::test("test", "Test");
+        assert!(status.selectable);
+        status.authenticated = Some(false);
+        status = status.finalize();
+        assert!(!status.selectable);
+        assert_eq!(status.blocked_reason.as_deref(), Some("sign_in_required"));
+
+        status.authenticated = Some(true);
+        status.runnable = false;
+        status = status.finalize();
+        assert_eq!(status.blocked_reason.as_deref(), Some("not_runnable"));
+
+        status.runnable = true;
+        status.available = false;
+        status = status.finalize();
+        assert_eq!(status.blocked_reason.as_deref(), Some("not_installed"));
     }
 }

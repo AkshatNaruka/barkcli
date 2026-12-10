@@ -1121,24 +1121,29 @@ fn notify(title: String, body: String) -> bool {
 }
 
 #[tauri::command]
-fn open_provider_login(provider: String) -> bool {
-    let command = match provider.as_str() {
-        "opencode" => "opencode auth login",
-        "claude-code" | "claude" => "claude auth login",
-        "codex" => "codex login",
-        _ => return false,
-    };
+fn open_provider_login(provider: String, command: Option<String>) -> bool {
+    let command = command
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| match provider.as_str() {
+            "opencode" => Some("opencode auth login".to_string()),
+            "claude-code" | "claude" => Some("claude auth login".to_string()),
+            "codex" => Some("codex login".to_string()),
+            _ => None,
+        });
+    let Some(command) = command else { return false };
+    // AppleScript cannot represent multi-line commands safely.
+    if command.contains('\n') || command.contains('\r') {
+        return false;
+    }
     let script = format!(
         "tell application \"Terminal\" to do script \"{}\"",
         command.replace('\\', "\\\\").replace('"', "\\\"")
     );
     Command::new("osascript")
         .args(["-e", script.as_str()])
-        .spawn()
-        .map(|mut child| {
-            let _ = child.wait();
-            true
-        })
+        .status()
+        .map(|status| status.success())
         .unwrap_or(false)
 }
 

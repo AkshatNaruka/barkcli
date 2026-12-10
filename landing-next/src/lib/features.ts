@@ -108,6 +108,7 @@ export const FEATURES_DATA: FeatureDetail[] = [
       "No token markup and no intermediary: the agent CLI runs locally",
       "Ask turns are read-only (plan mode) in the project root; Build turns run in an isolated git worktree with a test gate",
       "`barkcli chat \"<message>\"` streams a read-only turn in the terminal (`--provider`, `--thread`)",
+      "Provider credentials are checked before every run: Settings → Agents shows Connected / Sign-in needed / Not runnable / Not installed, and threads only offer providers that pass the check",
       "Streams normalized agent text and tool-call events",
       "Provider sessions persist per thread, so follow-up turns resume the same Claude Code or OpenCode session",
     ],

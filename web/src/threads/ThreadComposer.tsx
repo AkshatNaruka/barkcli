@@ -593,8 +593,8 @@ export function ThreadComposer({
       {!agent.ready && !agent.loading && (
         <p className="composer-readiness">
           {agent.readiness}.{" "}
-          <button onClick={() => navigate("operations", { tool: "workspace" })}>
-            Open agent setup
+          <button onClick={() => window.dispatchEvent(new CustomEvent("bark-command", { detail: "settings-providers" }))}>
+            Open provider setup
           </button>
           {mode === "plan" ? ". You can still prepare a plan." : ". Your draft is saved."}
         </p>
