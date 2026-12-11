@@ -15,18 +15,19 @@ import {
   updateModelAutoSync,
   ping,
   probeOllama,
-  probeProvider,
   saveSettings,
   validateBoards,
   type BoardConfig,
   type ModelSyncReport,
 } from "../lib/api";
-import { isDesktop, openExternalUrl, openLogs, openProviderLogin, openTerminal } from "../lib/desktop";
+import { isDesktop, openExternalUrl, openLogs, openTerminal } from "../lib/desktop";
 import { THEMES, ACCENT_IDS, accentLabel, accentColor, parseAppearance, shareUrl, useTheme } from "../lib/theme";
 import { SURFACES } from "../lib/surfaces";
 import { navigate } from "../lib/hashnav";
 import { Icon, type IconName } from "./Icon";
 import { ProviderIcon } from "./ProviderIcon";
+import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
+import { useProviderAuth } from "../lib/useProviderAuth";
 import { ProjectsSettings } from "./ProjectsSettings";
 import { WorktreesSettings } from "./WorktreesSettings";
 import {
@@ -155,20 +156,28 @@ function Section({
 }
 
 function providerState(provider: ProviderStatus): { label: string; tone: string } {
-  if (!provider.available) return { label: "Not installed", tone: "off" };
-  if (provider.runnable === false) return { label: "Detected, not runnable yet", tone: "idle" };
-  if (provider.authenticated === false) return { label: "Sign-in needed", tone: "warn" };
-  if (provider.authenticated === true) return { label: "Connected", tone: "ready" };
-  return { label: "Sign-in not confirmed", tone: "warn" };
+  if (isWorkingProvider(provider)) return { label: "Connected", tone: "ready" };
+  const label = providerBlockReason(provider);
+  if (label === "Not installed") return { label, tone: "off" };
+  if (label === "Detected, not runnable yet") return { label, tone: "idle" };
+  return { label, tone: "warn" };
 }
 
 /** Providers are grouped by what the user can do next, not by install order. */
 function providerGroup(provider: ProviderStatus): { key: string; label: string; order: number } {
-  if (!provider.available) return { key: "missing", label: "Not installed", order: 4 };
-  if (provider.runnable === false) return { key: "probe", label: "Detected, not runnable", order: 3 };
-  if (provider.authenticated === true) return { key: "ready", label: "Connected", order: 0 };
-  if (provider.authenticated === false) return { key: "signin", label: "Sign in to use", order: 1 };
-  return { key: "unknown", label: "Sign-in not confirmed", order: 2 };
+  if (isWorkingProvider(provider)) return { key: "ready", label: "Connected", order: 0 };
+  switch (provider.blocked_reason) {
+    case "not_installed":
+      return { key: "missing", label: "Not installed", order: 4 };
+    case "not_runnable":
+      return { key: "probe", label: "Detected, not runnable", order: 3 };
+    case "auth_unknown":
+      return { key: "unknown", label: "Sign-in not confirmed", order: 2 };
+    default:
+      if (!provider.available) return { key: "missing", label: "Not installed", order: 4 };
+      if (provider.runnable === false) return { key: "probe", label: "Detected, not runnable", order: 3 };
+      return { key: "signin", label: "Sign in to use", order: 1 };
+  }
 }
 
 export function SettingsView({
@@ -201,12 +210,20 @@ export function SettingsView({
   const app = useTheme();
   const { theme, setTheme } = app;
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
-  const [providersBusy, setProvidersBusy] = useState(false);
+  const providerAuth = useProviderAuth();
+  const {
+    providers,
+    loading: providersBusy,
+    busyId: authBusy,
+    waitingId,
+    note: authNote,
+    refresh: loadProviders,
+    connect: authenticate,
+    verify: verifyProvider,
+    stopWaiting,
+  } = providerAuth;
   const [diagnostics, setDiagnostics] = useState<any | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
-  const [authBusy, setAuthBusy] = useState<string | null>(null);
-  const [authNote, setAuthNote] = useState<string | null>(null);
   const [settingsReady, setSettingsReady] = useState(false);
   const persistedSignature = useRef<string | null>(null);
   const [serverVersion, setServerVersion] = useState(CURRENT_VERSION);
@@ -342,7 +359,6 @@ export function SettingsView({
 
   useEffect(() => {
     fetchConfig().then((c) => setAi(c?.ai ?? null)).catch(() => setAi(null));
-    void loadProviders();
     void ping()
       .then((payload) => {
         if (payload?.version) setServerVersion(payload.version);
@@ -413,38 +429,6 @@ export function SettingsView({
       cancelled = true;
     };
   }, [apiKeys.defaultBackend]);
-
-  const loadProviders = async () => {
-    setProvidersBusy(true);
-    try {
-      const next = await fetchProviders();
-      setProviders(next.filter((provider) => provider.id !== "human"));
-      window.dispatchEvent(new Event("bark-providers-changed"));
-    } finally {
-      setProvidersBusy(false);
-    }
-  };
-
-  const verifyProvider = async (provider: ProviderStatus) => {
-    setAuthBusy(provider.id);
-    setAuthNote(null);
-    try {
-      const fresh = await probeProvider(provider.id);
-      if (fresh?.authenticated === true && fresh.runnable !== false) {
-        setAuthNote(`${provider.name} is connected and ready to use.`);
-        await loadProviders();
-      } else {
-        setAuthNote(`${provider.name} is not connected yet. Finish sign-in, then verify again.`);
-        setProviders((current) =>
-          current.map((item) => (item.id === provider.id && fresh ? fresh : item)),
-        );
-      }
-    } catch {
-      setAuthNote(`Could not verify ${provider.name}. Check that its CLI is installed.`);
-    } finally {
-      setAuthBusy(null);
-    }
-  };
 
   const notify = (msg: string) => {
     setSavedMsg(msg);
@@ -556,25 +540,6 @@ export function SettingsView({
       notify("Copied remote access URL");
     } catch {
       notify("Failed to copy");
-    }
-  };
-
-  const authenticate = async (provider: ProviderStatus) => {
-    setAuthBusy(provider.id);
-    setAuthNote(null);
-    try {
-      if (isDesktop()) {
-        const opened = await openProviderLogin(provider.id, provider.auth_command);
-        if (opened) {
-          setAuthNote(`Opened sign-in for ${provider.name}. When finished, select Verify.`);
-        } else {
-          setAuthNote(`Run ${provider.auth_command || provider.command} in your terminal, then select Verify.`);
-        }
-      } else {
-        setAuthNote(`Run ${provider.auth_command || provider.command} in your terminal, then select Verify.`);
-      }
-    } finally {
-      setAuthBusy(null);
     }
   };
 
@@ -1307,70 +1272,118 @@ export function SettingsView({
           <>
             <Section
               title="Providers"
-              description="Connect a coding agent once, then verify it. Only connected, runnable agents appear in threads."
+              description="Connect a coding agent once. Bark verifies it with the local CLI and only offers connected agents in threads."
             >
-              <div className="settings-agents">
-                {providers.length === 0 ? (
-                  <p className="settings-empty">
-                    No local agents reported by the server. Open project setup to check
-                    the CLI installation.
-                  </p>
-                ) : (
-                  (() => {
-                    const groups = [...providers]
-                      .map((provider) => ({ provider, group: providerGroup(provider) }))
-                      .sort((a, b) => a.group.order - b.group.order);
-                    let lastGroup = "";
-                    return groups.map(({ provider, group }) => {
-                      const state = providerState(provider);
-                      const heading = group.key !== lastGroup ? group.label : null;
-                      lastGroup = group.key;
-                      return (
-                        <React.Fragment key={provider.id}>
-                          {heading && <div className="settings-agent-group">{heading}</div>}
-                          <div className="settings-agent">
-                            <ProviderIcon id={provider.id} name={provider.name} size={20} />
-                            <div className="settings-agent-copy">
-                              <strong>{provider.name}</strong>
-                              <small>
-                                {provider.command}
-                                {provider.version ? ` · ${provider.version}` : ""}
-                              </small>
-                            </div>
-                            <span className={`settings-status is-${state.tone}`}>{state.label}</span>
-                            {provider.available && provider.authenticated !== true && provider.auth_command ? (
-                              <button
-                                type="button"
-                                className="bark-button"
-                                onClick={() => void authenticate(provider)}
-                                disabled={authBusy !== null}
-                                title={provider.auth_hint}
-                              >
-                                {authBusy === provider.id ? "Opening…" : "Connect"}
-                              </button>
-                            ) : null}
-                            {provider.available && provider.authenticated !== true ? (
-                              <button
-                                type="button"
-                                className="bark-button"
-                                onClick={() => void verifyProvider(provider)}
-                                disabled={authBusy !== null}
-                                title="Re-check local credentials after signing in"
-                              >
-                                {authBusy === provider.id ? "Checking…" : "Verify"}
-                              </button>
-                            ) : null}
-                          </div>
-                        </React.Fragment>
-                      );
-                    });
-                  })()
-                )}
-              </div>
+              {(() => {
+                const working = providers.filter(isWorkingProvider);
+                const groups = [...providers]
+                  .map((provider) => ({ provider, group: providerGroup(provider) }))
+                  .sort((a, b) => a.group.order - b.group.order);
+                let lastGroup = "";
+                return (
+                  <>
+                    <div className="settings-provider-summary" role="status">
+                      <span className="settings-provider-count">
+                        <strong>{working.length}</strong> connected
+                      </span>
+                      <span className="settings-provider-sep">·</span>
+                      <span>{providers.length - working.length} need setup</span>
+                      {waitingId && (
+                        <span className="settings-provider-waiting">
+                          <Icon name="refresh" size={11} className="animate-spin" />
+                          Waiting for sign-in…
+                        </span>
+                      )}
+                    </div>
+                    <div className="settings-agents">
+                      {providers.length === 0 && !providersBusy ? (
+                        <p className="settings-empty">
+                          No local agents reported by the server. Open project setup to check
+                          the CLI installation.
+                        </p>
+                      ) : providers.length === 0 ? (
+                        <p className="settings-empty">Checking installed agents…</p>
+                      ) : (
+                        groups.map(({ provider, group }) => {
+                          const state = providerState(provider);
+                          const connected = isWorkingProvider(provider);
+                          const waiting = waitingId === provider.id;
+                          const heading = group.key !== lastGroup ? group.label : null;
+                          lastGroup = group.key;
+                          return (
+                            <React.Fragment key={provider.id}>
+                              {heading && <div className="settings-agent-group">{heading}</div>}
+                              <div className={`settings-agent ${connected ? "is-connected" : ""}`}>
+                                <ProviderIcon id={provider.id} name={provider.name} size={20} />
+                                <div className="settings-agent-copy">
+                                  <strong>{provider.name}</strong>
+                                  <small>
+                                    {provider.command}
+                                    {provider.version ? ` · ${provider.version}` : ""}
+                                    {provider.available
+                                      ? provider.auth_source === "env"
+                                        ? " · API key from Settings"
+                                        : provider.auth_source === "cli" && connected
+                                          ? " · signed in locally"
+                                          : ""
+                                      : ""}
+                                  </small>
+                                </div>
+                                <span className={`settings-status is-${state.tone}`}>{state.label}</span>
+                                {connected ? (
+                                  <span className="settings-agent-inline">In thread pickers</span>
+                                ) : null}
+                                {!connected && provider.available && waiting ? (
+                                  <button
+                                    type="button"
+                                    className="bark-button"
+                                    onClick={stopWaiting}
+                                    title="Stop checking for sign-in"
+                                  >
+                                    Stop waiting
+                                  </button>
+                                ) : null}
+                                {!connected && provider.available && !waiting && provider.auth_command ? (
+                                  <button
+                                    type="button"
+                                    className="bark-button"
+                                    onClick={() => void authenticate(provider)}
+                                    disabled={authBusy !== null}
+                                    title={provider.auth_hint}
+                                  >
+                                    Connect
+                                  </button>
+                                ) : null}
+                                {!connected && provider.available && !waiting ? (
+                                  <button
+                                    type="button"
+                                    className="bark-button"
+                                    onClick={() => void verifyProvider(provider)}
+                                    disabled={authBusy !== null}
+                                    title="Re-check local credentials after signing in"
+                                  >
+                                    {authBusy === provider.id ? "Checking…" : "Verify"}
+                                  </button>
+                                ) : null}
+                                {!provider.available && provider.auth_source === "none" ? (
+                                  <span className="settings-agent-inline is-muted">CLI not found</span>
+                                ) : null}
+                              </div>
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
               <div className="settings-inline-actions">
-                <button type="button" className="bark-button" onClick={() => void loadProviders()} disabled={providersBusy}>
-                  <Icon name="refresh" size={12} />
+                <button type="button" className="bark-button" onClick={() => void loadProviders(true)} disabled={providersBusy}>
+                  <Icon name="refresh" size={12} className={providersBusy ? "animate-spin" : ""} />
                   {providersBusy ? "Checking…" : "Recheck"}
+                </button>
+                <button type="button" className="bark-button" onClick={() => setSection("keys")}>
+                  API keys
                 </button>
                 <button
                   type="button"
@@ -1380,7 +1393,11 @@ export function SettingsView({
                   Project setup
                 </button>
               </div>
-              {authNote && <p className="settings-note">{authNote}</p>}
+              {authNote && (
+                <p className="settings-note" role="status">
+                  {authNote}
+                </p>
+              )}
             </Section>
 
             <Section
@@ -1722,17 +1739,16 @@ export function SettingsView({
                     className="bark-select"
                   >
                     <option value="">Ask me in each new thread</option>
-                    {providers.map((provider) => {
-                      const working = provider.selectable ?? (
-                        provider.available && provider.runnable !== false && provider.authenticated === true
-                      );
-                      return (
-                        <option key={provider.id} value={provider.id} disabled={!working}>
-                          {provider.name}
-                          {working ? "" : " (connect in Providers first)"}
-                        </option>
-                      );
-                    })}
+                    {providers.filter(isWorkingProvider).map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name}
+                      </option>
+                    ))}
+                    {apiKeys.defaultBackend && !providers.some((provider) => provider.id === apiKeys.defaultBackend && isWorkingProvider(provider)) ? (
+                      <option value={apiKeys.defaultBackend} disabled>
+                        {apiKeys.defaultBackend} (not connected)
+                      </option>
+                    ) : null}
                   </select>
                 </label>
                 <label>
@@ -1751,8 +1767,9 @@ export function SettingsView({
                 </label>
               </div>
               <p className="settings-note">
-                Models come from the selected agent, not a hardcoded list. Credentials for cloud
-                providers are injected into the agent's environment from this page.
+                {providers.some(isWorkingProvider)
+                  ? "Models come from the selected agent, not a hardcoded list. Credentials for cloud providers are injected into the agent's environment from this page."
+                  : "Connect a provider first. Only verified agents can be chosen as the default."}
               </p>
               <div className="flex items-center justify-between pt-2 border-t border-border/30">
                 <span className="text-[11px] text-muted">

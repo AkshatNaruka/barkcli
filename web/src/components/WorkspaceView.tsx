@@ -7,6 +7,7 @@ import {
   installHooks,
   initGit,
   onboardProject,
+  probeProvider,
 } from "../lib/api";
 import {
   isDesktop,
@@ -19,6 +20,7 @@ import {
   type DesktopProject,
 } from "../lib/desktop";
 import type { ProjectSnapshot, ProviderStatus, SessionEntry, SetupStep } from "../lib/types";
+import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
 
 interface Props {
   boardName: string | null;
@@ -58,11 +60,12 @@ function Metric({ label, value }: { label: string; value: number | string }) {
 }
 
 function providerState(provider: ProviderStatus): { label: string; tone: string } {
-  if (!provider.available) return { label: "Not installed", tone: "text-muted" };
-  if (provider.runnable === false) return { label: "Detected, not runnable yet", tone: "text-muted" };
-  if (provider.authenticated === false) return { label: "Sign-in needed", tone: "text-amber-400" };
-  if (provider.authenticated === true) return { label: "Ready", tone: "text-emerald-400" };
-  return { label: "Installed", tone: "text-muted" };
+  if (isWorkingProvider(provider)) return { label: "Ready", tone: "text-emerald-400" };
+  const label = providerBlockReason(provider);
+  if (label === "Sign-in needed" || label === "Sign-in not confirmed") {
+    return { label, tone: "text-amber-400" };
+  }
+  return { label, tone: "text-muted" };
 }
 
 function relativeTime(value?: string | null): string {
@@ -119,13 +122,7 @@ export function WorkspaceView({
   }, [desktop, refresh]);
 
   const setup = project?.setup;
-  const readyCount = useMemo(
-    () =>
-      providers.filter(
-        (provider) => provider.available && provider.authenticated !== false
-      ).length,
-    [providers]
-  );
+  const readyCount = useMemo(() => providers.filter(isWorkingProvider).length, [providers]);
 
   const runSetup = async () => {
     setBusy("setup");
@@ -206,6 +203,29 @@ export function WorkspaceView({
     }
     setMessage("Session hooks installed for opencode and Claude Code.");
     void refresh();
+  };
+
+  const verify = async (provider: ProviderStatus) => {
+    setError(null);
+    setMessage(null);
+    setBusy(`verify:${provider.id}`);
+    try {
+      const fresh = await probeProvider(provider.id);
+      if (fresh) {
+        setProviders((current) =>
+          current.map((item) => (item.id === fresh.id ? fresh : item))
+        );
+      }
+      if (fresh && isWorkingProvider(fresh)) {
+        setMessage(`${provider.name} is connected and ready for threads.`);
+      } else {
+        setMessage(`${provider.name} is not connected yet. Finish sign-in, then verify again.`);
+      }
+    } catch {
+      setError(`Could not verify ${provider.name}.`);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const authenticate = async (provider: ProviderStatus) => {
@@ -432,7 +452,7 @@ export function WorkspaceView({
                         <div key={provider.id} className="flex items-center gap-2 border-b border-border/40 py-2 last:border-0">
                           <Icon name="robot" size={13} className="text-muted" />
                           <span className="min-w-0 flex-1 truncate text-[11.5px] text-text">{provider.name}</span>
-                          {provider.authenticated === false && (
+                          {!isWorkingProvider(provider) && provider.available && provider.auth_command && (
                             <button
                               type="button"
                               onClick={() => void authenticate(provider)}
@@ -440,7 +460,18 @@ export function WorkspaceView({
                               className="rounded border border-border px-1.5 py-0.5 text-[9.5px] text-text hover:border-border-strong disabled:opacity-50"
                               title={provider.auth_hint}
                             >
-                              {busy === `auth:${provider.id}` ? "Opening…" : "Sign in"}
+                              {busy === `auth:${provider.id}` ? "Opening…" : "Connect"}
+                            </button>
+                          )}
+                          {!isWorkingProvider(provider) && provider.available && (
+                            <button
+                              type="button"
+                              onClick={() => void verify(provider)}
+                              disabled={busy !== null}
+                              className="rounded border border-border px-1.5 py-0.5 text-[9.5px] text-muted hover:border-border-strong hover:text-text disabled:opacity-50"
+                              title="Re-check local credentials after signing in"
+                            >
+                              {busy === `verify:${provider.id}` ? "Checking…" : "Verify"}
                             </button>
                           )}
                           <span className={`font-mono text-[9.5px] ${state.tone}`}>{state.label}</span>

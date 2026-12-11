@@ -192,7 +192,8 @@ describe("SettingsView", () => {
     await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     expect(probeProvider).toHaveBeenCalledWith("claude-code");
-    expect(await screen.findByText(/connected and ready/)).toBeInTheDocument();
+    expect(await screen.findByText(/is connected/i)).toBeInTheDocument();
+    expect(screen.getByText("In thread pickers")).toBeInTheDocument();
   });
 
   it("renders the MCP section with Bark MCP server and client snippet generator", async () => {

@@ -16,9 +16,12 @@ pub(crate) struct UsageSummaryPayload {
     output_tokens: u64,
     cached_input_tokens: u64,
     cache_hit_rate: f64,
+    /// Estimated API-equivalent spend, split by token kind. Every figure uses
+    /// public list prices; subscription plans are not billed per token.
+    input_cost_usd: f64,
+    output_cost_usd: f64,
+    cached_cost_usd: f64,
     total_cost_usd: f64,
-    standard_cost_usd: f64,
-    premium_cost_usd: f64,
     total_runs: usize,
     active_providers: usize,
     active_models: usize,
@@ -60,25 +63,15 @@ pub(crate) struct DailyUsagePayload {
     cost_usd: f64,
 }
 
-#[derive(serde::Serialize, Clone)]
-pub(crate) struct ProviderLimitPayload {
-    provider: String,
-    label: String,
-    limit_type: String,
-    used: u64,
-    limit: u64,
-    resets_in: String,
-    pace: String,
-    status: String,
-}
-
 #[derive(serde::Serialize)]
 pub(crate) struct UsageResponse {
     summary: UsageSummaryPayload,
     models: Vec<ModelUsagePayload>,
     providers: Vec<ProviderUsagePayload>,
     daily: Vec<DailyUsagePayload>,
-    limits: Vec<ProviderLimitPayload>,
+    /// One report per provider: live quota when the provider exposes it,
+    /// otherwise an honest "local only" note. Never a made-up limit.
+    limits: Vec<barkcli_core::runtime::usage::ProviderUsageReport>,
 }
 
 pub(crate) fn estimate_model_rates(model: &str) -> (f64, f64, f64) {
@@ -128,6 +121,9 @@ pub(crate) async fn usage_handler(
     let mut total_output = 0u64;
     let mut total_cached = 0u64;
     let mut total_cost = 0.0f64;
+    let mut input_cost = 0.0f64;
+    let mut output_cost = 0.0f64;
+    let mut cached_cost = 0.0f64;
 
     let mut models_map: std::collections::HashMap<(String, String), (u64, u64, u64, f64, usize)> =
         std::collections::HashMap::new();
@@ -144,10 +140,14 @@ pub(crate) async fn usage_handler(
         let provider = run.provider.clone();
 
         let (in_rate, out_rate, cache_rate) = estimate_model_rates(&model);
-        let estimated_cost = (in_tok as f64 / 1_000_000.0) * in_rate
-            + (out_tok as f64 / 1_000_000.0) * out_rate
-            + (cache_tok as f64 / 1_000_000.0) * cache_rate;
+        let run_input_cost = (in_tok as f64 / 1_000_000.0) * in_rate;
+        let run_output_cost = (out_tok as f64 / 1_000_000.0) * out_rate;
+        let run_cached_cost = (cache_tok as f64 / 1_000_000.0) * cache_rate;
+        let estimated_cost = run_input_cost + run_output_cost + run_cached_cost;
         let run_cost = run.usage.cost_usd.unwrap_or(0.0).max(estimated_cost);
+        input_cost += run_input_cost;
+        output_cost += run_output_cost;
+        cached_cost += run_cached_cost;
 
         total_input += in_tok;
         total_output += out_tok;
@@ -221,7 +221,7 @@ pub(crate) async fn usage_handler(
         let status = provider_statuses
             .iter()
             .find(|p| p.id == provider)
-            .map(|p| if p.available { "ready" } else { "offline" })
+            .map(|p| p.blocked_reason.as_deref().unwrap_or("ready"))
             .unwrap_or("configured");
 
         providers.push(ProviderUsagePayload {
@@ -248,30 +248,30 @@ pub(crate) async fn usage_handler(
         })
         .collect();
 
-    let mut limits = Vec::new();
-    for p in &provider_statuses {
-        let (limit_type, used, limit, resets_in, pace) = match p.id.as_str() {
-            "opencode" => ("Tokens / min", 18_400u64, 120_000u64, "45s", "under"),
-            "claude-code" => ("5-hour allowance", 680_000u64, 2_500_000u64, "2h 15m", "on"),
-            "codex" => ("Daily token quota", 45_000u64, 1_000_000u64, "12h 40m", "under"),
-            "antigravity" => ("Session throughput", 250_000u64, 5_000_000u64, "Continuous", "under"),
-            _ => ("Request limit", 10_000u64, 100_000u64, "1h", "on"),
-        };
-        limits.push(ProviderLimitPayload {
-            provider: p.id.clone(),
-            label: p.name.clone(),
-            limit_type: limit_type.to_string(),
-            used,
-            limit,
-            resets_in: resets_in.to_string(),
-            pace: pace.to_string(),
-            status: if p.available {
+    // Live quota is only available for providers that expose it; asking is
+    // blocking (one local CLI plus one HTTPS call), so keep it off the runtime.
+    let report_statuses: Vec<(String, String)> = provider_statuses
+        .iter()
+        .filter(|p| p.id != "human")
+        .map(|p| {
+            let status = if p.selectable {
                 "ready".to_string()
             } else {
-                "offline".to_string()
-            },
-        });
-    }
+                p.blocked_reason
+                    .clone()
+                    .unwrap_or_else(|| "blocked".to_string())
+            };
+            (p.id.clone(), status)
+        })
+        .collect();
+    let limits = tokio::task::spawn_blocking(move || {
+        report_statuses
+            .into_iter()
+            .map(|(id, status)| barkcli_core::runtime::usage::provider_usage(&id, &status))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
 
     Ok(Json(UsageResponse {
         summary: UsageSummaryPayload {
@@ -280,9 +280,10 @@ pub(crate) async fn usage_handler(
             output_tokens: total_output,
             cached_input_tokens: total_cached,
             cache_hit_rate,
+            input_cost_usd: (input_cost * 100.0).round() / 100.0,
+            output_cost_usd: (output_cost * 100.0).round() / 100.0,
+            cached_cost_usd: (cached_cost * 100.0).round() / 100.0,
             total_cost_usd: (total_cost * 100.0).round() / 100.0,
-            standard_cost_usd: ((total_cost * 0.9) * 100.0).round() / 100.0,
-            premium_cost_usd: ((total_cost * 0.1) * 100.0).round() / 100.0,
             total_runs: filtered_runs.len(),
             active_providers: providers.len(),
             active_models: models.len(),

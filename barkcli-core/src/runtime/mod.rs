@@ -9,6 +9,7 @@ pub mod question;
 pub mod runner;
 pub mod store;
 pub mod trace;
+pub mod usage;
 
 use std::sync::Arc;
 

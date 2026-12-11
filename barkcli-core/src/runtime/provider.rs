@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -117,6 +118,30 @@ impl ProviderStatus {
             capabilities: ProviderCapabilities::default(),
         }
         .finalize()
+    }
+}
+
+/// How long a probed provider list stays fresh. Explicit probes and the
+/// `refresh` list flag bypass it, so signing in is still immediate.
+const STATUS_CACHE_TTL: Duration = Duration::from_secs(10);
+
+fn status_cache() -> &'static Mutex<Option<(Instant, Vec<ProviderStatus>)>> {
+    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<ProviderStatus>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+/// Store one freshly probed provider so the next list call sees the sign-in
+/// without waiting for the TTL.
+pub fn remember_provider_status(status: &ProviderStatus) {
+    let mut cache = status_cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some((_, cached)) = cache.as_mut() {
+        if let Some(slot) = cached.iter_mut().find(|item| item.id == status.id) {
+            *slot = status.clone();
+            return;
+        }
+        cached.push(status.clone());
     }
 }
 
@@ -282,8 +307,33 @@ impl ProviderRegistry {
             .cloned()
     }
 
+    /// Probe every adapter. Results are cached briefly: probing spawns each
+    /// CLI (`--version`, `auth status`, `auth list`), which costs ~400 ms and
+    /// would otherwise run on every thread mount.
     pub fn statuses(&self) -> Vec<ProviderStatus> {
-        self.adapters.iter().map(|adapter| adapter.probe()).collect()
+        let ids: Vec<&str> = self.adapters.iter().map(|adapter| adapter.id()).collect();
+        let mut cache = status_cache()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((at, cached)) = cache.as_ref() {
+            let cached_ids: Vec<&str> = cached.iter().map(|s| s.id.as_str()).collect();
+            if cached_ids == ids && at.elapsed() < STATUS_CACHE_TTL {
+                return cached.clone();
+            }
+        }
+        drop(cache);
+        self.statuses_fresh()
+    }
+
+    /// Probe every adapter, bypassing the short-lived cache.
+    pub fn statuses_fresh(&self) -> Vec<ProviderStatus> {
+        let statuses: Vec<ProviderStatus> =
+            self.adapters.iter().map(|adapter| adapter.probe()).collect();
+        let mut cache = status_cache()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *cache = Some((Instant::now(), statuses.clone()));
+        statuses
     }
 
     pub fn models(&self, id: &str) -> Option<Vec<String>> {

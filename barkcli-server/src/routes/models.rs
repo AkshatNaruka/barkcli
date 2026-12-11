@@ -3,8 +3,27 @@
 
 use crate::*;
 
-pub(crate) async fn list_providers_handler() -> Json<serde_json::Value> {
-    let providers = barkcli_core::runtime::ProviderRegistry::standard().statuses();
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct ProviderListQuery {
+    /// `?refresh=1` forces a live probe (used by "Recheck"). Plain loads use
+    /// the short-lived cache so thread mounts do not spawn every CLI.
+    #[serde(default)]
+    refresh: Option<String>,
+}
+
+pub(crate) async fn list_providers_handler(
+    Query(query): Query<ProviderListQuery>,
+) -> Json<serde_json::Value> {
+    let registry = barkcli_core::runtime::ProviderRegistry::standard();
+    let force = matches!(
+        query.refresh.as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    );
+    let providers = if force {
+        registry.statuses_fresh()
+    } else {
+        registry.statuses()
+    };
     Json(serde_json::to_value(providers).unwrap_or(serde_json::json!([])))
 }
 
@@ -16,8 +35,11 @@ pub(crate) async fn probe_provider_handler(
     let adapter = registry
         .get(&provider_id)
         .ok_or_else(|| ServerError::bad(format!("unknown provider: {provider_id}")))?;
+    let status = adapter.probe();
+    // A probe is authoritative: let the next list call reuse it.
+    barkcli_core::runtime::provider::remember_provider_status(&status);
     Ok(Json(
-        serde_json::to_value(adapter.probe()).unwrap_or(serde_json::json!(null)),
+        serde_json::to_value(status).unwrap_or(serde_json::json!(null)),
     ))
 }
 

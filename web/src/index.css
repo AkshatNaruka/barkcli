@@ -729,6 +729,10 @@ summary.sidebar-group { cursor: pointer; }
 .model-star.is-favorite { color: var(--warning); }
 .model-star.is-favorite svg { fill: currentColor; }
 .model-empty { padding: 18px 10px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.model-empty-connect { display: grid; gap: 10px; justify-items: start; padding: 22px 14px; }
+.model-empty-connect p { margin: 0; color: var(--text); }
+.model-empty-connect button { font-size: 11.5px; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); background: transparent; }
+.model-empty-connect button:hover { border-color: var(--text); }
 .model-custom-trigger { width: 100%; padding: 8px 10px; text-align: left; font-size: 11.5px; color: var(--accent-text); border-radius: 6px; }
 .model-custom-trigger:hover { background: var(--surface); }
 .model-custom { display: flex; gap: 6px; padding: 8px 6px 4px; }
@@ -973,6 +977,16 @@ summary.sidebar-group { cursor: pointer; }
 .command-runner-dialog { width: min(920px, 100%); padding: 0; overflow: hidden; }
 .global-settings-dialog { width: min(1080px, calc(100vw - 32px)); padding: 0; height: min(760px, calc(100dvh - 32px)); max-height: 860px; overflow: hidden; border-radius: 12px; }
 .global-usage-dialog { width: min(1120px, 100%); padding: 0; height: min(820px, calc(100dvh - 40px)); overflow: hidden; }
+/* Usage: quota meters and provider state. Bars only ever show provider-reported
+   numbers, so an empty bar means "no data", never "zero used". */
+.usage-provider-state { font-variant-numeric: tabular-nums; }
+.usage-provider-state.is-ready { color: var(--success); }
+.usage-provider-state.is-warn { color: var(--warning); }
+.usage-provider-state.is-muted { color: var(--muted); }
+.usage-bar { display: block; height: 4px; margin-top: 5px; overflow: hidden; border-radius: 999px; background: var(--border); }
+.usage-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-text); transition: width 160ms ease-out; }
+.usage-bar.is-high > span { background: var(--warning); }
+.usage-bar.is-critical > span { background: var(--danger); }
 .global-docs-dialog { width: min(1120px, 100%); padding: 0; height: min(820px, calc(100dvh - 40px)); overflow: hidden; }
 @media (max-width: 699px) {
   .quick-open-body, .command-runner-body { flex-direction: column; }
@@ -1052,6 +1066,13 @@ summary.sidebar-group { cursor: pointer; }
 .settings-theme-swatch { display: flex; width: 32px; height: 32px; flex-shrink: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; }
 .settings-theme-swatch i { flex: 1; }
 .settings-agents { display: grid; }
+.settings-provider-summary { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 11px; color: var(--muted); }
+.settings-provider-summary strong { color: var(--text); font-weight: 600; }
+.settings-provider-sep { color: var(--border-strong); }
+.settings-provider-waiting { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--warning); font-size: 10.5px; }
+.settings-agent-inline { flex-shrink: 0; font-size: 10px; color: var(--success); }
+.settings-agent-inline.is-muted { color: var(--muted); }
+.settings-agent.is-connected .settings-agent-copy strong { color: var(--text); }
 .settings-agent-group { margin: 10px 0 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .settings-agent-group:first-child { margin-top: 0; }
 .settings-agent { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); }

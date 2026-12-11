@@ -321,10 +321,9 @@ pub(crate) async fn chat_thread_handler(
         .iter().any(|run| !run.status.is_terminal()) {
         return Err(ServerError::bad("This thread is building. Stop it or wait before asking."));
     }
-    let provider = match req.provider.as_deref().unwrap_or("opencode").to_lowercase().as_str() {
-        "claude" | "claude-code" => "claude-code".to_string(),
-        other => other.to_string(),
-    };
+    let provider = barkcli_core::runtime::provider::canonical_provider_id(
+        req.provider.as_deref().unwrap_or("opencode"),
+    );
     let status = barkcli_core::runtime::provider::ensure_provider_ready(&provider)
         .map_err(|error| ServerError::bad(error.to_string()))?;
     let adapter = barkcli_core::runtime::ProviderRegistry::standard()

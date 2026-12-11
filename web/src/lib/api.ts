@@ -1817,10 +1817,10 @@ export async function installHooks(agents?: string[]): Promise<{ ok: boolean; st
   return postJson("/api/hooks/install", { agents: agents ?? [] });
 }
 
-export async function fetchProviders(): Promise<ProviderStatus[]> {
+export async function fetchProviders(refresh = false): Promise<ProviderStatus[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch("/api/providers");
+    const res = await fetch(`/api/providers${refresh ? "?refresh=1" : ""}`);
     if (!res.ok) return [];
     return await res.json();
   } catch {
@@ -1950,9 +1950,10 @@ export interface UsageSummary {
   output_tokens: number;
   cached_input_tokens: number;
   cache_hit_rate: number;
+  input_cost_usd: number;
+  output_cost_usd: number;
+  cached_cost_usd: number;
   total_cost_usd: number;
-  standard_cost_usd: number;
-  premium_cost_usd: number;
   total_runs: number;
   active_providers: number;
   active_models: number;
@@ -1991,15 +1992,25 @@ export interface DailyUsage {
   cost_usd: number;
 }
 
+export interface UsageWindow {
+  /** session | weekly | monthly | credits */
+  kind: string;
+  label: string;
+  used_percent: number;
+  resets_at?: string;
+  detail?: string;
+}
+
 export interface ProviderLimit {
   provider: string;
   label: string;
-  limit_type: string;
-  used: number;
-  limit: number;
-  resets_in: string;
-  pace: string;
+  /** api (live quota) | local (usage counted by barkcli) | none */
+  source: "api" | "local" | "none" | string;
+  plan?: string;
+  /** ready | sign_in_required | not_installed | not_runnable | blocked */
   status: string;
+  windows: UsageWindow[];
+  note?: string;
 }
 
 export interface UsageData {
@@ -2024,9 +2035,10 @@ export async function fetchUsage(windowOption?: string): Promise<UsageData> {
         output_tokens: 0,
         cached_input_tokens: 0,
         cache_hit_rate: 0,
+        input_cost_usd: 0,
+        output_cost_usd: 0,
+        cached_cost_usd: 0,
         total_cost_usd: 0,
-        standard_cost_usd: 0,
-        premium_cost_usd: 0,
         total_runs: 0,
         active_providers: 0,
         active_models: 0,

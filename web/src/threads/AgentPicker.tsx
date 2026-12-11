@@ -4,7 +4,7 @@ import { fetchProviderModels } from "../lib/api";
 import { navigate } from "../lib/hashnav";
 import { readLocal, writeLocal } from "../lib/drafts";
 import type { AgentSelection } from "../lib/useAgentSelection";
-import { isWorkingProvider } from "../lib/providerStatus";
+import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
 import { Icon } from "../components/Icon";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { QuietSelect } from "../components/QuietSelect";
@@ -47,11 +47,8 @@ function modelBadge(id: string): { label?: string; tone?: string } {
 }
 
 function providerState(provider: AgentSelection["providers"][number]) {
-  if (!provider.available) return "Not installed";
-  if (provider.runnable === false) return "Detected, not runnable yet";
-  if (provider.authenticated === false) return "Sign-in needed";
-  if (provider.authenticated === true) return "Ready";
-  return "Installed; sign-in not confirmed";
+  if (isWorkingProvider(provider)) return "Ready";
+  return providerBlockReason(provider);
 }
 
 function readFavorites(): string[] {
@@ -317,13 +314,7 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
                     <span className="model-rail-mono"><ProviderIcon id={provider.id} name={provider.name} size={22} /></span>
                     <span
                       className={`model-rail-dot ${
-                        !provider.available
-                          ? "is-off"
-                          : provider.authenticated === false
-                            ? "is-warn"
-                            : provider.authenticated === true
-                              ? "is-ready"
-                              : "is-unknown"
+                        isWorkingProvider(provider) ? "is-ready" : "is-warn"
                       }`}
                     />
                   </button>
@@ -359,11 +350,11 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
                   className={`model-status-dot ${
                     view === "favorites"
                       ? "is-ready"
-                      : !viewedProvider?.available
+                      : !viewedProvider
                         ? "is-off"
-                        : viewedProvider.authenticated === false
-                          ? "is-warn"
-                          : "is-ready"
+                        : isWorkingProvider(viewedProvider)
+                          ? "is-ready"
+                          : "is-warn"
                   }`}
                 />
                 <span>{view === "favorites" ? "Favorite models" : `${viewedProvider?.name || view} · ${viewedStatus || "Checking…"}`}</span>
@@ -375,6 +366,24 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
                 )}
               </div>
 
+              {agent.providers.length === 0 ? (
+                <div className="model-empty model-empty-connect">
+                  <p>No agent is connected yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      window.dispatchEvent(
+                        new CustomEvent("bark-command", { detail: "settings-providers" }),
+                      );
+                    }}
+                  >
+                    Open provider setup
+                  </button>
+                </div>
+              ) : null}
+
+              {agent.providers.length === 0 ? null : (
               <div className="model-list" role="listbox" aria-label="Models">
                 {view !== "favorites" && (!q || "cli default".includes(q)) && (
                   <div className={`model-row ${agent.backend === view && !agent.model ? "is-selected" : ""}`}>
@@ -477,6 +486,7 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
                   )
                 )}
               </div>
+              )}
 
               {mode === "build" && (
                 <details className="model-build">
