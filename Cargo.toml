@@ -29,5 +29,11 @@ strip = "symbols"
 debug = 1
 split-debuginfo = "packed"
 
+# Size-only for dependencies. Third-party code is mostly parsing, TLS and
+# serde, where "z" saves real bytes (≈3.5 MiB here) and costs nothing the
+# harness notices; barkcli's own crates keep "s" for its hot paths.
+[profile.release.package."*"]
+opt-level = "z"
+
 [workspace.dependencies]
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }

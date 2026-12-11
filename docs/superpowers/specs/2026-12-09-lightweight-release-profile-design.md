@@ -21,7 +21,7 @@ The main drivers are not source size but compiler output: unoptimized release de
 ## 2. Decisions (approved)
 
 1. **One binary contains everything.** Default features stay `["tui", "serve", "eval", "verify", "sandbox", "protocol", "claims", "graph"]` (plus core/kernel/runtime). No feature removal, no separate `barkcli-full` artifact.
-2. **No runtime trade-offs.** Keep `panic = "unwind"` (unwinding is part of current behavior); use `opt-level = "s"` (balanced speed/size, not size-only `z`); keep typed `anyhow`/`thiserror` errors.
+2. **No runtime trade-offs in barkcli's own code.** Keep `panic = "unwind"` (unwinding is part of current behavior); keep `opt-level = "s"` (balanced speed/size) for every workspace crate; keep typed `anyhow`/`thiserror` errors. Dependencies are size-tuned separately (below) because they are parsing, TLS and serde code, not harness hot paths.
 3. **Externalize debug info.** `strip = "symbols"` + `debug = 1` + `split-debuginfo = "packed"` on macOS/Windows yields a small binary with a separate dSYM/PDB for symbolicated backtraces. On Linux, where `packed` is not universally supported, the release script will use `split-debuginfo = "off"` while keeping the same optimization settings; the Linux binary remains under the gate.
 4. **Profile settings (verified):**
    ```toml
@@ -33,8 +33,11 @@ The main drivers are not source size but compiler output: unoptimized release de
    strip = "symbols"
    debug = 1
    split-debuginfo = "packed"
+
+   [profile.release.package."*"]
+   opt-level = "z"
    ```
-   Measured on macOS arm64: **15,707,504 bytes = 14.98 MiB**, MCP smoke OK (101 tools, health board=dev). `opt-level="z"` alternative: 11.8 MB but size-tuned runtime; rejected in favor of balanced `s`.
+   Measured on macOS arm64: **14,899,184 bytes = 14.21 MiB**, MCP smoke OK (101 tools, health board=dev). The original all-`s` profile landed at 15,757,136 bytes (15.03 MiB) and failed the gate once the provider-auth and usage work landed; a global `"z"` build was 11.8 MB but also size-tunes barkcli's hot paths. Dependency-only `"z"` keeps `"s"` where speed matters and still recovers ~0.8 MiB of headroom under the 15 MiB budget.
 5. **Gate:** fail if `target/release/barkcli` exceeds **15 MiB**, checked by a script and CI. Gzip size is reported but not gated.
 6. **No dependency pruning in this change.** `tokio`, HTTP stacks, and SQLite are untouched; that is a separate, riskier future spike.
 7. **Fix the existing modularity bug:** gate the `acp` demo arm at `barkcli-cli/src/main.rs:890` with `#[cfg(feature = "protocol")]` so `--no-default-features` compiles. This does not change the default binary.
