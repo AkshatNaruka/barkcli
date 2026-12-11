@@ -312,7 +312,7 @@ impl ProviderRegistry {
     /// would otherwise run on every thread mount.
     pub fn statuses(&self) -> Vec<ProviderStatus> {
         let ids: Vec<&str> = self.adapters.iter().map(|adapter| adapter.id()).collect();
-        let mut cache = status_cache()
+        let cache = status_cache()
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         if let Some((at, cached)) = cache.as_ref() {
