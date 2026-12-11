@@ -101,7 +101,8 @@ pub fn provider_usage(provider: &str, status: &str) -> ProviderUsageReport {
                 report.note = Some("Connect this agent to include it in usage.".into());
             } else {
                 report.note = Some(format!(
-                    "{} does not expose subscription quota to barkcli. Local token counts are below.",
+                    "{} does not expose subscription quota. barkcli counts only the tokens it \
+                     runs locally.",
                     report.label
                 ));
             }
@@ -132,9 +133,13 @@ fn claude_report(provider: &str, status: &str) -> ProviderUsageReport {
 
     match claude_credentials() {
         None => {
-            report.note = Some(
-                "No Claude Code sign-in found on this machine, so quota cannot be read.".into(),
-            );
+            report.note = Some(if claude_uses_api_key() {
+                "Claude Code is configured with an API key here, so it has no Pro/Max quota \
+                 windows. barkcli counts only the tokens it runs locally."
+                    .into()
+            } else {
+                "No Claude Code sign-in found on this machine, so quota cannot be read.".into()
+            });
             report
         }
         Some(Credentials::Expired) => {
@@ -173,6 +178,30 @@ fn claude_dir() -> Option<PathBuf> {
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     Some(PathBuf::from(home).join(".claude"))
+}
+
+/// Whether Claude Code here authenticates with an API key or gateway rather
+/// than a Pro/Max subscription. Only subscriptions have quota windows.
+fn claude_uses_api_key() -> bool {
+    fn set(value: Option<&str>) -> bool {
+        value.map(|value| !value.trim().is_empty()).unwrap_or(false)
+    }
+    if set(std::env::var("ANTHROPIC_API_KEY").ok().as_deref()) {
+        return true;
+    }
+    let Some(dir) = claude_dir() else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read_to_string(dir.join("settings.json")) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return false;
+    };
+    let env = value.get("env");
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
+        .iter()
+        .any(|key| set(env.and_then(|env| env.get(key)).and_then(Value::as_str)))
 }
 
 fn claude_credentials() -> Option<Credentials> {
