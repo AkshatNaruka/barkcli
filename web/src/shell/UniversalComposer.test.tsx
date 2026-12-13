@@ -56,6 +56,8 @@ describe("UniversalComposer", () => {
       />
     );
 
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
     await user.type(screen.getByTestId("thread-composer"), "Make the demo real");
     await waitFor(() =>
       expect(screen.getByTestId("composer-submit")).toBeEnabled()
@@ -137,6 +139,8 @@ describe("UniversalComposer", () => {
     const onCreated = vi.fn();
     const user = userEvent.setup();
     render(<UniversalComposer isOpen onClose={vi.fn()} onCreated={onCreated} boardName="dev" />);
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
     await user.type(screen.getByTestId("thread-composer"), "Implement this feature");
     await waitFor(() => expect(screen.getByTestId("composer-submit")).toBeEnabled());
     await user.click(screen.getByTestId("composer-submit"));
@@ -152,7 +156,7 @@ describe("UniversalComposer", () => {
     const user = userEvent.setup();
     const { container } = render(<UniversalComposer isOpen inline onClose={vi.fn()} onCreated={vi.fn()} />);
     const composer = screen.getByTestId("thread-composer");
-    expect(screen.getByRole("combobox", { name: "Composer mode" })).toHaveTextContent("Build");
+    expect(screen.getByRole("combobox", { name: "Composer mode" })).toHaveTextContent("Ask");
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ask" })).not.toBeInTheDocument();
     expect(container.querySelector(".composer-hint")).toBeNull();
@@ -162,7 +166,11 @@ describe("UniversalComposer", () => {
     expect(composer).toHaveValue("First line\nSecond line");
     fireEvent.keyDown(composer, { key: "Enter", isComposing: true });
     expect(createThread).not.toHaveBeenCalled();
-    await user.keyboard("{Enter}");
+    // submit via click (Build is explicit now; default is Ask)
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
+    await waitFor(() => expect(screen.getByTestId("composer-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("composer-submit"));
     await waitFor(() => expect(createThread).toHaveBeenCalledWith(expect.objectContaining({ text: "First line\nSecond line" })));
   });
 
@@ -180,6 +188,9 @@ describe("UniversalComposer", () => {
         projectBranch="main"
       />
     );
+    // Default is Ask (fast, no worktree). Switch to Build for the build heading.
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
     expect(
       screen.getByRole("heading", { name: "What should we build in barkcli?" })
     ).toBeInTheDocument();

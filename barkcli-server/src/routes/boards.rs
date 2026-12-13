@@ -635,12 +635,15 @@ pub(crate) async fn delete_board_handler(
     let path = board_file::board_path(&name)
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
-    if !path.exists() {
-        return Err(ServerError::bad(format!("board '{}' not found", name)));
+    if path.exists() {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(ServerError::internal(err.to_string())),
+        }
     }
-
-    std::fs::remove_file(&path).map_err(|e| ServerError::internal(e.to_string()))?;
-    Ok(Json(serde_json::json!({ "deleted": true })))
+    // Idempotent: a board that is already gone is not a server error.
+    Ok(Json(serde_json::json!({ "deleted": true, "name": name })))
 }
 
 // ── Card Comment Handler ──

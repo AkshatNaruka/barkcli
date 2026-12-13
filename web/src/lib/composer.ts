@@ -8,7 +8,9 @@ export function useComposerMode(scope: string, initial?: ComposerMode) {
   const key = `bark:composer-mode:v1:${scope}`;
   const [mode, setMode] = useState<ComposerMode>(() => {
     const saved = readLocal(key);
-    return initial || (saved === "ask" || saved === "plan" ? saved : "build");
+    if (initial) return initial;
+    // Default to ask: fast, no worktree, no planning. Build/plan are explicit.
+    return saved === "build" || saved === "plan" ? saved : "ask";
   });
   useEffect(() => { writeLocal(key, mode); }, [key, mode]);
   return [mode, setMode] as const;
