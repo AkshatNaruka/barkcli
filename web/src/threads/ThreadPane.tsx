@@ -18,9 +18,28 @@ export function clearThreadDetailCache(): void {
   threadDetailCache.clear();
 }
 
+const QUIET_EVENT_KINDS = new Set([
+  "run_status",
+  "context_compiled",
+  "usage",
+  "log",
+  "run_started",
+  "session",
+  "tool_call",
+  "file_change",
+  "gate",
+  "diff",
+  "merge",
+  "contribution",
+]);
+
 function isLowImportanceThreadEvent(event: ThreadEvent): boolean {
   const text = (event.text || "").trim().toLowerCase();
-  return text === "context primed" || text === "context loaded";
+  if (text === "context primed" || text === "context loaded") return true;
+  // Keep the main chat clean: technical telemetry lives in the collapsed
+  // "Technical activity" section, not as chat bubbles.
+  if (QUIET_EVENT_KINDS.has(event.kind)) return true;
+  return false;
 }
 import {
   fetchThread,
@@ -439,6 +458,7 @@ export function ThreadPane({
   const [chatMode, setChatMode] = useComposerMode(scope);
   const [sendError, setSendError] = useState<string | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
+  useEffect(() => { setShowAllEvents(false); }, [threadId]);
   const [gitMenuOpen, setGitMenuOpen] = useState(false);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
@@ -1023,10 +1043,16 @@ export function ThreadPane({
   const runs = thread?.runs || [];
   const latestRun = runs.length > 0 ? runs[runs.length - 1] : null;
   const activityEvents = (thread?.events || []).filter((event) => !isMessage(event) && event.kind !== "chat_done");
-  const displayEvents = useMemo(
-    () => coalesceAssistantEvents((thread?.events || []).filter(isMessage)),
-    [thread?.events]
-  );
+  const [showAllEvents, setShowAllEvents] = useState(false);
+  const displayEvents = useMemo(() => {
+    const filtered = (thread?.events || [])
+      .filter((event) => isMessage(event) && !isLowImportanceThreadEvent(event));
+    return coalesceAssistantEvents(filtered);
+  }, [thread?.events]);
+  const visibleDisplayEvents = useMemo(() => {
+    if (showAllEvents || displayEvents.length <= 80) return displayEvents;
+    return displayEvents.slice(-80);
+  }, [displayEvents, showAllEvents]);
   const activeRun =
     [...runs].reverse().find(isActiveRun) || null;
   const openChanges = () => {
@@ -1513,9 +1539,18 @@ export function ThreadPane({
 
           {!loading && thread && (displayEvents.length > 0 || chatBusy || activeRun || activityEvents.length > 0 || latestRun) && (
             <div className="chat-messages">
+              {displayEvents.length > visibleDisplayEvents.length && !showAllEvents && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllEvents(true)}
+                  className="mx-auto mb-3 block rounded-md border border-border px-3 py-1.5 text-[11px] text-muted-strong hover:bg-surface hover:text-text"
+                >
+                  Show {displayEvents.length - visibleDisplayEvents.length} earlier messages
+                </button>
+              )}
               {(() => {
                 const latestFailedEvent = [...displayEvents].reverse().find((e) => e.kind === "run_failed");
-                return displayEvents.filter((e) => !isLowImportanceThreadEvent(e)).map((event, eventIdx, visibleEvents) => {
+                return visibleDisplayEvents.filter((e) => !isLowImportanceThreadEvent(e)).map((event, eventIdx, visibleEvents) => {
                 if (event.kind === "user" || event.kind === "answer") {
                   return (
                     <UserMessageCard
