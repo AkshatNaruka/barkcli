@@ -91,21 +91,33 @@ export function ThreadList({
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | null = null;
+    let inflight = false;
     const load = async () => {
+      if (inflight) return;
+      inflight = true;
       try {
         // No board scope: the navigator is global by design.
         const next = await fetchThreads();
         if (!cancelled) setThreads(next);
+      } catch {
+        // Keep existing list on transient refresh errors (avoids UI flicker).
       } finally {
+        inflight = false;
         if (!cancelled) setLoading(false);
       }
     };
+    const schedule = () => {
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => { timer = null; void load(); }, 120);
+    };
     void load();
-    const changed = () => void load();
+    const changed = () => schedule();
     window.addEventListener("bark-threads-changed", changed);
-    const cleanup = connectWs(() => void load());
+    const cleanup = connectWs(() => schedule());
     return () => {
       cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
       cleanup();
       window.removeEventListener("bark-threads-changed", changed);
     };

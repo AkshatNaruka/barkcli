@@ -1,4 +1,5 @@
 pub mod chat;
+pub mod intent;
 pub mod contribution;
 pub mod event;
 pub mod live;

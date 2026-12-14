@@ -447,6 +447,18 @@ pub(crate) async fn start_thread_run_handler(
             }
         }
     }
+    // Guard: don't spin up an isolated worktree/gate run for a simple
+    // question. This keeps "tell me about this project" fast and cheap.
+    let prompt_text = run_request
+        .prompt
+        .as_deref()
+        .or_else(|| card.as_ref().map(|c| c.title.as_str()))
+        .unwrap_or("");
+    if barkcli_core::runtime::intent::is_simple_question(prompt_text) {
+        return Err(ServerError::bad(
+            "This looks like a question, not a code change. Switch to Ask for a fast answer (no worktree).",
+        ));
+    }
     let run = service
         .start_for_card(&card_id, run_request, Some(sink))
         .map_err(|e| ServerError::bad(e.to_string()))?;
@@ -690,13 +702,28 @@ pub(crate) async fn create_thread_handler(
         // A read-only conversation, not an implementation intent. The first
         // reply comes from /api/threads/:id/chat.
     } else if mode == "plan_and_run" || mode == "auto" {
-        let tx = state.thread_tx.clone();
-        let sink: barkcli_core::runtime::ThreadSink = Arc::new(move |event| { let _ = tx.send(event); });
-        barkcli_core::runtime::RunService::from_project(&board_name)
-            .and_then(|service| service.start_for_card(&card_id, barkcli_core::runtime::CreateRunRequest {
-                provider: Some(b_name.clone()), model: req.model.clone(), ..Default::default()
-            }, Some(sink)))
-            .map_err(|error| ServerError::bad(error.to_string()))?;
+        // Auto-route: question => answer in chat (no worktree). Action => run.
+        if barkcli_core::runtime::intent::is_simple_question(text) {
+            // Downgrade to chat: the client can fetch a reply via /chat.
+            // Record a hint event so the UI is not silent.
+            let hint = barkcli_core::threads::ThreadEvent::new(
+                &card_id,
+                barkcli_core::threads::ThreadEventKind::Custom("system".into()),
+                "barkcli",
+                "This looks like a question. Answering in chat (no worktree/build run).",
+                Some(serde_json::json!({ "auto_routed": "chat", "reason": "question_intent" })),
+            );
+            let _ = barkcli_core::threads::append_event(&card_id, &hint);
+            let _ = state.thread_tx.send(hint);
+        } else {
+            let tx = state.thread_tx.clone();
+            let sink: barkcli_core::runtime::ThreadSink = Arc::new(move |event| { let _ = tx.send(event); });
+            barkcli_core::runtime::RunService::from_project(&board_name)
+                .and_then(|service| service.start_for_card(&card_id, barkcli_core::runtime::CreateRunRequest {
+                    provider: Some(b_name.clone()), model: req.model.clone(), ..Default::default()
+                }, Some(sink)))
+                .map_err(|error| ServerError::bad(error.to_string()))?;
+        }
     } else {
         // Plan mode: research the project with a read-only agent, then present
         // a real plan for approval. The fallback inside spawn_planning_turn

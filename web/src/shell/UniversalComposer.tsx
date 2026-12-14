@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createThread, startThreadChat, startThreadBuild } from "../lib/api";
+import { isSimpleQuestion } from "../lib/intent";
 import { useAgentSelection } from "../lib/useAgentSelection";
 import { useDraft } from "../lib/drafts";
 import { ThreadComposer, WORKSPACE_STRATEGIES } from "../threads/ThreadComposer";
@@ -159,10 +160,14 @@ function DraftComposer({
     setSubmitting(true);
     setError(null);
     const prompt = formatPromptWithAttachments(text, attachments);
-    const composerMode = mode === "ask" ? "chat" : mode === "plan" ? "plan_first" : "build";
+    // Copilot-fusion routing: simple questions get a fast chat answer (no
+    // worktree/plan/build run). Actionable prompts keep the selected mode.
+    const question = isSimpleQuestion(prompt);
+    const effectiveMode = question && mode !== "ask" ? "ask" : mode;
+    const composerMode = effectiveMode === "ask" ? "chat" : effectiveMode === "plan" ? "plan_first" : "build";
     const strategy = noProject ? "scratch" : workspaceStrategy;
     try {
-      if (mode !== "plan" && !agent.ready)
+      if (effectiveMode !== "plan" && !agent.ready)
         throw new Error("Choose an installed, signed-in agent. Your draft is saved.");
 
       // A thread executes inside a checkout, so a thread for another project
@@ -236,7 +241,7 @@ function DraftComposer({
       if (!result?.thread_id)
         throw new Error("Could not create the thread. Check the server and try again.");
       created.current = result.thread_id;
-      if (mode === "build") {
+      if (effectiveMode === "build") {
         await startThreadBuild(result.thread_id, {
           provider: agent.backend === "claude" ? "claude-code" : agent.backend,
           model: agent.model.trim() || undefined,
@@ -246,7 +251,7 @@ function DraftComposer({
           board: boardName,
         });
       }
-      if (mode === "ask") {
+      if (effectiveMode === "ask") {
         const reply = await startThreadChat(result.thread_id, {
           text: prompt,
           provider: agent.backend === "claude" ? "claude-code" : agent.backend,
