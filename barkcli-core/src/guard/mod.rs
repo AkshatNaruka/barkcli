@@ -9,6 +9,7 @@ pub mod deps;
 pub mod diff;
 pub mod security;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -314,6 +315,60 @@ pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
     Ok(base)
 }
 
+const DEFAULT_BASE_CANDIDATES: [&str; 3] = ["main", "master", "trunk"];
+
+/// List all local branch names (`refs/heads/*`) in a single git subprocess.
+pub fn list_local_branches(root: &Path) -> HashSet<String> {
+    let output = crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args(["for-each-ref", "--format=%(refname)", "refs/heads"])
+        .output();
+    let Ok(output) = output else {
+        return HashSet::new();
+    };
+    if !output.status.success() {
+        return HashSet::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("refs/heads/"))
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Pick the repository's default base branch (`main`, `master`, `trunk`, or
+/// `HEAD`) from a pre-resolved set of local branches, excluding `branch` itself.
+pub fn default_base_branch(branches: &HashSet<String>, branch: &str) -> &'static str {
+    for candidate in DEFAULT_BASE_CANDIDATES {
+        if candidate != branch && branches.contains(candidate) {
+            return candidate;
+        }
+    }
+    "HEAD"
+}
+
+/// Review range for a feature branch using a pre-resolved set of local
+/// branches so non-existent base candidates never spawn `git merge-base`.
+pub fn branch_scope_with_branches(
+    root: &Path,
+    branch: &str,
+    branches: &HashSet<String>,
+) -> DiffScope {
+    for candidate in DEFAULT_BASE_CANDIDATES {
+        if candidate == branch || !branches.contains(candidate) {
+            continue;
+        }
+        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
+            return DiffScope::Range(format!("{base}..{branch}"));
+        }
+    }
+    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
+        return DiffScope::Range(format!("{base}..{branch}"));
+    }
+    DiffScope::Range(format!("{branch}~1..{branch}"))
+}
+
 /// Review range for a feature branch: merge-base with the repository's base
 /// branch (`main`, `master`, or `trunk`) through the branch tip.
 ///
@@ -321,7 +376,7 @@ pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
 /// branch the agent forked from, which is the correct comparison even when the
 /// project's base branch is something else.
 pub fn branch_scope(root: &Path, branch: &str) -> DiffScope {
-    for candidate in ["main", "master", "trunk"] {
+    for candidate in DEFAULT_BASE_CANDIDATES {
         if candidate == branch {
             continue;
         }

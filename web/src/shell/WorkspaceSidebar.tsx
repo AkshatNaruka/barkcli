@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { connectWs, fetchReviewQueue } from "../lib/api";
+import { connectWs, fetchReviewCount } from "../lib/api";
 import { navigate, useRouteState } from "../lib/hashnav";
 import { readLocal, writeLocal } from "../lib/drafts";
 import { Icon } from "../components/Icon";
@@ -50,8 +50,8 @@ export function WorkspaceSidebar({
   useEffect(() => {
     let cancelled = false;
     const load = () => {
-      fetchReviewQueue(boardName || undefined).then(({ items }) => {
-        if (!cancelled) setReviewCount(items.length);
+      fetchReviewCount(boardName || undefined).then((count) => {
+        if (!cancelled) setReviewCount(count);
       });
     };
     void load();

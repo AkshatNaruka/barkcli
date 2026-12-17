@@ -13,7 +13,7 @@ import type {
 import {
   fetchBoard,
   fetchBoards,
-  fetchReviewQueue,
+  fetchReviewCount,
   fetchSprints,
   fetchCardContext,
   fetchHistory,
@@ -388,16 +388,16 @@ export function App() {
   useEffect(() => {
     loadBoard(boardName, true);
     // The rail badge counts review work across every project.
-    fetchReviewQueue(undefined, false, false, true)
-      .then(({ items }) => setReviewCount(items.length))
+    fetchReviewCount(undefined, false, true)
+      .then(setReviewCount)
       .catch(() => {});
     const cleanWs = connectWs((version) => {
       if (seenReloadVersionsRef.current.has(version)) return;
       seenReloadVersionsRef.current.add(version);
       if (skipReloadRef.current) return; // our own debounced save
       loadBoard(boardName, false);
-      fetchReviewQueue(undefined, false, false, true)
-        .then(({ items }) => setReviewCount(items.length))
+      fetchReviewCount(undefined, false, true)
+        .then(setReviewCount)
         .catch(() => {});
     });
     return cleanWs;

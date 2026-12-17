@@ -2560,6 +2560,29 @@ export async function verifyReceipt(
   return postJson(`/api/receipts/${encodeURIComponent(id)}/verify`, {});
 }
 
+export async function fetchReviewCount(
+  boardName?: string | null,
+  all = false,
+  allProjects = false
+): Promise<number> {
+  if (isVscode) return 0;
+  try {
+    const params = new URLSearchParams();
+    if (boardName) params.set("board", boardName);
+    if (all) params.set("all", "true");
+    if (allProjects) params.set("all_projects", "true");
+    const query = params.toString();
+    const res = await fetch(
+      withToken(`/api/review/count${query ? `?${query}` : ""}`)
+    );
+    if (!res.ok) return 0;
+    const body = await res.json();
+    return typeof body?.count === "number" ? body.count : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function fetchReviewQueue(
   boardName?: string | null,
   all = false,
