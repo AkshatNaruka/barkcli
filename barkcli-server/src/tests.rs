@@ -1271,6 +1271,82 @@ async fn proxied_pages_get_an_opaque_origin() {
     assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
 }
 
+#[tokio::test]
+async fn proxy_error_page_escapes_html_and_sets_sandbox_csp() {
+    // Bind and immediately drop a listener to get a guaranteed-closed loopback port.
+    let closed_port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let marker = r#"<span data-bark-xss="1">marker'&</span>"#;
+    let url = format!("http://127.0.0.1:{closed_port}/{marker}");
+
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+
+    let csp = res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(csp.contains("sandbox"), "error page must be sandboxed: {csp:?}");
+    assert!(!csp.contains("allow-same-origin"), "error page must not share Bark's origin: {csp}");
+    assert!(!csp.contains("allow-scripts"), "error page must not allow scripts: {csp}");
+
+    let nosniff = res
+        .headers()
+        .get(header::X_CONTENT_TYPE_OPTIONS)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(nosniff, "nosniff");
+
+    let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body_bytes.to_vec()).unwrap();
+    assert!(!body.contains(marker), "raw HTML marker must not appear in error body: {body}");
+    assert!(
+        body.contains("&lt;span data-bark-xss=&quot;1&quot;&gt;marker&#x27;&amp;&lt;/span&gt;"),
+        "escaped HTML marker should appear in error body: {body}"
+    );
+}
+
+#[tokio::test]
+async fn proxy_success_escapes_base_href_attribute() {
+    use std::io::{Read, Write};
+
+    assert_eq!(
+        routes::project::escape_html(r#"<a href="x" title='y'>&</a>"#),
+        "&lt;a href=&quot;x&quot; title=&#x27;y&#x27;&gt;&amp;&lt;/a&gt;"
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = "<html><head></head><body>ok</body></html>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let url = format!("http://{addr}/page?a=1&b='quoted'&c=\"dq\"");
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body_bytes.to_vec()).unwrap();
+    let expected_base = format!(
+        "<base href=\"http://{addr}/page?a=1&amp;b=&#x27;quoted&#x27;&amp;c=&quot;dq&quot;\" target=\"_self\" />"
+    );
+    assert!(body.contains(&expected_base), "expected escaped base tag `{expected_base}` in body: {body}");
+}
+
 // ── Automations run inside serve (launch Waves 1-3, Task 9) ──
 #[test]
 fn serve_runs_due_schedules() {
