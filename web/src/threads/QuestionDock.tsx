@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { Tab, TabList } from "../components/TabList";
 import { buildAnswers, type PendingQuestion, type QuestionPrompt } from "../lib/threadQuestions";
 
 interface Draft {
@@ -167,25 +168,23 @@ export function QuestionDock({
       </div>
 
       {question.kind === "question" && question.questions.length > 1 ? (
-        <div className="question-dock-tabs" role="tablist" aria-label="Questions">
+        <TabList label="Questions" className="question-dock-tabs">
           {question.questions.map((prompt, index) => {
             const done = (answers[index] || []).length > 0;
             return (
-              <button
+              <Tab
                 key={`${prompt.header}:${index}`}
-                type="button"
-                role="tab"
-                aria-selected={tab === index}
-                aria-controls={`question-panel-${index}`}
+                selected={tab === index}
+                controls={`question-panel-${index}`}
                 className={`question-dock-tab ${tab === index ? "is-active" : ""} ${done ? "is-done" : ""}`}
                 onClick={() => setTab(index)}
               >
                 <span className="truncate">{prompt.header}</span>
                 {done ? <Icon name="check" size={11} className="shrink-0" /> : null}
-              </button>
+              </Tab>
             );
           })}
-        </div>
+        </TabList>
       ) : null}
 
       {question.kind === "secret" ? (

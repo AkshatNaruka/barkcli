@@ -1025,16 +1025,7 @@ export function SkillsView() {
                 return (
                   <div
                     key={s.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedId(s.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedId(s.id);
-                      }
-                    }}
-                    className={`group text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                    className={`group relative text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all focus-within:ring-1 focus-within:ring-accent ${
                       s.enabled
                         ? "bg-card border-border hover:border-border-strong"
                         : "bg-card/40 border-border/60 opacity-60 hover:opacity-80"
@@ -1050,18 +1041,26 @@ export function SkillsView() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[12.5px] font-medium text-text truncate">{s.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(s.id)}
+                            className="text-left text-[12.5px] font-medium text-text truncate focus:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-lg"
+                          >
+                            {s.name}
+                          </button>
                         </div>
                         <span className="text-[9.5px] font-mono text-muted/70">{s.id}</span>
                       </div>
-                      <Toggle
-                        enabled={s.enabled}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggle(s);
-                        }}
-                        title={s.enabled ? "Disable for agents" : "Enable for agents"}
-                      />
+                      <div className="relative z-10 shrink-0">
+                        <Toggle
+                          enabled={s.enabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggle(s);
+                          }}
+                          title={s.enabled ? "Disable for agents" : "Enable for agents"}
+                        />
+                      </div>
                     </div>
 
                     <p

@@ -201,4 +201,34 @@ describe("ReviewSurface", () => {
     expect(await screen.findByText("Work that needs your review")).toBeInTheDocument();
     expect(screen.getByText("#42")).toBeInTheDocument();
   });
+
+  it("keeps subfilter outside role=tablist, supports arrow keys on tabs, and renders non-nested PR card controls", async () => {
+    const user = userEvent.setup();
+    fetchReviewQueue.mockResolvedValue({ items: [] });
+    fetchPullRequests.mockResolvedValue([samplePr({ number: 42, title: "feat: flat card controls" })]);
+
+    render(<ReviewSurface boardName="dev" />);
+    expect(await screen.findByText("#42")).toBeInTheDocument();
+
+    // Subfilter lives in a sibling group outside role="tablist"
+    const tablist = screen.getByRole("tablist", { name: "Review filter tabs" });
+    const subfilter = screen.getByRole("group", { name: "Merge request filter" });
+    expect(tablist).not.toContainElement(subfilter);
+
+    // Arrow key navigation moves focus across tabs
+    const allTab = screen.getByRole("tab", { name: /^All/i });
+    const mrTab = screen.getByRole("tab", { name: /Merge Requests/i });
+    expect(allTab).toHaveAttribute("tabindex", "0");
+    expect(mrTab).toHaveAttribute("tabindex", "-1");
+    allTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(mrTab).toHaveFocus();
+
+    // PullRequestRow has no role="button" wrapper and exposes flat sibling controls
+    const titleBtn = screen.getByRole("button", { name: "feat: flat card controls" });
+    const article = titleBtn.closest("article");
+    expect(article).not.toHaveAttribute("role", "button");
+    expect(article).not.toHaveAttribute("tabindex");
+    expect(titleBtn.querySelector("button, a")).toBeNull();
+  });
 });

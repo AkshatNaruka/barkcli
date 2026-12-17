@@ -66,4 +66,14 @@ describe("SkillsView", () => {
       expect(screen.getByText(/MVP Slicer instructions/i)).toBeInTheDocument();
     });
   });
+
+  it("renders installed skill cards with flat sibling title and toggle buttons", async () => {
+    render(<SkillsView />);
+
+    const titleBtn = await screen.findByRole("button", { name: "MVP Slicer" });
+    const toggles = screen.getAllByRole("button", { name: /Disable for agents/i });
+    expect(titleBtn.contains(toggles[0])).toBe(false);
+    expect(toggles[0].contains(titleBtn)).toBe(false);
+    expect(titleBtn.closest('[role="button"]')).toBeNull();
+  });
 });
