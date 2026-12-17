@@ -1,11 +1,13 @@
 import React from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Card } from "../lib/types";
+import type { Card, Column } from "../lib/types";
 import { KanbanCard } from "./KanbanCard";
 
 interface Props {
   card: Card;
+  columns: Column[];
+  onMoveCard: (id: string, column: string) => void;
   onEdit: (card: Card) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string) => void;
@@ -16,8 +18,8 @@ interface Props {
   onAskAgent: (card: Card) => void;
 }
 
-export const SortableCard = React.memo(function SortableCard({ card, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+export const SortableCard = React.memo(function SortableCard({ card, columns, onMoveCard, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
   });
 
@@ -28,9 +30,14 @@ export const SortableCard = React.memo(function SortableCard({ card, onEdit, onD
   };
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+    <div ref={setNodeRef} style={style}>
       <KanbanCard
         card={card}
+        columns={columns}
+        onMoveCard={onMoveCard}
+        dragHandleRef={setActivatorNodeRef}
+        dragHandleAttributes={attributes}
+        dragHandleListeners={listeners}
         onEdit={onEdit}
         onDelete={onDelete}
         onTogglePin={onTogglePin}
