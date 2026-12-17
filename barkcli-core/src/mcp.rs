@@ -4422,6 +4422,17 @@ mod tests {
     }
 
     #[test]
+    fn tool_guard_scan_rejects_leading_hyphen_range() {
+        let server = McpServer::new();
+        for bad in ["--help", "--all", "--no-index"] {
+            let result = server.tool_guard_scan(serde_json::json!({
+                "range": bad
+            }));
+            assert!(result.is_err(), "MCP guard_scan should reject {bad}");
+        }
+    }
+
+    #[test]
     fn tool_receipt_get_missing_returns_error() {
         let server = McpServer::new();
         let result = server.tool_receipt_get(serde_json::json!({

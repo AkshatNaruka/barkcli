@@ -39,7 +39,14 @@ fn git_repo_shorthand(r: &str) -> bool {
     let mut parts = r.split('/');
     match (parts.next(), parts.next(), parts.next()) {
         (Some(owner), Some(repo), None) => {
-            !owner.is_empty() && !repo.is_empty() && !owner.contains('.') && !repo.ends_with(".md")
+            !owner.is_empty()
+                && !repo.is_empty()
+                && !owner.starts_with('-')
+                && !repo.starts_with('-')
+                && !owner.chars().any(|c| c.is_ascii_control() || c.is_whitespace())
+                && !repo.chars().any(|c| c.is_ascii_control() || c.is_whitespace())
+                && !owner.contains('.')
+                && !repo.ends_with(".md")
         }
         _ => false,
     }
@@ -145,6 +152,7 @@ pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallR
 /// A shallow clone for remote sources; the path as-is for local dirs.
 /// Returns the local directory holding the skills.
 fn prepare_local_copy(source: &str) -> Result<PathBuf> {
+    crate::util::git::validate_clone_source(source)?;
     let p = Path::new(source);
     if p.is_dir() {
         return Ok(p.to_path_buf());
@@ -154,7 +162,14 @@ fn prepare_local_copy(source: &str) -> Result<PathBuf> {
         uuid::Uuid::new_v4()
     ));
     let out = crate::util::git::git_command()
-        .args(["clone", "--depth", "1", source, tmp.to_string_lossy().as_ref()])
+        .args([
+            "clone",
+            "--depth",
+            "1",
+            "--",
+            source,
+            tmp.to_string_lossy().as_ref(),
+        ])
         .output()
         .map_err(|e| anyhow!("git clone failed: {}", e))?;
     if !out.status.success() {
@@ -270,5 +285,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bark_resolve_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(resolve_source(dir.to_str().unwrap()), dir.to_str().unwrap().trim_end_matches('/'));
+    }
+
+    #[test]
+    fn prepare_local_copy_rejects_leading_hyphen_and_unsupported_schemes() {
+        for bad in ["--help", "--all", "--upload-pack=evil", "ext::sh -c id", "file:///etc/passwd"] {
+            let err = prepare_local_copy(bad).unwrap_err().to_string();
+            assert!(
+                !err.starts_with("git clone failed"),
+                "expected validation error before spawning git for {bad:?}, got: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_source_does_not_rewrite_leading_hyphen_shorthand() {
+        assert_eq!(resolve_source("-owner/repo"), "-owner/repo");
+        assert!(prepare_local_copy(&resolve_source("-owner/repo")).is_err());
     }
 }

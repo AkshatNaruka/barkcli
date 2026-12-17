@@ -191,13 +191,14 @@ pub fn build_queue(
         };
 
         if let Some(branch) = branch {
-            let scope = branch_scope(root, &branch);
-            if let Ok(diff) = diff_for_scope(root, &scope) {
-                let (files, additions, deletions) = diff.stats();
-                item.files = files;
-                item.additions = additions;
-                item.deletions = deletions;
-                item.risk = risk_for_diff(&diff);
+            if let Ok(scope) = branch_scope(root, &branch) {
+                if let Ok(diff) = diff_for_scope(root, &scope) {
+                    let (files, additions, deletions) = diff.stats();
+                    item.files = files;
+                    item.additions = additions;
+                    item.deletions = deletions;
+                    item.risk = risk_for_diff(&diff);
+                }
             }
         }
 
