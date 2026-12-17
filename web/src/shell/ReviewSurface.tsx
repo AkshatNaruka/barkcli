@@ -233,6 +233,7 @@ export function ReviewSurface({
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (cancelled) return;
       try {
         const [queueRes, prsRes] = await Promise.allSettled([
           // Review is cross-project: builds waiting in any project Bark has
