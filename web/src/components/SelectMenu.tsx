@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
@@ -9,17 +9,42 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-interface SelectMenuProps {
+export type SelectMenuLabelProps =
+  | {
+      ariaLabel: string;
+      "aria-label"?: never;
+      ariaLabelledBy?: string;
+      "aria-labelledby"?: string;
+    }
+  | {
+      "aria-label": string;
+      ariaLabel?: never;
+      ariaLabelledBy?: string;
+      "aria-labelledby"?: string;
+    }
+  | {
+      ariaLabelledBy: string;
+      ariaLabel?: string;
+      "aria-label"?: string;
+      "aria-labelledby"?: never;
+    }
+  | {
+      "aria-labelledby": string;
+      ariaLabel?: string;
+      "aria-label"?: string;
+      ariaLabelledBy?: never;
+    };
+
+export type SelectMenuProps = {
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;
-  ariaLabel: string;
   id?: string;
   className?: string;
   placeholder?: string;
   disabled?: boolean;
   title?: string;
-}
+} & SelectMenuLabelProps;
 
 /**
  * Mac-style select: a proper menu with outside-click/Escape close, keyboard
@@ -30,12 +55,18 @@ export function SelectMenu({
   options,
   onChange,
   ariaLabel,
+  "aria-label": ariaLabelProp,
+  ariaLabelledBy,
+  "aria-labelledby": ariaLabelledByProp,
   id,
   className = "",
   placeholder = "Select…",
   disabled = false,
   title,
 }: SelectMenuProps) {
+  const resolvedAriaLabel = ariaLabel ?? ariaLabelProp;
+  const resolvedAriaLabelledBy = ariaLabelledBy ?? ariaLabelledByProp;
+  const listboxId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -171,10 +202,11 @@ export function SelectMenu({
         type="button"
         className={`select-menu-trigger ${className}`}
         role="combobox"
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
+        aria-labelledby={resolvedAriaLabelledBy}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={open ? "select-menu-listbox" : undefined}
+        aria-controls={open ? listboxId : undefined}
         disabled={disabled}
         title={title}
         onClick={() => setOpen((value) => !value)}
@@ -193,10 +225,11 @@ export function SelectMenu({
         createPortal(
           <div
             ref={menu}
-            id="select-menu-listbox"
+            id={listboxId}
             className="select-menu-popover"
             role="listbox"
-            aria-label={ariaLabel}
+            aria-label={resolvedAriaLabel}
+            aria-labelledby={resolvedAriaLabelledBy}
             tabIndex={-1}
             style={{
               left: position.left,

@@ -4,6 +4,7 @@ import { connectWs, fetchThreads, deleteThread, updateThread } from "../lib/api"
 import { navigate, routeHash, useRouteState } from "../lib/hashnav";
 import { filterThreads, relativeTime, threadStatus } from "../lib/threads";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import { ThreadActionsMenu, type ThreadActionTarget } from "./ThreadActionsMenu";
 import { AccessibleDialog } from "../components/AccessibleDialog";
 import { ProjectAvatar } from "../components/ProjectAvatar";
@@ -283,6 +284,7 @@ export function ThreadList({
           >
             <input
               type="checkbox"
+              aria-label={`Select thread ${thread.title}`}
               checked={isSelected}
               disabled={!belongsHere(thread)}
               onChange={() => toggleSelect(thread.id)}
@@ -354,14 +356,14 @@ export function ThreadList({
               </div>
             </button>
             <div className="thread-row-actions">
-              <button
-                type="button"
+              <IconButton
+                label={thread.pinned ? `Unpin thread ${thread.title}` : `Pin thread ${thread.title}`}
+                tooltip={thread.pinned ? "Unpin thread" : "Pin thread"}
                 onClick={(event) => handleTogglePin(event, thread)}
                 className="thread-row-action"
-                title={thread.pinned ? "Unpin thread" : "Pin thread"}
               >
                 <Icon name="pin" size={11} className={thread.pinned ? "text-accent" : ""} />
-              </button>
+              </IconButton>
               <button
                 type="button"
                 className="thread-row-action"

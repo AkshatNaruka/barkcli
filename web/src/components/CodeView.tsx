@@ -69,6 +69,7 @@ export function CodeView({
         <div className="bg-surface rounded-lg p-4 min-w-0">
           <h3 className="text-xs font-semibold text-text mb-3">Symbol search</h3>
           <input
+            aria-label="Search symbols"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search symbols… e.g. verify_token, handleKey"

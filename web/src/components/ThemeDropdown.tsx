@@ -12,6 +12,7 @@ export function ThemeDropdown() {
   const { theme, setTheme } = useTheme();
   return (
     <QuietSelect
+      aria-label="Theme"
       value={theme}
       onChange={(e) => setTheme(e.target.value as Theme)}
       title="Theme"

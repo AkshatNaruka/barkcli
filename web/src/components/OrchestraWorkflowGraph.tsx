@@ -10,6 +10,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { QuietSelect } from "./QuietSelect";
 import type { AgentProfile, AssignmentRecommendation, PlanTask, ProductPlan } from "../lib/types";
 import { OrchestraTaskNode, type OrchestraTaskNodeData } from "./orchestra/OrchestraTaskNode";
@@ -320,7 +321,7 @@ function TaskDetailsPanel({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h4 className="text-[12.5px] font-medium leading-snug text-text">{task.title}</h4>
-            <button type="button" onClick={onClose} className="shrink-0 rounded p-0.5 text-muted hover:bg-white/[0.05] hover:text-text" title="Close details"><Icon name="x" size={12} /></button>
+            <IconButton label="Close details" onClick={onClose} className="shrink-0 rounded p-0.5 text-muted hover:bg-white/[0.05] hover:text-text"><Icon name="x" size={12} /></IconButton>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
             <span className="rounded bg-white/[0.04] px-1.5 py-0.5 text-muted-strong">{task.role}</span>
@@ -357,6 +358,7 @@ function TaskDetailsPanel({
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {candidates.length > 0 && task.status !== "running" && (
           <QuietSelect
+            aria-label={`Manual assignment for ${task.title}`}
             value={task.agent_id || ""}
             onChange={(e) => { if (e.target.value) void onAssign(task, e.target.value); }}
             className="max-w-[140px] rounded border border-border bg-surface px-1.5 py-1 text-[10px] text-muted outline-none focus:border-accent"
