@@ -50,6 +50,7 @@ export function WorkspaceSidebar({
   useEffect(() => {
     let cancelled = false;
     const load = () => {
+      if (cancelled) return;
       fetchReviewQueue(boardName || undefined).then(({ items }) => {
         if (!cancelled) setReviewCount(items.length);
       });

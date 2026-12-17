@@ -94,7 +94,7 @@ export function ThreadList({
     let timer: number | null = null;
     let inflight = false;
     const load = async () => {
-      if (inflight) return;
+      if (cancelled || inflight) return;
       inflight = true;
       try {
         // No board scope: the navigator is global by design.

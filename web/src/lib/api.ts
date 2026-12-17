@@ -248,7 +248,12 @@ window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   return nativeFetch(input as RequestInfo, init);
 }) as typeof window.fetch;
 
+type ReloadListener = (version: number) => void;
+
 let ws: WebSocket | null = null;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+const wsListeners = new Set<ReloadListener>();
+const vscodeReloadListeners = new Set<ReloadListener>();
 
 // Detect VS Code environment
 export const isVscode = typeof (window as any).acquireVsCodeApi === "function";
@@ -639,29 +644,47 @@ export async function codeSearch(query: string): Promise<
 
 // ── Reload callback (for external file changes) ──
 
-let reloadCallback: ((version: number) => void) | null = null;
+function teardownWs(): void {
+  if (wsReconnectTimer !== null) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  if (ws) {
+    const socket = ws;
+    ws = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.onopen = null;
+    try {
+      socket.close();
+    } catch {}
+  }
+}
 
-export function connectWs(onReload: (version: number) => void): () => void {
-  if (isVscode) {
-    // VS Code: callback is invoked by the global message listener
-    // only for *subsequent* loads (external file changes, not initial)
-    reloadCallback = onReload;
-    return () => { reloadCallback = null; };
+function ensureWsConnected(): void {
+  if (wsListeners.size === 0 || ws !== null) return;
+  if (wsReconnectTimer !== null) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
   }
-  if (isDemoMode()) {
-    // Demo mode (GitHub Pages / static hosting): no server to watch;
-    // reloads come from the in-browser demo store instead.
-    return onDemoChange(onReload);
-  }
-  // Browser mode: WebSocket-based reload
   const proto = location.protocol === "https:" ? "wss" : "ws";
   try {
-    ws = new WebSocket(withToken(`${proto}://${location.host}/ws`));
-    ws.onmessage = (e) => {
+    const socket = new WebSocket(withToken(`${proto}://${location.host}/ws`));
+    ws = socket;
+    socket.onmessage = (e) => {
+      if (ws !== socket) return;
       try {
         const msg = JSON.parse(e.data);
-        if (msg?.type === "reload") onReload(Number(msg.version) || 0);
-        else if (
+        if (msg?.type === "reload") {
+          const version = Number(msg.version) || 0;
+          for (const listener of Array.from(wsListeners)) {
+            if (!wsListeners.has(listener)) continue;
+            try {
+              listener(version);
+            } catch {}
+          }
+        } else if (
           typeof msg?.type === "string" &&
           msg.type.startsWith("contribution_")
         ) {
@@ -669,9 +692,53 @@ export function connectWs(onReload: (version: number) => void): () => void {
         }
       } catch {}
     };
-    ws.onclose = () => setTimeout(() => connectWs(onReload), 3000);
+    socket.onclose = () => {
+      if (ws === socket) {
+        ws = null;
+      }
+      if (wsListeners.size === 0 || wsReconnectTimer !== null) return;
+      wsReconnectTimer = setTimeout(() => {
+        wsReconnectTimer = null;
+        ensureWsConnected();
+      }, 3000);
+    };
   } catch {}
-  return () => { ws?.close(); ws = null; };
+}
+
+export function connectWs(onReload: (version: number) => void): () => void {
+  if (isVscode) {
+    // VS Code: callbacks are invoked by the global message listener
+    // only for *subsequent* loads (external file changes, not initial)
+    const listener: ReloadListener = (version) => onReload(version);
+    vscodeReloadListeners.add(listener);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      vscodeReloadListeners.delete(listener);
+    };
+  }
+  if (isDemoMode()) {
+    // Demo mode (GitHub Pages / static hosting): no server to watch;
+    // reloads come from the in-browser demo store instead.
+    return onDemoChange(onReload);
+  }
+  // Browser mode: reference-counted shared WebSocket
+  const listener: ReloadListener = (version) => onReload(version);
+  const wasEmpty = wsListeners.size === 0;
+  wsListeners.add(listener);
+  if (wasEmpty) {
+    ensureWsConnected();
+  }
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    wsListeners.delete(listener);
+    if (wsListeners.size === 0) {
+      teardownWs();
+    }
+  };
 }
 
 // ── HTTP-based API (browser mode) ──
@@ -714,8 +781,14 @@ window.addEventListener("message", (event) => {
   const msg = event.data;
   if (msg?.type === "load") {
     try { pendingBoardVsCode = parseBoardYaml(msg.yaml); } catch {}
-    if (reloadCallback && initialLoadDone) {
-      reloadCallback(Date.now());
+    if (initialLoadDone && vscodeReloadListeners.size > 0) {
+      const version = Date.now();
+      for (const listener of Array.from(vscodeReloadListeners)) {
+        if (!vscodeReloadListeners.has(listener)) continue;
+        try {
+          listener(version);
+        } catch {}
+      }
     }
     initialLoadDone = true;
   }
