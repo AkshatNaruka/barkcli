@@ -1394,3 +1394,73 @@ async fn dev_servers_finds_ipv6_only_listeners() {
     let port = listener.local_addr().unwrap().port();
     assert_eq!(probe_dev_ports(&[port], None).await, vec![port]);
 }
+
+#[tokio::test]
+async fn git_endpoints_reject_leading_hyphen_arguments() {
+    let _project = with_temp_project();
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/skills/install", post(install_skills_handler))
+        .route("/api/git/commits", get(git_commits_handler))
+        .route("/api/git/diff/{sha}", get(git_diff_handler))
+        .route("/api/guard/scan", post(guard_scan_handler))
+        .route("/api/bundles/export-branch", post(export_branch_handler))
+        .with_state(state);
+
+    // POST /api/skills/install
+    for bad in ["--help", "--upload-pack=evil", "ext::sh -c id"] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request(
+                "/api/skills/install",
+                serde_json::json!({ "source": bad }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "install should reject {bad}");
+    }
+
+    // GET /api/git/commits
+    for uri in [
+        "/api/git/commits?branch=--all",
+        "/api/git/commits?branch=--help",
+        "/api/git/commits?since=--all",
+    ] {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri} should return 400");
+    }
+
+    // GET /api/git/diff/{sha}
+    for uri in ["/api/git/diff/--help", "/api/git/diff/--all"] {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri} should return 400");
+    }
+
+    // POST /api/guard/scan
+    for body in [
+        serde_json::json!({ "range": "--help" }),
+        serde_json::json!({ "range": "--all" }),
+        serde_json::json!({ "branch": "--help" }),
+        serde_json::json!({ "branch": "--all" }),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request("/api/guard/scan", body.clone()))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "guard/scan should reject {body}");
+    }
+
+    // POST /api/bundles/export-branch
+    for body in [
+        serde_json::json!({ "source_branch": "--all", "new_branch": "curated" }),
+        serde_json::json!({ "source_branch": "main", "new_branch": "--help" }),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request("/api/bundles/export-branch", body.clone()))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "export-branch should reject {body}");
+    }
+}
