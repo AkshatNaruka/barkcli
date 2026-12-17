@@ -40,62 +40,91 @@ pub(crate) fn get_safe_temp_dir() -> std::path::PathBuf {
     temp
 }
 
-pub(crate) fn transcribe_audio_file(target_path: &std::path::Path) -> Option<(String, String)> {
-    let binary_candidates = [
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("bark-transcribe"))),
-        Some(std::path::PathBuf::from("/Applications/Bark.app/Contents/MacOS/bark-transcribe")),
-        Some(std::path::PathBuf::from("desktop/binaries/bark-transcribe")),
-    ];
+const MACOS_APP_BIN_DIR: &str = "/Applications/Bark.app/Contents/MacOS";
 
-    for candidate in binary_candidates.into_iter().flatten() {
-        if candidate.is_file() {
-            if let Ok(out) = std::process::Command::new(&candidate)
-                .arg(target_path)
-                .output()
-            {
-                if out.status.success() {
-                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    if !text.is_empty() {
-                        return Some((text, "macos-on-device".to_string()));
-                    }
-                }
-            }
-        }
+fn is_valid_helper_name(name: &str) -> bool {
+    let mut components = std::path::Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    )
+}
+
+pub(crate) fn resolve_voice_helper_in_dirs(
+    name: &str,
+    trusted_dirs: &[std::path::PathBuf],
+) -> Option<std::path::PathBuf> {
+    if !is_valid_helper_name(name) {
+        return None;
     }
 
-    let swift_script = "desktop/scripts/bark-transcribe.swift";
-    if std::path::Path::new(swift_script).is_file() {
-        if let Ok(out) = std::process::Command::new("swift")
-            .args([swift_script, target_path.to_str().unwrap_or("")])
-            .output()
-        {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if !text.is_empty() {
-                    return Some((text, "macos-swift-on-device".to_string()));
-                }
-            }
+    for dir in trusted_dirs {
+        if !dir.is_absolute() {
+            continue;
+        }
+        let Ok(canonical_dir) = std::fs::canonicalize(dir) else {
+            continue;
+        };
+        if !canonical_dir.is_dir() {
+            continue;
+        }
+        let candidate = canonical_dir.join(name);
+        let Ok(resolved) = std::fs::canonicalize(&candidate) else {
+            continue;
+        };
+        if resolved.is_absolute() && resolved.is_file() && resolved.starts_with(&canonical_dir) {
+            return Some(resolved);
         }
     }
 
     None
 }
 
+pub(crate) fn resolve_voice_helper(name: &str) -> Option<std::path::PathBuf> {
+    let mut trusted_dirs = Vec::with_capacity(2);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Ok(canonical_exe) = std::fs::canonicalize(&exe) {
+            if let Some(parent) = canonical_exe.parent() {
+                if parent.is_absolute() {
+                    trusted_dirs.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    trusted_dirs.push(std::path::PathBuf::from(MACOS_APP_BIN_DIR));
+
+    resolve_voice_helper_in_dirs(name, &trusted_dirs)
+}
+
+fn transcribe_audio_file_with_bin(
+    bin: &std::path::Path,
+    target_path: &std::path::Path,
+) -> Option<(String, String)> {
+    let out = std::process::Command::new(bin)
+        .arg(target_path)
+        .output()
+        .ok()?;
+    if out.status.success() {
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !text.is_empty() {
+            return Some((text, "macos-on-device".to_string()));
+        }
+    }
+    None
+}
+
+pub(crate) fn transcribe_audio_file(target_path: &std::path::Path) -> Option<(String, String)> {
+    if cfg!(not(target_os = "macos")) {
+        return None;
+    }
+    let bin = resolve_voice_helper("bark-transcribe")?;
+    transcribe_audio_file_with_bin(&bin, target_path)
+}
+
 pub(crate) async fn voice_status_handler(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<VoiceStatusResponse>, ServerError> {
-    let is_macos = cfg!(target_os = "macos");
-    let has_recorder = [
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("bark-record"))),
-        Some(std::path::PathBuf::from("/Applications/Bark.app/Contents/MacOS/bark-record")),
-        Some(std::path::PathBuf::from("desktop/binaries/bark-record")),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|p| p.is_file())
-        || std::path::Path::new("desktop/scripts/bark-record.swift").is_file();
-
-    let supported = is_macos && has_recorder;
+    let supported = cfg!(target_os = "macos") && resolve_voice_helper("bark-record").is_some();
 
     let guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (recording, duration_secs) = match &*guard {
@@ -113,14 +142,12 @@ pub(crate) async fn voice_status_handler(
 pub(crate) async fn voice_start_handler(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<VoiceStartResponse>, ServerError> {
-    let record_bin = [
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("bark-record"))),
-        Some(std::path::PathBuf::from("/Applications/Bark.app/Contents/MacOS/bark-record")),
-        Some(std::path::PathBuf::from("desktop/binaries/bark-record")),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| p.is_file());
+    if cfg!(not(target_os = "macos")) {
+        return Err(ServerError::bad("Voice dictation is only supported on macOS"));
+    }
+
+    let record_bin = resolve_voice_helper("bark-record")
+        .ok_or_else(|| ServerError::bad("Voice recording utility not found"))?;
 
     let temp_dir = get_safe_temp_dir();
     let nanos = std::time::SystemTime::now()
@@ -129,28 +156,13 @@ pub(crate) async fn voice_start_handler(
         .as_nanos();
     let wav_path = temp_dir.join(format!("bark_voice_dictate_{}.wav", nanos));
 
-    let child = if let Some(bin) = record_bin {
-        std::process::Command::new(bin)
-            .arg(&wav_path)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| ServerError::internal(format!("failed to start audio recorder: {e}")))?
-    } else {
-        let swift_script = "desktop/scripts/bark-record.swift";
-        if std::path::Path::new(swift_script).is_file() {
-            std::process::Command::new("swift")
-                .args([swift_script, wav_path.to_str().unwrap_or("")])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| ServerError::internal(format!("failed to start audio recorder with swift: {e}")))?
-        } else {
-            return Err(ServerError::bad("Voice recording utility not found"));
-        }
-    };
+    let child = std::process::Command::new(record_bin)
+        .arg(&wav_path)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| ServerError::internal(format!("failed to start audio recorder: {e}")))?;
 
     let mut guard = state.voice_recording.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(mut prev) = guard.take() {
@@ -222,6 +234,13 @@ pub(crate) async fn voice_cancel_handler(
 pub(crate) async fn voice_transcribe_handler(
     Json(payload): Json<VoiceTranscribePayload>,
 ) -> Result<Json<VoiceTranscribeResponse>, ServerError> {
+    if cfg!(not(target_os = "macos")) {
+        return Err(ServerError::bad("Voice transcription is only supported on macOS"));
+    }
+
+    let transcribe_bin = resolve_voice_helper("bark-transcribe")
+        .ok_or_else(|| ServerError::bad("Voice transcription utility not found"))?;
+
     use base64::Engine;
     if payload.audio_base64.trim().is_empty() {
         return Err(ServerError::bad("empty audio payload"));
@@ -267,9 +286,8 @@ pub(crate) async fn voice_transcribe_handler(
         }
     };
 
-    let (text, engine) = transcribe_audio_file(&target_path).unwrap_or_else(|| {
-        (String::new(), "macos-on-device".to_string())
-    });
+    let (text, engine) = transcribe_audio_file_with_bin(&transcribe_bin, &target_path)
+        .unwrap_or_else(|| (String::new(), "macos-on-device".to_string()));
 
     let _ = std::fs::remove_file(&raw_path);
     let _ = std::fs::remove_file(&wav_path);
