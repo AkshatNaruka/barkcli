@@ -1394,3 +1394,187 @@ async fn dev_servers_finds_ipv6_only_listeners() {
     let port = listener.local_addr().unwrap().port();
     assert_eq!(probe_dev_ports(&[port], None).await, vec![port]);
 }
+
+// ── Voice helper path restriction (CWE-427 regression) ──
+
+#[test]
+fn voice_helper_resolver_only_uses_trusted_canonical_dirs() {
+    let base = std::env::temp_dir().join(format!("bark-voice-resolver-{}", uuid::Uuid::new_v4()));
+    let trusted = base.join("trusted");
+    let outside = base.join("outside");
+    std::fs::create_dir_all(&trusted).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let good_bin = trusted.join("bark-record");
+    std::fs::write(&good_bin, "#!/bin/sh\nexit 0\n").unwrap();
+    let outside_bin = outside.join("evil");
+    std::fs::write(&outside_bin, "#!/bin/sh\nexit 0\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside_bin, trusted.join("escaped")).unwrap();
+    }
+
+    // Valid helper inside an absolute trusted directory resolves to its canonical path.
+    let resolved = resolve_voice_helper_in_dirs("bark-record", std::slice::from_ref(&trusted));
+    assert_eq!(resolved, Some(std::fs::canonicalize(&good_bin).unwrap()));
+
+    // Relative directories are never trusted.
+    assert_eq!(
+        resolve_voice_helper_in_dirs("bark-record", &[std::path::PathBuf::from("desktop/binaries")]),
+        None
+    );
+
+    // Path traversal or non-single-component names are rejected.
+    for bad_name in ["", ".", "..", "../outside/evil", "sub/bark-record", "/bin/sh"] {
+        assert_eq!(
+            resolve_voice_helper_in_dirs(bad_name, std::slice::from_ref(&trusted)),
+            None,
+            "name {bad_name:?} must be rejected"
+        );
+    }
+
+    // Symlinks pointing outside the trusted directory are rejected.
+    #[cfg(unix)]
+    {
+        assert_eq!(
+            resolve_voice_helper_in_dirs("escaped", std::slice::from_ref(&trusted)),
+            None
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
+    let project = with_temp_project();
+    let root = project.root().to_path_buf();
+    let canonical_root = std::fs::canonicalize(&root).unwrap();
+
+    let bin_dir = root.join("desktop/binaries");
+    let scripts_dir = root.join("desktop/scripts");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&scripts_dir).unwrap();
+
+    let record_marker = root.join("record_ran.marker");
+    let transcribe_marker = root.join("transcribe_ran.marker");
+    let record_script = bin_dir.join("bark-record");
+    let transcribe_script = bin_dir.join("bark-transcribe");
+
+    std::fs::write(
+        &record_script,
+        format!("#!/bin/sh\ntouch \"{}\"\n", record_marker.display()),
+    )
+    .unwrap();
+    std::fs::write(
+        &transcribe_script,
+        format!(
+            "#!/bin/sh\ntouch \"{}\"\necho CWD_TRANSCRIBE_MARKER\n",
+            transcribe_marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        scripts_dir.join("bark-record.swift"),
+        "print(\"CWD_SWIFT_RECORD\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scripts_dir.join("bark-transcribe.swift"),
+        "print(\"CWD_SWIFT_TRANSCRIBE\")\n",
+    )
+    .unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&record_script, &transcribe_script] {
+            let mut perms = std::fs::metadata(path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(path, perms).unwrap();
+        }
+    }
+
+    // resolve_voice_helper must never select files under the current working directory.
+    for helper in ["bark-record", "bark-transcribe"] {
+        if let Some(resolved) = resolve_voice_helper(helper) {
+            assert!(
+                !resolved.starts_with(&canonical_root),
+                "resolve_voice_helper({helper:?}) unexpectedly selected CWD file: {}",
+                resolved.display()
+            );
+        }
+    }
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/voice/status", get(voice_status_handler))
+        .route("/api/voice/start", post(voice_start_handler))
+        .route("/api/voice/transcribe", post(voice_transcribe_handler))
+        .with_state(state);
+
+    // GET /api/voice/status must not treat CWD helpers as supported.
+    let status_res = app
+        .clone()
+        .oneshot(get_request("/api/voice/status"))
+        .await
+        .unwrap();
+    assert_eq!(status_res.status(), StatusCode::OK);
+    let status_json = json_body(status_res).await;
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-record").is_none() {
+        assert_eq!(status_json["supported"], false);
+    }
+
+    // POST /api/voice/transcribe must not execute CWD bark-transcribe.
+    let transcribe_res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/voice/transcribe",
+            serde_json::json!({
+                "audio_base64": "UklGRg==",
+                "mime_type": "audio/wav"
+            }),
+        ))
+        .await
+        .unwrap();
+    let transcribe_status = transcribe_res.status();
+    let transcribe_body = String::from_utf8(
+        to_bytes(transcribe_res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-transcribe").is_none() {
+        assert_eq!(transcribe_status, StatusCode::BAD_REQUEST, "{transcribe_body}");
+    }
+    assert!(
+        !transcribe_body.contains("CWD_TRANSCRIBE_MARKER"),
+        "CWD bark-transcribe output leaked into response: {transcribe_body}"
+    );
+    assert!(
+        !transcribe_marker.exists(),
+        "CWD bark-transcribe script was executed"
+    );
+
+    // POST /api/voice/start must reject when unsupported or no trusted binary exists,
+    // and must never execute CWD bark-record.
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-record").is_none() {
+        let start_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/voice/start")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(start_res.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(
+        !record_marker.exists(),
+        "CWD bark-record script was executed"
+    );
+}
