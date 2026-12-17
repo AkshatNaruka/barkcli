@@ -285,6 +285,7 @@ export function RulesView({
               <div className="relative w-48 sm:w-64">
                 <input
                   type="text"
+                  aria-label="Filter rules"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter rules..."

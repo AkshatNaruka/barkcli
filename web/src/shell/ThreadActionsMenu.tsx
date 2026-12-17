@@ -359,6 +359,7 @@ export function ThreadActionsMenu({
 
             <div className="pt-2 border-t border-border flex items-center gap-2">
               <input
+                aria-label="New folder name"
                 className="bark-field flex-1 text-[11.5px]"
                 placeholder="Create new folder…"
                 value={newFolderName}

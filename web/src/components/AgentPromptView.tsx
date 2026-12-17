@@ -577,6 +577,7 @@ ${AGENT_PROMPT}`;
         <div className="flex items-center gap-2">
           <input
             type="text"
+            aria-label="Search prompt"
             placeholder="Search prompt..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

@@ -298,12 +298,14 @@ export function BrainView({
         {mode !== "contributions" && (
           <div className="flex gap-2 items-center flex-wrap ml-auto">
             <input
+              aria-label="Search graph"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
               placeholder="Search graph…"
               className="w-44 bg-card border border-border/60 focus:border-accent/60 px-3 py-1.5 rounded-md text-xs text-text placeholder:text-muted/60 focus:outline-none"
             />
             <QuietSelect
+              aria-label="Memory layer"
               value={tierFilter}
               onChange={(e) => setTierFilter(e.target.value)}
               title="Memory layer"
@@ -317,6 +319,7 @@ export function BrainView({
               ))}
             </QuietSelect>
             <QuietSelect
+              aria-label="Node kind"
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value)}
               title="Node kind"

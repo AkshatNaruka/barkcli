@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import type { Card, ProjectSnapshot, RunRecord } from "../lib/types";
 import { openInEditor, gitCommit, gitPush } from "../lib/api";
 import { openTerminal, revealProject, isDesktop } from "../lib/desktop";
@@ -358,6 +359,7 @@ export function ThreadContextPopover({
                 </span>
                 <input
                   type="text"
+                  aria-label="Search refs"
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
                   placeholder="Search refs..."
@@ -479,14 +481,13 @@ export function ThreadContextPopover({
       <div className="space-y-1">
         <div className="flex items-center justify-between px-1 py-0.5">
           <span className="text-[11px] font-medium text-muted">Lineage</span>
-          <button
-            type="button"
+          <IconButton
+            label="Lineage options"
             onClick={() => onSelectSurface?.("gate")}
-            title="Lineage options"
             className="flex h-4 w-4 items-center justify-center rounded text-muted hover:bg-surface/60 hover:text-text"
           >
             <Icon name="dots" size={11} />
-          </button>
+          </IconButton>
         </div>
 
         <button
