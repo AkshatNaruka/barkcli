@@ -1,5 +1,5 @@
 use std::fs::{create_dir_all, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -301,6 +301,114 @@ pub fn delete_thread_file_at(root: &std::path::Path, card_id: &str) -> Result<bo
     Ok(existed)
 }
 
+const TAIL_CHUNK_SIZE: usize = 8 * 1024;
+
+#[derive(Deserialize)]
+struct SeqOnly {
+    #[serde(default)]
+    seq: u64,
+}
+
+fn parse_seq_line(line: &[u8]) -> Option<u64> {
+    let text = std::str::from_utf8(line).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<SeqOnly>(trimmed).ok().map(|s| s.seq)
+}
+
+fn scan_max_seq_from_path(path: &std::path::Path) -> Result<u64> {
+    let file = File::open(path).with_context(|| format!("failed to open {:?}", path))?;
+    let mut reader = BufReader::new(file);
+    let mut buf = Vec::new();
+    let mut max_seq = 0u64;
+    loop {
+        buf.clear();
+        let n = reader.read_until(b'\n', &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if let Some(seq) = parse_seq_line(&buf) {
+            if seq > max_seq {
+                max_seq = seq;
+            }
+        }
+    }
+    Ok(max_seq)
+}
+
+/// Read the sequence number of the last valid JSONL event in `path` by seeking
+/// backwards from EOF in 8 KiB chunks. Falls back to a lightweight `SeqOnly`
+/// scan if the last valid line has `seq == 0` so `max(seq)` semantics are
+/// preserved for legacy files.
+pub fn read_last_seq_from_path(path: &std::path::Path) -> Result<u64> {
+    if !path.exists() {
+        return Ok(0);
+    }
+    let mut file = File::open(path).with_context(|| format!("failed to open {:?}", path))?;
+    let file_len = file
+        .metadata()
+        .with_context(|| format!("failed to stat {:?}", path))?
+        .len();
+    if file_len == 0 {
+        return Ok(0);
+    }
+
+    let mut offset = file_len;
+    let mut carry: Vec<u8> = Vec::new();
+
+    while offset > 0 {
+        let start = offset.saturating_sub(TAIL_CHUNK_SIZE as u64);
+        let chunk_len = (offset - start) as usize;
+        let mut buf = vec![0u8; chunk_len];
+        file.seek(SeekFrom::Start(start))
+            .with_context(|| format!("failed to seek {:?}", path))?;
+        file.read_exact(&mut buf)
+            .with_context(|| format!("failed to read {:?}", path))?;
+        if !carry.is_empty() {
+            buf.extend_from_slice(&carry);
+            carry.clear();
+        }
+
+        let mut end = buf.len();
+        while let Some(nl_pos) = buf[..end].iter().rposition(|&b| b == b'\n') {
+            let line = &buf[nl_pos + 1..end];
+            if let Some(seq) = parse_seq_line(line) {
+                return if seq == 0 {
+                    scan_max_seq_from_path(path)
+                } else {
+                    Ok(seq)
+                };
+            }
+            end = nl_pos;
+        }
+
+        if start == 0 {
+            if let Some(seq) = parse_seq_line(&buf[..end]) {
+                return if seq == 0 {
+                    scan_max_seq_from_path(path)
+                } else {
+                    Ok(seq)
+                };
+            }
+            return Ok(0);
+        }
+
+        carry = buf[..end].to_vec();
+        offset = start;
+    }
+
+    Ok(0)
+}
+
+/// Read the last valid sequence number for `card_id` inside `dir`.
+pub fn read_last_seq_from_dir(dir: &std::path::Path, card_id: &str) -> Result<u64> {
+    let safe_name = crate::util::slug::to_slug(card_id);
+    let path = dir.join(format!("{}.jsonl", safe_name));
+    read_last_seq_from_path(&path)
+}
+
 pub fn append_event_to_dir(dir: &std::path::Path, card_id: &str, event: &ThreadEvent) -> Result<()> {
     append_event_to_dir_returning(dir, card_id, event).map(|_| ())
 }
@@ -323,8 +431,7 @@ pub fn append_event_to_dir_returning(
             event.thread_id = Some(card_id.to_string());
         }
         if event.seq == 0 {
-            let existing = read_events_from_dir(dir, card_id).unwrap_or_default();
-            event.seq = existing.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+            event.seq = read_last_seq_from_path(&path).unwrap_or(0) + 1;
         }
         let mut file = OpenOptions::new()
             .create(true)
@@ -751,5 +858,215 @@ mod tests {
             let parsed: ThreadEvent = serde_json::from_str(&s).unwrap();
             assert_eq!(parsed.kind, kind);
         }
+    }
+
+    #[test]
+    fn read_last_seq_handles_missing_and_empty_files() {
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_empty_{}", uuid::Uuid::new_v4()));
+        create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.jsonl");
+        assert_eq!(read_last_seq_from_path(&missing).unwrap(), 0);
+
+        let empty = dir.join("empty.jsonl");
+        File::create(&empty).unwrap();
+        assert_eq!(read_last_seq_from_path(&empty).unwrap(), 0);
+
+        let ev = ThreadEvent::new("empty", ThreadEventKind::User, "alice", "first", None);
+        let persisted = append_event_to_dir_returning(&dir, "empty", &ev).unwrap();
+        assert_eq!(persisted.seq, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn append_assigns_monotonic_sequence_numbers() {
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_mono_{}", uuid::Uuid::new_v4()));
+        let card_id = "mono_card";
+        for expected in 1..=10u64 {
+            let ev = ThreadEvent::new(card_id, ThreadEventKind::Log, "barkcli", format!("msg {expected}"), None);
+            let persisted = append_event_to_dir_returning(&dir, card_id, &ev).unwrap();
+            assert_eq!(persisted.seq, expected);
+        }
+        assert_eq!(read_last_seq_from_dir(&dir, card_id).unwrap(), 10);
+        let loaded = read_events_from_dir(&dir, card_id).unwrap();
+        let seqs: Vec<u64> = loaded.iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, (1..=10).collect::<Vec<_>>());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_last_seq_skips_trailing_corrupt_and_blank_lines() {
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_corrupt_{}", uuid::Uuid::new_v4()));
+        let card_id = "corrupt-card";
+        for i in 1..=3 {
+            let ev = ThreadEvent::new(card_id, ThreadEventKind::Log, "barkcli", format!("ok {i}"), None);
+            append_event_to_dir_returning(&dir, card_id, &ev).unwrap();
+        }
+        let path = dir.join(format!("{}.jsonl", crate::util::slug::to_slug(card_id)));
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(f).unwrap();
+        writeln!(f, "   \t  ").unwrap();
+        writeln!(f, "{{\"id\":\"truncated\",\"seq\":").unwrap();
+        f.write_all(b"\xff\xfeinvalid_utf8\n\n").unwrap();
+
+        assert_eq!(read_last_seq_from_path(&path).unwrap(), 3);
+
+        let next = append_event_to_dir_returning(
+            &dir,
+            card_id,
+            &ThreadEvent::new(card_id, ThreadEventKind::Log, "barkcli", "after corrupt", None),
+        )
+        .unwrap();
+        assert_eq!(next.seq, 4);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_last_seq_handles_lines_exceeding_8kib() {
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_large_{}", uuid::Uuid::new_v4()));
+        let card_id = "large-card";
+        let big_text = "x".repeat(20 * 1024);
+
+        // First line > 8 KiB (at BOF)
+        let ev1 = ThreadEvent::new(card_id, ThreadEventKind::AgentOutput, "agent", &big_text, None);
+        let p1 = append_event_to_dir_returning(&dir, card_id, &ev1).unwrap();
+        assert_eq!(p1.seq, 1);
+
+        // Second line > 8 KiB (preceded by another > 8 KiB line)
+        let ev2 = ThreadEvent::new(card_id, ThreadEventKind::AgentOutput, "agent", &big_text, None);
+        let p2 = append_event_to_dir_returning(&dir, card_id, &ev2).unwrap();
+        assert_eq!(p2.seq, 2);
+
+        // Append a corrupt line after the > 8 KiB line to verify multi-chunk skip
+        let path = dir.join(format!("{}.jsonl", crate::util::slug::to_slug(card_id)));
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(f, "{{\"partial_crash\": true").unwrap();
+
+        assert_eq!(read_last_seq_from_path(&path).unwrap(), 2);
+
+        let ev3 = ThreadEvent::new(card_id, ThreadEventKind::Log, "agent", "small", None);
+        let p3 = append_event_to_dir_returning(&dir, card_id, &ev3).unwrap();
+        assert_eq!(p3.seq, 3);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_last_seq_handles_legacy_zero_seq_files() {
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_legacy_{}", uuid::Uuid::new_v4()));
+        create_dir_all(&dir).unwrap();
+
+        // Case 1: All legacy events with seq == 0 (or omitted seq)
+        let legacy_card = "legacy-all-zero";
+        let legacy_path = dir.join(format!("{}.jsonl", crate::util::slug::to_slug(legacy_card)));
+        {
+            let mut f = File::create(&legacy_path).unwrap();
+            let ev1 = ThreadEvent::new(legacy_card, ThreadEventKind::User, "alice", "v1", None);
+            let ev2 = ThreadEvent::new(legacy_card, ThreadEventKind::Assistant, "bot", "v1 reply", None);
+            writeln!(f, "{}", serde_json::to_string(&ev1).unwrap()).unwrap();
+            writeln!(f, "{}", serde_json::to_string(&ev2).unwrap()).unwrap();
+        }
+        assert_eq!(read_last_seq_from_path(&legacy_path).unwrap(), 0);
+        let appended = append_event_to_dir_returning(
+            &dir,
+            legacy_card,
+            &ThreadEvent::new(legacy_card, ThreadEventKind::User, "alice", "v2", None),
+        )
+        .unwrap();
+        assert_eq!(appended.seq, 1);
+
+        // Case 2: Nonzero seq followed by a trailing seq == 0 line must still return max(seq)
+        let mixed_card = "legacy-mixed";
+        let mixed_path = dir.join(format!("{}.jsonl", crate::util::slug::to_slug(mixed_card)));
+        {
+            let mut f = File::create(&mixed_path).unwrap();
+            let mut ev1 = ThreadEvent::new(mixed_card, ThreadEventKind::User, "alice", "seq 5", None);
+            ev1.seq = 5;
+            let ev2 = ThreadEvent::new(mixed_card, ThreadEventKind::Log, "old", "seq 0", None);
+            writeln!(f, "{}", serde_json::to_string(&ev1).unwrap()).unwrap();
+            writeln!(f, "{}", serde_json::to_string(&ev2).unwrap()).unwrap();
+        }
+        assert_eq!(read_last_seq_from_path(&mixed_path).unwrap(), 5);
+        let appended = append_event_to_dir_returning(
+            &dir,
+            mixed_card,
+            &ThreadEvent::new(mixed_card, ThreadEventKind::Log, "new", "next", None),
+        )
+        .unwrap();
+        assert_eq!(appended.seq, 6);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn benchmark_append_1000_events_tail_vs_full_parse() {
+        use std::time::Instant;
+
+        const EVENT_COUNT: u64 = 1_000;
+        let dir = std::env::temp_dir().join(format!("bark_test_seq_bench_{}", uuid::Uuid::new_v4()));
+        create_dir_all(&dir).unwrap();
+
+        let payload = Some(serde_json::json!({
+            "tool": "shell",
+            "output": "stdout line for realistic event size benchmark"
+        }));
+
+        // Tail-read implementation (current append_event_to_dir_returning)
+        let tail_start = Instant::now();
+        for i in 1..=EVENT_COUNT {
+            let ev = ThreadEvent::new(
+                "tail-bench",
+                ThreadEventKind::AgentOutput,
+                "agent",
+                format!("event payload {i}"),
+                payload.clone(),
+            );
+            let persisted = append_event_to_dir_returning(&dir, "tail-bench", &ev).unwrap();
+            assert_eq!(persisted.seq, i);
+        }
+        let tail_elapsed = tail_start.elapsed();
+
+        // Baseline full-parse implementation (re-reads & deserializes all events each append)
+        let baseline_card = "baseline-bench";
+        let baseline_path = dir.join(format!("{}.jsonl", crate::util::slug::to_slug(baseline_card)));
+        let baseline_start = Instant::now();
+        for i in 1..=EVENT_COUNT {
+            let mut ev = ThreadEvent::new(
+                baseline_card,
+                ThreadEventKind::AgentOutput,
+                "agent",
+                format!("event payload {i}"),
+                payload.clone(),
+            );
+            crate::util::lock::with_lock(&baseline_path, || {
+                let existing = read_events_from_dir(&dir, baseline_card).unwrap_or_default();
+                ev.seq = existing.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+                let mut file = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&baseline_path)?;
+                let line = serde_json::to_string(&ev)?;
+                writeln!(file, "{}", line)?;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(ev.seq, i);
+        }
+        let baseline_elapsed = baseline_start.elapsed();
+
+        eprintln!(
+            "1,000-event append benchmark: tail_read={:?}, baseline_full_parse={:?} (speedup={:.2}x)",
+            tail_elapsed,
+            baseline_elapsed,
+            baseline_elapsed.as_secs_f64() / tail_elapsed.as_secs_f64().max(1e-9)
+        );
+        assert!(
+            tail_elapsed < baseline_elapsed,
+            "expected tail read ({tail_elapsed:?}) to be faster than full-parse baseline ({baseline_elapsed:?})"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
