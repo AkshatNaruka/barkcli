@@ -10,6 +10,9 @@ import {
   projectDisplayName,
 } from "../lib/desktop";
 import { ProjectPickerModal } from "../components/ProjectPickerModal";
+import { AccessibleDialog } from "../components/AccessibleDialog";
+import { ProjectToolsSidebar } from "./ProjectToolsSidebar";
+import { useIsNarrowViewport } from "../lib/useMediaQuery";
 import { openInEditor, fetchGitStatus, runProjectCommand } from "../lib/api";
 import { readLocal, writeLocal } from "../lib/drafts";
 import type { ProjectSnapshot, GitStatus } from "../lib/types";
@@ -133,6 +136,8 @@ export function ProjectNavbar({
   onOpenProject,
   onNewThread,
 }: ProjectNavbarProps) {
+  const isNarrow = useIsNarrowViewport();
+  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const [selectedEditor, setSelectedEditor] = useState<string>(() => readLocal("bark:preferred-editor") || "vscode");
@@ -168,6 +173,11 @@ export function ProjectNavbar({
       cancelled = true;
     };
   }, [projectRoot, project]);
+
+  // Auto-close the project tools drawer when route changes or viewport widens
+  useEffect(() => {
+    setToolsDrawerOpen(false);
+  }, [currentRoute, isNarrow]);
 
   // Click outside listener for dropdowns
   useEffect(() => {
@@ -350,9 +360,22 @@ export function ProjectNavbar({
   return (
     <div className="flex flex-col shrink-0 select-none z-20 border-b border-border/60 bg-surface/80 backdrop-blur-md">
       {/* ── Top Bar: a breadcrumb for the current scope, never a project picker ── */}
-      <header className="h-12 px-5 flex items-center justify-between" data-tauri-drag-region>
+      <header className="h-12 px-3 md:px-5 flex items-center justify-between gap-2" data-tauri-drag-region>
         {/* Left: the scope this surface speaks for */}
         <div className="flex items-center gap-2 min-w-0" data-tauri-drag-region>
+          {isNarrow && !globalScope && (
+            <button
+              type="button"
+              onClick={() => setToolsDrawerOpen((open) => !open)}
+              aria-expanded={toolsDrawerOpen}
+              aria-controls="project-tools-drawer"
+              aria-label="Open project tools"
+              title="Open project tools"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/[0.06] hover:text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <Icon name="menu" size={18} />
+            </button>
+          )}
           {globalScope ? (
             <>
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-muted">
@@ -361,8 +384,8 @@ export function ProjectNavbar({
               <span className="font-semibold text-text text-[13px] tracking-tight truncate">
                 {globalTitle}
               </span>
-              <span className="text-muted/40 font-light text-sm">/</span>
-              <span className="text-muted-strong text-xs font-medium truncate">{globalHint}</span>
+              <span className="hidden sm:inline text-muted/40 font-light text-sm">/</span>
+              <span className="hidden sm:inline text-muted-strong text-xs font-medium truncate">{globalHint}</span>
             </>
           ) : (
             <button
@@ -370,19 +393,19 @@ export function ProjectNavbar({
               onClick={() => setProjectPickerOpen(true)}
               aria-haspopup="dialog"
               title="Switch project (⌘1…)"
-              className="flex items-center gap-2 px-2 py-1 -ml-2 rounded-md hover:bg-white/[0.06] transition-colors cursor-pointer group"
+              className="flex items-center gap-2 px-1.5 sm:px-2 py-1 -ml-1 sm:-ml-2 rounded-md hover:bg-white/[0.06] transition-colors cursor-pointer group min-w-0"
             >
               <ProjectAvatar name={displayName} size="xs" />
-              <span className="font-semibold text-text text-[13px] tracking-tight truncate max-w-[180px]">
+              <span className="font-semibold text-text text-[13px] tracking-tight truncate max-w-[110px] sm:max-w-[180px]">
                 {displayName}
               </span>
-              <Icon name="chevDown" size={12} className="text-muted group-hover:text-text transition-colors" />
+              <Icon name="chevDown" size={12} className="shrink-0 text-muted group-hover:text-text transition-colors" />
             </button>
           )}
         </div>
 
         {/* Right Action Buttons */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {globalScope && currentRoute === "chat" && (
             <button
               type="button"
@@ -607,16 +630,17 @@ export function ProjectNavbar({
           </div>
 
           {/* Open in Editor Split Button */}
-          <div ref={editorDropdownRef} className="relative flex items-center">
+          <div ref={editorDropdownRef} className="relative hidden sm:flex items-center">
             <div className="inline-flex items-center rounded-md bg-surface border border-border text-text text-xs font-medium transition-colors shadow-xs hover:border-border/80">
               <button
                 type="button"
                 onClick={() => void handleOpenEditor(selectedEditor)}
-                className="flex items-center gap-1.5 px-3 py-1 hover:bg-white/[0.06] text-text text-xs font-medium transition-colors cursor-pointer rounded-l-md"
+                className="flex items-center gap-1.5 px-2 sm:px-3 py-1 hover:bg-white/[0.06] text-text text-xs font-medium transition-colors cursor-pointer rounded-l-md"
                 title={`${currentBadge.label} (${projectRoot || project?.root || "project root"})`}
+                aria-label={currentBadge.label}
               >
                 {currentBadge.icon}
-                <span>{currentBadge.label}</span>
+                <span className="hidden sm:inline">{currentBadge.label}</span>
               </button>
               <div className="w-[1px] h-3.5 bg-border/60" />
               <button
@@ -702,13 +726,43 @@ export function ProjectNavbar({
               if (onNewThread) onNewThread();
               else navigate("chat", { board: boardName || undefined });
             }}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-accent text-bg hover:opacity-90 text-xs font-semibold transition-opacity cursor-pointer shadow-xs"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md bg-accent text-bg hover:opacity-90 text-xs font-semibold transition-opacity cursor-pointer shadow-xs whitespace-nowrap"
           >
             <Icon name="plus" size={13} />
             <span>New Thread</span>
           </button>
         </div>
       </header>
+
+      {isNarrow && !globalScope && toolsDrawerOpen && (
+        <AccessibleDialog
+          label="Project tools"
+          onClose={() => setToolsDrawerOpen(false)}
+          scrimClassName="bark-drawer-scrim"
+          className="bark-drawer-left"
+        >
+          <div className="bark-drawer-head">
+            <span className="bark-drawer-title">Project tools</span>
+            <button
+              type="button"
+              onClick={() => setToolsDrawerOpen(false)}
+              className="bark-icon-button"
+              aria-label="Close project tools"
+              title="Close (Esc)"
+            >
+              <Icon name="x" size={15} />
+            </button>
+          </div>
+          <ProjectToolsSidebar
+            id="project-tools-drawer"
+            variant="drawer"
+            currentRoute={currentRoute}
+            cardsCount={cardsCount}
+            agentsCount={agentsCount}
+            onSelect={() => setToolsDrawerOpen(false)}
+          />
+        </AccessibleDialog>
+      )}
 
       {/* One project picker for every tool: the scope always lives in the header. */}
       <ProjectPickerModal

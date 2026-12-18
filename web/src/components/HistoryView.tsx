@@ -636,7 +636,7 @@ function StreamRow({
         <button
           type="button"
           onClick={() => onOpenCard(card)}
-          className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+          className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
           title={title}
         >
           {title}
@@ -749,7 +749,7 @@ function StreamRow({
       <button
         type="button"
         onClick={() => onInspect(commit.sha)}
-        className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+        className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
         title={title}
       >
         {title}
@@ -1549,7 +1549,7 @@ export function HistoryView({
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="flex items-center gap-1 px-3 h-10 border-b border-border/70 shrink-0">
+      <div className="flex flex-wrap items-center gap-1 px-3 min-h-10 py-1 border-b border-border/70 shrink-0">
         {TABS.map((item) => {
           const active = tab === item.id;
           return (
