@@ -76,4 +76,32 @@ describe("ProjectsSettings", () => {
       expect(screen.getByRole("heading", { name: "Bark" })).toBeInTheDocument()
     );
   });
+
+  it("supports keyboard navigation for project rows and Settings breadcrumb without making scratch row a button", async () => {
+    const user = userEvent.setup();
+    render(<ProjectsSettings />);
+
+    await screen.findByText("/projects/barkcli");
+
+    // Non-actionable scratch row ("No project") must not be a button or tab stop
+    expect(screen.queryByRole("button", { name: /No project/i })).toBeNull();
+    const scratchText = screen.getByText("No project");
+    expect(scratchText.closest("button")).toBeNull();
+
+    // Project row is a native button operable with Enter
+    const projectBtn = screen.getByRole("button", { name: /\/projects\/barkcli/i });
+    expect(projectBtn.tagName).toBe("BUTTON");
+    projectBtn.focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText("Project Settings")).toBeInTheDocument();
+
+    // Settings breadcrumb is a native button operable with Space/Enter
+    const settingsBtn = screen.getByRole("button", { name: "Settings" });
+    expect(settingsBtn.tagName).toBe("BUTTON");
+    settingsBtn.focus();
+    await user.keyboard(" ");
+
+    expect(await screen.findByText("/projects/ses")).toBeInTheDocument();
+  });
 });
