@@ -68,7 +68,7 @@ export function BoardView({ board, onMoveCard, onTogglePin, onAddToColumn, onEdi
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex gap-4 p-4 h-full overflow-x-auto">
+      <div className="flex flex-col md:flex-row gap-3 md:gap-4 p-3 md:p-4 h-full overflow-y-auto md:overflow-y-hidden md:overflow-x-auto">
         {board.columns.map((col) => (
           <KanbanColumn
             key={col.id}
