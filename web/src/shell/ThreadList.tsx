@@ -274,10 +274,9 @@ export function ThreadList({
     return (
       <div key={`${thread.project_root || ""}:${thread.id}`} className="thread-list-row-wrap group/row">
         {selectionMode ? (
-          <div
-            onClick={() => { if (belongsHere(thread)) toggleSelect(thread.id); }}
+          <label
             title={belongsHere(thread) ? undefined : "Open this project to select this thread"}
-            className={`flex items-center gap-2.5 w-full p-2 rounded-lg transition-colors ${
+            className={`flex items-center gap-2.5 w-full p-2 rounded-lg transition-colors focus-within:ring-2 focus-within:ring-accent/70 ${
               belongsHere(thread) ? "cursor-pointer" : "cursor-default opacity-60"
             } ${isSelected ? "bg-accent-soft text-text" : "hover:bg-card text-muted-strong"}`}
           >
@@ -287,12 +286,11 @@ export function ThreadList({
               disabled={!belongsHere(thread)}
               onChange={() => toggleSelect(thread.id)}
               className="accent-accent cursor-pointer shrink-0 rounded"
-              onClick={(event) => event.stopPropagation()}
             />
             <ProjectAvatar name={name} size="xs" favicon={favicons[name]} />
             <span className="truncate flex-1 text-[11.5px] font-medium">{thread.title}</span>
             {thread.pinned && <Icon name="pin" size={10} className="text-accent shrink-0" />}
-          </div>
+          </label>
         ) : (
           <>
             <button

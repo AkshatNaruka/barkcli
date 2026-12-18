@@ -1,4 +1,5 @@
 import { BrowserStartPage } from "../components/BrowserStartPage";
+import { InteractiveRow } from "../components/InteractiveRow";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -1993,7 +1994,7 @@ export function InspectorPane({
                   </div>
                 ) : (
                   filteredFiles.map((file) => (
-                    <div
+                    <InteractiveRow
                       key={file}
                       className="flex items-center justify-between rounded px-2 py-1 hover:bg-surface/60 group cursor-pointer"
                       onClick={() => void openInEditor(file)}
@@ -2008,17 +2009,13 @@ export function InspectorPane({
                           {file}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void openInEditor(file);
-                        }}
-                        className="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 text-[9.5px] rounded bg-surface border border-border/60 text-muted hover:text-text cursor-pointer transition-opacity"
+                      <span
+                        aria-hidden="true"
+                        className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 px-1.5 py-0.5 text-[9.5px] rounded bg-surface border border-border/60 text-muted group-hover:text-text transition-opacity"
                       >
                         Open
-                      </button>
-                    </div>
+                      </span>
+                    </InteractiveRow>
                   ))
                 )}
               </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Card, ThreadDetail } from "../lib/types";
 import { SurfacesPanel } from "./SurfacesPanel";
@@ -249,5 +249,57 @@ describe("SurfacesPanel", () => {
     expect(input).toHaveValue("http://localhost:5173");
     await user.click(screen.getByRole("button", { name: "Forward" }));
     expect(frame().src).toContain("localhost:3000");
+  });
+
+  it("supports keyboard navigation and sibling close buttons on terminal tabs", async () => {
+    renderPanel({ thread: threadWithData });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /^Terminal/i }));
+
+    // Add a second terminal tab so we can test ArrowLeft/ArrowRight/Home/End
+    await user.click(screen.getByTitle("New terminal tab"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Terminal command input")).toHaveFocus()
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "Terminal tabs" });
+    expect(tablist).toBeInTheDocument();
+
+    const tab1 = screen.getByRole("tab", { name: "Terminal 1" });
+    const tab2 = screen.getByRole("tab", { name: "Terminal 2" });
+    const close2 = screen.getByRole("button", { name: "Close Terminal 2" });
+
+    // Close button must be a sibling, never nested inside the tab button
+    expect(tab2).not.toContainElement(close2);
+    expect(tab2).toHaveAttribute("aria-selected", "true");
+    expect(tab2).toHaveAttribute("tabindex", "0");
+    expect(tab1).toHaveAttribute("aria-selected", "false");
+    expect(tab1).toHaveAttribute("tabindex", "-1");
+
+    tab2.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(tab1).toHaveFocus();
+    expect(tab1).toHaveAttribute("aria-selected", "true");
+    expect(tab2).toHaveAttribute("aria-selected", "false");
+
+    await user.keyboard("{ArrowRight}");
+    expect(tab2).toHaveFocus();
+    expect(tab2).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{Home}");
+    expect(tab1).toHaveFocus();
+    expect(tab1).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{End}");
+    expect(tab2).toHaveFocus();
+    expect(tab2).toHaveAttribute("aria-selected", "true");
+
+    // Tab to sibling close button and close Terminal 2 with Enter
+    await user.tab();
+    expect(close2).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("tab", { name: "Terminal 2" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Terminal 1" })).toHaveAttribute("aria-selected", "true");
   });
 });
