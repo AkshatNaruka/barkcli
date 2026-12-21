@@ -33,7 +33,7 @@ pub fn run_guard(args: &[String]) -> Result<()> {
     }
 
     let scope = if let Some(branch) = &parsed.branch {
-        guard::branch_scope(&root, branch)
+        guard::branch_scope(&root, branch)?
     } else if let Some(range) = &parsed.range {
         DiffScope::Range(range.clone())
     } else {

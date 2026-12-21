@@ -6,6 +6,7 @@
 
 pub mod builder;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -364,6 +365,70 @@ pub fn read_markdown(root: &Path, id: &str) -> Result<String> {
     std::fs::read_to_string(&path).with_context(|| format!("receipt `{id}` not found"))
 }
 
+#[cfg(test)]
+thread_local! {
+    static RECEIPT_PARSE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn reset_receipt_parse_count() {
+    RECEIPT_PARSE_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub fn receipt_parse_count() -> usize {
+    RECEIPT_PARSE_COUNT.with(|c| c.get())
+}
+
+fn read_receipt_entry(path: &Path) -> Option<Receipt> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        return None;
+    }
+    let id = path.file_stem().and_then(|stem| stem.to_str())?;
+    if !id.starts_with("rcpt_") {
+        return None;
+    }
+    let content = std::fs::read_to_string(path).ok()?;
+    #[cfg(test)]
+    RECEIPT_PARSE_COUNT.with(|c| c.set(c.get() + 1));
+    serde_json::from_str::<Receipt>(&content).ok()
+}
+
+fn is_newer_receipt(candidate: &Receipt, current: &Receipt) -> bool {
+    candidate
+        .created_at
+        .cmp(&current.created_at)
+        .then_with(|| candidate.id.cmp(&current.id))
+        .is_gt()
+}
+
+/// Scan `.board/receipts` once and return the newest receipt per `card_id`.
+/// Uses the same `(created_at, id)` ordering as [`list_receipts`].
+pub fn latest_receipts_by_card(root: &Path) -> Result<HashMap<String, Receipt>> {
+    let dir = receipts_dir(root);
+    if !dir.is_dir() {
+        return Ok(HashMap::new());
+    }
+    let mut latest: HashMap<String, Receipt> = HashMap::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let Some(receipt) = read_receipt_entry(&entry.path()) else {
+            continue;
+        };
+        match latest.get_mut(&receipt.card_id) {
+            Some(existing) => {
+                if is_newer_receipt(&receipt, existing) {
+                    *existing = receipt;
+                }
+            }
+            None => {
+                latest.insert(receipt.card_id.clone(), receipt);
+            }
+        }
+    }
+    Ok(latest)
+}
+
 /// All receipts, newest first, optionally filtered by card.
 pub fn list_receipts(root: &Path, card_id: Option<&str>) -> Result<Vec<Receipt>> {
     let dir = receipts_dir(root);
@@ -373,20 +438,7 @@ pub fn list_receipts(root: &Path, card_id: Option<&str>) -> Result<Vec<Receipt>>
     let mut receipts = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
         let entry = entry?;
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
-            continue;
-        };
-        if !id.starts_with("rcpt_") {
-            continue;
-        }
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(receipt) = serde_json::from_str::<Receipt>(&content) else {
+        let Some(receipt) = read_receipt_entry(&entry.path()) else {
             continue;
         };
         if let Some(card) = card_id {
@@ -935,6 +987,61 @@ mod tests {
         let filtered = list_receipts(&dir, Some("c-1")).unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(find_receipt(&dir, "c-1").unwrap().card_id, "c-1");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn latest_receipts_by_card_scans_once_and_matches_list_receipts() {
+        let dir = temp_dir("latest_by_card");
+        let base_time = Utc::now();
+
+        let mut c1_old = sample_receipt();
+        c1_old.id = "rcpt_c1_old0001".into();
+        c1_old.card_id = "c-1".into();
+        c1_old.created_at = base_time - chrono::Duration::seconds(30);
+        c1_old.seal();
+
+        let mut c1_new = sample_receipt();
+        c1_new.id = "rcpt_c1_new0002".into();
+        c1_new.card_id = "c-1".into();
+        c1_new.created_at = base_time - chrono::Duration::seconds(5);
+        c1_new.seal();
+
+        // Same timestamp tie-break should pick lexicographically larger id.
+        let mut c2_a = sample_receipt();
+        c2_a.id = "rcpt_c2_a000001".into();
+        c2_a.card_id = "c-2".into();
+        c2_a.created_at = base_time;
+        c2_a.seal();
+
+        let mut c2_b = sample_receipt();
+        c2_b.id = "rcpt_c2_b000002".into();
+        c2_b.card_id = "c-2".into();
+        c2_b.created_at = base_time;
+        c2_b.seal();
+
+        save_receipt(&dir, c1_old).unwrap();
+        save_receipt(&dir, c1_new).unwrap();
+        save_receipt(&dir, c2_a).unwrap();
+        save_receipt(&dir, c2_b).unwrap();
+
+        reset_receipt_parse_count();
+        let latest = latest_receipts_by_card(&dir).unwrap();
+        assert_eq!(receipt_parse_count(), 4);
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest["c-1"].id, "rcpt_c1_new0002");
+        assert_eq!(latest["c-2"].id, "rcpt_c2_b000002");
+
+        // Must match `list_receipts` first element for each card.
+        assert_eq!(
+            latest["c-1"].id,
+            list_receipts(&dir, Some("c-1")).unwrap()[0].id
+        );
+        assert_eq!(
+            latest["c-2"].id,
+            list_receipts(&dir, Some("c-2")).unwrap()[0].id
+        );
+
         std::fs::remove_dir_all(dir).ok();
     }
 

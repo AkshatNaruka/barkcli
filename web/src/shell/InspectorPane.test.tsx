@@ -26,6 +26,7 @@ const {
   startThreadRun,
   fetchProject,
   runChecks,
+  runProjectCommand,
 } = vi.hoisted(() => ({
   fetchTaskDiff: vi.fn(),
   evalSession: vi.fn(),
@@ -48,6 +49,7 @@ const {
   startThreadRun: vi.fn(),
   fetchProject: vi.fn(async () => null),
   runChecks: vi.fn(),
+  runProjectCommand: vi.fn(async () => ({ stdout: "", stderr: "", exit_code: 0 })),
 }));
 
 vi.mock("../lib/api", () => ({
@@ -72,6 +74,7 @@ vi.mock("../lib/api", () => ({
   startThreadRun,
   fetchProject,
   runChecks,
+  runProjectCommand,
   fetchDevServers: vi.fn(async () => []),
 }));
 
@@ -363,5 +366,42 @@ describe("InspectorPane", () => {
     expect(frame().src).toContain("localhost:3000");
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(frame().src).toContain("localhost:8080");
+  });
+
+  it("opens workspace files via keyboard Enter/Space without nesting an Open button", async () => {
+    fetchTaskDiff.mockResolvedValue({ task_id: "t", branch: "", files: [], diff: "" });
+    runProjectCommand.mockResolvedValueOnce({
+      stdout: "web/src/components/InteractiveRow.tsx\nweb/src/components/ClosableTab.tsx\n",
+      stderr: "",
+      exit_code: 0,
+    });
+    openInEditor.mockClear();
+
+    const user = userEvent.setup();
+    render(<InspectorPane card={card} events={events} onClose={vi.fn()} />);
+
+    // Open Files tab from the + surface menu
+    await user.click(screen.getByRole("button", { name: "Open a surface" }));
+    await user.click(
+      within(screen.getByRole("menu", { name: "Surfaces menu" })).getByRole("menuitem", {
+        name: /^Files/i,
+      })
+    );
+
+    const fileBtn = await screen.findByRole("button", {
+      name: /web\/src\/components\/InteractiveRow\.tsx/i,
+    });
+    expect(fileBtn.tagName).toBe("BUTTON");
+    // Decorative "Open" badge must be aria-hidden and NOT a nested button
+    expect(fileBtn.querySelector("button")).toBeNull();
+    const decorativeOpen = fileBtn.querySelector('[aria-hidden="true"]');
+    expect(decorativeOpen).not.toBeNull();
+
+    fileBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(openInEditor).toHaveBeenCalledWith("web/src/components/InteractiveRow.tsx");
+
+    await user.keyboard(" ");
+    expect(openInEditor).toHaveBeenCalledTimes(2);
   });
 });

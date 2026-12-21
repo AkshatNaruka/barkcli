@@ -192,6 +192,7 @@ export function ProjectSourcesModal({
           <input
             ref={inputRef}
             type="text"
+            aria-label="Search project sources"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search..."
@@ -209,6 +210,7 @@ export function ProjectSourcesModal({
             <input
               type="text"
               autoFocus
+              aria-label="Git repository URL"
               value={inputUrl}
               onChange={(e) => setInputUrl(e.target.value)}
               placeholder="https://github.com/owner/repo.git or owner/repo"
@@ -252,6 +254,7 @@ export function ProjectSourcesModal({
             <input
               type="text"
               autoFocus
+              aria-label="New project name"
               value={newProjectName}
               onChange={(e) => setNewProjectName(e.target.value)}
               placeholder="project-name"

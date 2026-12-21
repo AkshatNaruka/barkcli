@@ -275,6 +275,7 @@ where
         .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
         .route("/api/guard/scan", post(guard_scan_handler))
         .route("/api/review/queue", get(review_queue_handler))
+        .route("/api/review/count", get(review_count_handler))
         .route("/api/editor/detect", get(editor_detect_handler))
         .route("/api/open", post(open_file_handler))
         .route("/api/repo/tree", get(repo_tree_handler))

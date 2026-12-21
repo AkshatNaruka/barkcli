@@ -1,6 +1,5 @@
 import { BrowserStartPage } from "../components/BrowserStartPage";
-import { ActionMenu } from "../components/ActionMenu";
-import { Tab, TabList } from "../components/TabList";
+import { IconButton } from "../components/IconButton";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -256,7 +255,7 @@ export function InspectorPane({
 
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
-  const surfaceMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const surfaceMenuRef = useRef<HTMLDivElement>(null);
 
   // Sync with location.panel when navigated externally
   useEffect(() => {
@@ -319,11 +318,19 @@ export function InspectorPane({
     }
   };
 
-  // Letter shortcut listener while the "+" surfaces menu is open
+  // Keyboard and outside click listeners for surfaceMenuRef
   useEffect(() => {
     if (!surfaceMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (surfaceMenuRef.current && !surfaceMenuRef.current.contains(e.target as Node)) {
+        setSurfaceMenuOpen(false);
+      }
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      if (e.key === "Escape") {
+        setSurfaceMenuOpen(false);
+        return;
+      }
       const k = e.key.toUpperCase();
       const match = SURFACE_ITEMS.find((item) => item.letter === k);
       if (match) {
@@ -331,8 +338,10 @@ export function InspectorPane({
         handleOpenSurface(match.id);
       }
     };
+    window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [surfaceMenuOpen]);
@@ -934,11 +943,12 @@ export function InspectorPane({
       aria-label="Workbench"
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-1.5 border-b border-border/80 bg-bg px-2.5">
-        <TabList
-          label="Workbench tabs"
+        <div
+          role="tablist"
+          aria-label="Workbench tabs"
           className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
-          {openTabs.map((tabId, index) => {
+          {openTabs.map((tabId) => {
             const info = getTabDisplay(tabId);
             const isActive = activeTab === tabId;
             const count =
@@ -948,25 +958,14 @@ export function InspectorPane({
                   ? diffCount
                   : null;
             return (
-              <Tab
+              <div
                 key={tabId}
+                role="tab"
                 id={`workbench-tab-${tabId}`}
-                selected={isActive}
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => handleSelectTab(tabId)}
-                onKeyDown={(e) => {
-                  if (e.key === "Delete" || e.key === "Backspace") {
-                    e.preventDefault();
-                    const remaining = openTabs.filter((id) => id !== tabId);
-                    const nextFocusId = remaining[Math.min(index, remaining.length - 1)];
-                    handleCloseTab(tabId);
-                    if (nextFocusId) {
-                      requestAnimationFrame(() => {
-                        document.getElementById(`workbench-tab-${nextFocusId}`)?.focus();
-                      });
-                    }
-                  }
-                }}
-                title={`${info.label} (Delete to close)`}
+                title={info.label}
                 className={`group flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer select-none ${
                   isActive
                     ? "border border-border/80 bg-surface text-text shadow-xs"
@@ -985,32 +984,30 @@ export function InspectorPane({
                     }`}
                   />
                 )}
-              </Tab>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseTab(tabId);
+                  }}
+                  aria-label={`Close ${info.label} tab`}
+                  title={`Close ${info.label}`}
+                  className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text transition-colors cursor-pointer"
+                >
+                  <Icon name="x" size={10} />
+                </button>
+              </div>
             );
           })}
-        </TabList>
-
-        {activeTab && openTabs.includes(activeTab) && (
-          <button
-            type="button"
-            onClick={() => handleCloseTab(activeTab)}
-            aria-label={`Close ${getTabDisplay(activeTab).label} tab`}
-            title={`Close ${getTabDisplay(activeTab).label} tab`}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface/60 hover:text-text cursor-pointer"
-          >
-            <Icon name="x" size={11} />
-          </button>
-        )}
+        </div>
 
         {/* Floating Selection Trigger (+) matching Screenshot 2 */}
-        <div className="relative flex items-center shrink-0">
+        <div ref={surfaceMenuRef} className="relative flex items-center shrink-0">
           <button
-            ref={surfaceMenuTriggerRef}
             type="button"
             onClick={() => setSurfaceMenuOpen((prev) => !prev)}
             title="Open a surface"
             aria-label="Open a surface"
-            aria-haspopup="menu"
             aria-expanded={surfaceMenuOpen}
             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer ${
               surfaceMenuOpen
@@ -1022,19 +1019,12 @@ export function InspectorPane({
           </button>
 
           {surfaceMenuOpen && (
-            <ActionMenu
-              label="Surfaces menu"
-              onClose={() => setSurfaceMenuOpen(false)}
-              triggerRef={surfaceMenuTriggerRef}
-              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
-            >
-              <div className="flex flex-col gap-0.5" role="none">
+            <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+              <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    role="menuitem"
-                    tabIndex={-1}
                     onClick={() => handleOpenSurface(item.id)}
                     className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-[12px] text-text/90 transition-colors hover:bg-white/[0.06] hover:text-text cursor-pointer group"
                   >
@@ -1051,7 +1041,7 @@ export function InspectorPane({
                   </button>
                 ))}
               </div>
-            </ActionMenu>
+            </div>
           )}
         </div>
 
@@ -1266,6 +1256,7 @@ export function InspectorPane({
                     </div>
                   )}
                   <textarea
+                    aria-label="Delegation instruction"
                     value={delegatePrompt}
                     onChange={(event) => setDelegatePrompt(event.target.value)}
                     rows={2}
@@ -1591,6 +1582,7 @@ export function InspectorPane({
                   </div>
                   <textarea
                     autoFocus
+                    aria-label="Request changes note"
                     value={changesNote}
                     onChange={(event) => setChangesNote(event.target.value)}
                     rows={2}
@@ -1630,6 +1622,7 @@ export function InspectorPane({
                   </div>
                   <textarea
                     autoFocus
+                    aria-label="Question about this change"
                     value={askText}
                     onChange={(event) => setAskText(event.target.value)}
                     rows={2}
@@ -1782,14 +1775,13 @@ export function InspectorPane({
               >
                 <Icon name="chevR" size={13} />
               </button>
-              <button
-                type="button"
+              <IconButton
+                label="Reload preview"
                 onClick={browser.reload}
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-                title="Reload preview"
               >
                 <Icon name="refresh" size={12} />
-              </button>
+              </IconButton>
 
               <form
                 onSubmit={(e) => {
@@ -1808,8 +1800,8 @@ export function InspectorPane({
                 />
               </form>
 
-              <button
-                type="button"
+              <IconButton
+                label={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
                 disabled={!browserUrl}
                 onClick={() => {
                   if (!browserUrl) return;
@@ -1818,10 +1810,9 @@ export function InspectorPane({
                   setTimeout(() => setCopiedBrowserUrl(false), 1500);
                 }}
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-                title={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
               >
                 <Icon name={copiedBrowserUrl ? "check" : "copy"} size={12} />
-              </button>
+              </IconButton>
             </div>
 
             {browserUrl ? (
@@ -1846,8 +1837,8 @@ export function InspectorPane({
             onClick={() => termInputRef.current?.focus()}
           >
             <div className="absolute right-3 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-border/60 bg-surface/90 p-0.5 shadow-sm backdrop-blur-md select-none">
-              <button
-                type="button"
+              <IconButton
+                label="New terminal tab"
                 onClick={(e) => {
                   e.stopPropagation();
                   const nextId =
@@ -1859,26 +1850,24 @@ export function InspectorPane({
                   setActiveTermTab(nextId);
                   setTimeout(() => termInputRef.current?.focus(), 20);
                 }}
-                title="New terminal tab"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text cursor-pointer"
               >
                 <Icon name="plus" size={12} />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                label="Open native macOS Terminal"
                 onClick={(e) => {
                   e.stopPropagation();
                   window.dispatchEvent(
                     new CustomEvent("bark-command", { detail: "open-terminal" })
                   );
                 }}
-                title="Open native macOS Terminal"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text cursor-pointer"
               >
                 <Icon name="terminal" size={12} />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                label="Clear terminal output"
                 onClick={(e) => {
                   e.stopPropagation();
                   setTermEntriesByTab((prev) => ({
@@ -1887,11 +1876,10 @@ export function InspectorPane({
                   }));
                   setTimeout(() => termInputRef.current?.focus(), 20);
                 }}
-                title="Clear terminal output"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-danger cursor-pointer"
               >
                 <Icon name="trash" size={12} />
-              </button>
+              </IconButton>
             </div>
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">
@@ -1927,6 +1915,7 @@ export function InspectorPane({
                 <input
                   ref={termInputRef}
                   type="text"
+                  aria-label="Terminal command"
                   value={termCommand}
                   onChange={(e) => setTermCommand(e.target.value)}
                   onKeyDown={(e) => {
@@ -1967,6 +1956,7 @@ export function InspectorPane({
                 <Icon name="search" size={12} className="text-muted/60" />
                 <input
                   type="text"
+                  aria-label="Filter workspace files"
                   value={fileSearch}
                   onChange={(e) => setFileSearch(e.target.value)}
                   placeholder="Filter workspace files..."
@@ -2043,6 +2033,7 @@ export function InspectorPane({
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/50 px-2.5">
               <div className="flex items-center gap-1.5">
                 <select
+                  aria-label="Simulated device"
                   value={deviceType}
                   onChange={(e) => setDeviceType(e.target.value as any)}
                   className="rounded border border-border/60 bg-surface/60 px-2 py-0.5 text-[11px] text-text outline-none cursor-pointer"
@@ -2051,14 +2042,13 @@ export function InspectorPane({
                   <option value="pixel">Google Pixel 9 (412 × 915)</option>
                   <option value="ipad">iPad Mini (768 × 1024)</option>
                 </select>
-                <button
-                  type="button"
+                <IconButton
+                  label="Rotate device"
                   onClick={() =>
                     setDeviceOrientation((o) =>
                       o === "portrait" ? "landscape" : "portrait"
                     )
                   }
-                  title="Rotate device"
                   className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
                 >
                   <Icon
@@ -2068,7 +2058,7 @@ export function InspectorPane({
                       deviceOrientation === "landscape" ? "rotate-90" : ""
                     }
                   />
-                </button>
+                </IconButton>
               </div>
 
               <div className="flex items-center gap-1 text-[10px] text-muted font-mono">

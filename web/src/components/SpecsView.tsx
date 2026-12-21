@@ -121,12 +121,14 @@ export function SpecsView({ boardName }: { boardName: string | null }) {
           <div className="p-3 border-b border-border bg-surface/50 flex flex-col gap-2">
             <input
               type="text"
+              aria-label="Spec title"
               value={newTitle}
               onChange={e => setNewTitle(e.target.value)}
               placeholder="Spec title"
               className="w-full bg-card rounded px-2 py-1.5 text-xs text-text placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <textarea
+              aria-label="Spec description"
               value={newDesc}
               onChange={e => setNewDesc(e.target.value)}
               placeholder="Description (optional)"
@@ -135,6 +137,7 @@ export function SpecsView({ boardName }: { boardName: string | null }) {
             />
             <div className="flex gap-2">
               <QuietSelect
+                aria-label="Spec priority"
                 value={newPriority}
                 onChange={e => setNewPriority(e.target.value)}
                 className="flex-1 bg-card px-2 py-1 text-xs text-text"
@@ -225,6 +228,7 @@ export function SpecsView({ boardName }: { boardName: string | null }) {
               </div>
               <div className="flex items-center gap-2">
                 <QuietSelect
+                  aria-label="Spec status"
                   value={selectedSpec.status}
                   onChange={e => handleStatusChange(selectedSpec.id, e.target.value as SpecStatus)}
                   className="bg-surface px-2 py-1"
@@ -268,6 +272,7 @@ export function SpecsView({ boardName }: { boardName: string | null }) {
                 <div className="flex gap-2 mb-3">
                   <input
                     type="text"
+                    aria-label="Requirement title"
                     value={reqTitle}
                     onChange={e => setReqTitle(e.target.value)}
                     placeholder="Requirement title"
@@ -301,6 +306,7 @@ export function SpecsView({ boardName }: { boardName: string | null }) {
                           )}
                         </div>
                         <QuietSelect
+                          aria-label={`Status for ${req.title}`}
                           value={req.status}
                           onChange={e => handleReqStatusChange(req.id, e.target.value)}
                           className="bg-card px-1.5 py-0.5 text-[10px]"

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { RunRecord } from "../lib/types";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 
 function groupByDir(files: string[]): Array<{ dir: string; files: string[] }> {
   if (files.length === 0) return [];
@@ -110,14 +111,13 @@ export function DiffSummaryCard({
       )}
       <div className="mt-2 flex items-center gap-2 text-[10.5px] text-muted">
         {onCopy && (
-          <button
-            type="button"
+          <IconButton
+            label="Copy summary"
             className="hover:text-text"
             onClick={() => onCopy(`+${adds} -${dels} in ${files} files`)}
-            title="Copy summary"
           >
             <Icon name="copy" size={11} />
-          </button>
+          </IconButton>
         )}
         {run.branch ? (
           <span className="truncate font-mono" title={run.branch}>

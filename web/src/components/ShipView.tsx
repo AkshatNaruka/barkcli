@@ -464,6 +464,7 @@ export function ShipView({
                   <label className="ml-auto flex items-center gap-1 text-[9.5px]">
                     Card
                     <QuietSelect
+                      aria-label="Card"
                       value={cardId}
                       onChange={(event) => setCardId(event.target.value)}
                       className="max-w-[110px] rounded border border-border bg-card px-1 py-0.5 text-[9.5px] text-text"
@@ -525,6 +526,7 @@ export function ShipView({
                   </div>
                 )}
                 <input
+                  aria-label="Commit message"
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   placeholder="Commit message"
@@ -571,12 +573,14 @@ export function ShipView({
                     Pull request
                   </div>
                   <input
+                    aria-label="Pull request title"
                     value={prTitle}
                     onChange={(event) => setPrTitle(event.target.value)}
                     placeholder="Title"
                     className="mt-1 w-full rounded border border-border bg-bg px-2 py-1 text-[10px] text-text outline-none focus:border-accent/60"
                   />
                   <textarea
+                    aria-label="Pull request body"
                     value={prBody}
                     onChange={(event) => setPrBody(event.target.value)}
                     rows={2}
@@ -623,6 +627,7 @@ export function ShipView({
                   </div>
                   <div className="mt-1 flex items-center gap-1.5">
                     <input
+                      aria-label="Merge branch"
                       value={mergeBranch}
                       onChange={(event) => setMergeBranch(event.target.value)}
                       placeholder="feature/…"

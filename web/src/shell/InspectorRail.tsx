@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import { fetchThreads } from "../lib/api";
 import type { ThreadSummary } from "../lib/types";
 import type { Surface } from "../lib/surfaces";
@@ -220,13 +221,13 @@ export function InspectorRail({
           />
           <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-strong">Now</span>
         </div>
-        <button
+        <IconButton
+          label="Collapse inspector"
           onClick={onToggle}
-          title="Collapse inspector"
           className="text-muted hover:text-text p-1 rounded hover:bg-white/[0.04]"
         >
           <Icon name="chevR" size={13} />
-        </button>
+        </IconButton>
       </header>
 
       <div className="px-3 grid grid-cols-3 gap-1.5 shrink-0">

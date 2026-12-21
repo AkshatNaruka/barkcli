@@ -320,6 +320,7 @@ function SearchBox({
         className="absolute left-2 top-1/2 -translate-y-1/2 text-muted/60 pointer-events-none"
       />
       <input
+        aria-label={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
@@ -636,7 +637,7 @@ function StreamRow({
         <button
           type="button"
           onClick={() => onOpenCard(card)}
-          className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+          className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
           title={title}
         >
           {title}
@@ -749,7 +750,7 @@ function StreamRow({
       <button
         type="button"
         onClick={() => onInspect(commit.sha)}
-        className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+        className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
         title={title}
       >
         {title}
@@ -1549,7 +1550,7 @@ export function HistoryView({
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="flex items-center gap-1 px-3 h-10 border-b border-border/70 shrink-0">
+      <div className="flex flex-wrap items-center gap-1 px-3 min-h-10 py-1 border-b border-border/70 shrink-0">
         {TABS.map((item) => {
           const active = tab === item.id;
           return (
@@ -2119,6 +2120,7 @@ export function HistoryView({
                     Agent
                   </span>
                   <QuietSelect
+                    aria-label="Agent"
                     value={assignAgentId}
                     onChange={(event) => setAssignAgentId(event.target.value)}
                     className={INPUT}
@@ -2136,6 +2138,7 @@ export function HistoryView({
                     Priority
                   </span>
                   <QuietSelect
+                    aria-label="Priority"
                     value={assignPriority}
                     onChange={(event) => setAssignPriority(event.target.value)}
                     className={INPUT}
@@ -2188,6 +2191,7 @@ export function HistoryView({
                 </div>
                 <div className="flex gap-1.5">
                   <input
+                    aria-label="Add acceptance criterion"
                     value={newCriterion}
                     onChange={(event) => setNewCriterion(event.target.value)}
                     onKeyDown={(event) => {

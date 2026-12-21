@@ -1,7 +1,25 @@
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
-import { execSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
+
+const BOARD_NAME_MAX_LEN = 64;
+const BOARD_NAME_ALLOWED_RE = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Validate a board name using the same allowlist as `sanitize_name` in
+ * `barkcli-server/src/lib.rs`: non-empty, max 64 chars, no `..`, no leading
+ * or trailing `.`, and only ASCII letters, digits, `.`, `_`, and `-`.
+ */
+export function isValidBoardName(name: string): boolean {
+  if (name.length === 0 || name.length > BOARD_NAME_MAX_LEN) {
+    return false;
+  }
+  if (name.includes("..") || name.startsWith(".") || name.endsWith(".")) {
+    return false;
+  }
+  return BOARD_NAME_ALLOWED_RE.test(name);
+}
 
 export class BoardEditorProvider implements vscode.CustomTextEditorProvider {
   constructor(private readonly context: vscode.ExtensionContext) {}
@@ -127,8 +145,14 @@ export class BoardEditorProvider implements vscode.CustomTextEditorProvider {
           break;
         }
         case "syncContext": {
+          if (!isValidBoardName(boardName)) {
+            break;
+          }
           try {
-            execSync(`barkcli context sync --board ${boardName} --quiet`, { cwd: projectRoot, encoding: "utf8", shell: "/bin/bash" });
+            execFileSync("barkcli", ["context", "sync", "--board", boardName, "--quiet"], {
+              cwd: projectRoot,
+              encoding: "utf8",
+            });
           } catch {
             // ignore — sync is best-effort
           }
