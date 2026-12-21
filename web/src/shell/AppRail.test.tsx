@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppRail } from "./AppRail";
+import { ThemeProvider } from "../lib/theme";
 
 const availableProjects = vi.fn(async () => [] as { name: string; path: string }[]);
 const recentProjects = vi.fn(async () => [] as { name: string; path: string }[]);
@@ -21,6 +22,7 @@ vi.mock("../lib/desktop", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   availableProjects.mockResolvedValue([]);
   recentProjects.mockResolvedValue([]);
   projectSummaries.mockResolvedValue([]);
@@ -43,15 +45,18 @@ describe("AppRail footer buttons", () => {  it("renders the 4 global footer butt
       />
     );
 
-    const docsBtn = screen.getByRole("button", { name: "Documentation and guides" });
-    const searchBtn = screen.getByRole("button", { name: "Search or command" });
-    const usageBtn = screen.getByRole("button", { name: "Usage and limits" });
+    const docsBtn = screen.getByRole("button", { name: "Docs" });
+    const searchBtn = screen.getByRole("button", { name: "Search" });
+    const usageBtn = screen.getByRole("button", { name: "Usage" });
     const settingsBtn = screen.getByRole("button", { name: "Settings" });
 
     expect(docsBtn).toBeInTheDocument();
     expect(searchBtn).toBeInTheDocument();
     expect(usageBtn).toBeInTheDocument();
     expect(settingsBtn).toBeInTheDocument();
+    expect(docsBtn).toHaveAccessibleDescription("Documentation and guides");
+    expect(searchBtn).toHaveAccessibleDescription("Search or command");
+    expect(usageBtn).toHaveAccessibleDescription("Usage and limits");
     expect(screen.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 
     await user.click(docsBtn);
@@ -158,4 +163,54 @@ describe("AppRail footer buttons", () => {  it("renders the 4 global footer butt
     expect(within(menu).getByText("fallback-repo")).toBeInTheDocument();
     expect(within(menu).queryByText("scratch")).not.toBeInTheDocument();
   });
+
+  it.each(["icons", "labels"] as const)(
+    "aligns accessible names with visible labels and exposes badge counts via aria-describedby in %s mode",
+    (railStyle) => {
+      localStorage.setItem("barkcli-appearance-v1", JSON.stringify({ railStyle }));
+
+      render(
+        <ThemeProvider>
+          <AppRail
+            surface="chat"
+            counts={{ chat: 1, board: 0, agents: 2, review: 5 }}
+            onNavigate={vi.fn()}
+            onCommand={vi.fn()}
+            onAllProjects={vi.fn()}
+            onOpenProject={vi.fn()}
+            onNew={vi.fn()}
+            projectRoot="/test"
+          />
+        </ThemeProvider>
+      );
+
+      const reviewBtn = screen.getByRole("button", { name: "Review" });
+      expect(reviewBtn).toHaveAccessibleName("Review");
+      expect(reviewBtn).toHaveAccessibleDescription("5 items");
+      const reviewBadge = reviewBtn.querySelector(".app-rail-badge");
+      expect(reviewBadge).toHaveAttribute("aria-hidden", "true");
+      expect(reviewBadge).toHaveTextContent("5");
+
+      const buildBtn = screen.getByRole("button", { name: "Build" });
+      expect(buildBtn).toHaveAccessibleDescription("1 item");
+
+      const projectsBtn = screen.getByRole("button", { name: "Projects" });
+      expect(projectsBtn).not.toHaveAttribute("aria-describedby");
+
+      const expectedLabelClass = railStyle === "labels" ? "app-rail-item-label" : "sr-only";
+      for (const [label, desc] of [
+        ["Docs", "Documentation and guides"],
+        ["Search", "Search or command"],
+        ["Usage", "Usage and limits"],
+        ["Settings", ""],
+      ] as const) {
+        const btn = screen.getByRole("button", { name: label });
+        expect(btn).toHaveAccessibleName(label);
+        expect(btn.querySelector(`.${expectedLabelClass}`)).toHaveTextContent(label);
+        if (desc) {
+          expect(btn).toHaveAccessibleDescription(desc);
+        }
+      }
+    }
+  );
 });

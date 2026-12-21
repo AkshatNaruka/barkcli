@@ -5,6 +5,7 @@ import { navigate } from "../lib/hashnav";
 import { readLocal, writeLocal } from "../lib/drafts";
 import type { AgentSelection } from "../lib/useAgentSelection";
 import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
+import { useAccessibleDescription } from "../components/AccessibleDescription";
 import { Icon } from "../components/Icon";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { QuietSelect } from "../components/QuietSelect";
@@ -250,13 +251,20 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
     choose(view, value);
   };
 
+  const triggerLabel = agent.model
+    ? modelLabel(agent.model)
+    : agent.selected?.name || agent.backend || "Choose agent";
+  const triggerDesc = useAccessibleDescription(
+    `Agent and model: ${agent.selected?.name || agent.backend || "none"}, ${agent.model || "CLI default"}`
+  );
+
   return (
     <>
       <button
         ref={trigger}
         type="button"
         className="agent-trigger"
-        aria-label={`Agent and model: ${agent.selected?.name || agent.backend || "none"}, ${agent.model || "CLI default"}`}
+        aria-describedby={triggerDesc.describedBy}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
@@ -266,9 +274,10 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
         ) : (
           <Icon name="robot" size={14} />
         )}
-        <span className="agent-model-label">{agent.model ? modelLabel(agent.model) : agent.selected?.name || agent.backend || "Choose agent"}</span>
+        <span className="agent-model-label">{triggerLabel}</span>
         <Icon name="arrowDown" size={10} />
       </button>
+      {triggerDesc.description}
 
       {open &&
         createPortal(

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { AccessibleDescription, useAccessibleDescription } from "../components/AccessibleDescription";
 import { Icon } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
 import { SURFACES, isHouseSurface, railSequence, type Surface } from "../lib/surfaces";
@@ -57,6 +58,10 @@ export function AppRail({
   const [projectOpen, setProjectOpen] = useState(false);
   const [recent, setRecent] = useState<DesktopProject[]>([]);
   const popover = useRef<HTMLDivElement>(null);
+  const railId = useId();
+  const docsDesc = useAccessibleDescription("Documentation and guides");
+  const searchDesc = useAccessibleDescription("Search or command");
+  const usageDesc = useAccessibleDescription("Usage and limits");
 
   useEffect(() => {
     if (!projectOpen) return;
@@ -117,24 +122,28 @@ export function AppRail({
   const renderItem = (s: (typeof SURFACES)[number], index: number) => {
     const active = surface === s.id;
     const n = badge(s.id);
+    const badgeDescId = `${railId}-${s.id}-count`;
+    const countText = n > 99 ? "99+ items" : `${n} ${n === 1 ? "item" : "items"}`;
     return (
-      <button
-        key={s.id}
-        type="button"
-        onClick={() => onNavigate(s.id)}
-        title={`${s.label} — ${s.hint} (${index + 1})`}
-        aria-current={active ? "page" : undefined}
-        aria-label={s.label}
-        className={`app-rail-item ${active ? "is-active" : ""}`}
-      >
-        <Icon name={s.icon} size={18} />
-        {labels && <span className="app-rail-item-label">{s.label}</span>}
-        {n > 0 && (
-          <span className={`app-rail-badge ${badgeTone(s.id)}`}>
-            {n > 99 ? "99" : n}
-          </span>
-        )}
-      </button>
+      <React.Fragment key={s.id}>
+        <button
+          type="button"
+          onClick={() => onNavigate(s.id)}
+          title={`${s.label} — ${s.hint} (${index + 1})`}
+          aria-current={active ? "page" : undefined}
+          aria-describedby={n > 0 ? badgeDescId : undefined}
+          className={`app-rail-item ${active ? "is-active" : ""}`}
+        >
+          <Icon name={s.icon} size={18} />
+          <span className={labels ? "app-rail-item-label" : "sr-only"}>{s.label}</span>
+          {n > 0 && (
+            <span className={`app-rail-badge ${badgeTone(s.id)}`} aria-hidden="true">
+              {n > 99 ? "99" : n}
+            </span>
+          )}
+        </button>
+        {n > 0 && <AccessibleDescription id={badgeDescId}>{countText}</AccessibleDescription>}
+      </React.Fragment>
     );
   };
 
@@ -245,40 +254,42 @@ export function AppRail({
           className="app-rail-item"
           onClick={() => onCommand("docs")}
           title="Documentation & Guides"
-          aria-label="Documentation and guides"
+          aria-describedby={docsDesc.describedBy}
         >
           <Icon name="doc" size={17} />
-          {labels && <span className="app-rail-item-label">Docs</span>}
+          <span className={labels ? "app-rail-item-label" : "sr-only"}>Docs</span>
         </button>
+        {docsDesc.description}
         <button
           type="button"
           className="app-rail-item"
           onClick={() => onCommand("command-palette")}
           title="Search or command (⌘K)"
-          aria-label="Search or command"
+          aria-describedby={searchDesc.describedBy}
         >
           <Icon name="search" size={17} />
-          {labels && <span className="app-rail-item-label">Search</span>}
+          <span className={labels ? "app-rail-item-label" : "sr-only"}>Search</span>
         </button>
+        {searchDesc.description}
         <button
           type="button"
           className="app-rail-item"
           onClick={() => onCommand("usage")}
           title="Usage & limits (⌘U)"
-          aria-label="Usage and limits"
+          aria-describedby={usageDesc.describedBy}
         >
           <Icon name="chart" size={17} />
-          {labels && <span className="app-rail-item-label">Usage</span>}
+          <span className={labels ? "app-rail-item-label" : "sr-only"}>Usage</span>
         </button>
+        {usageDesc.description}
         <button
           type="button"
           className="app-rail-item"
           onClick={() => onCommand("settings")}
           title="Settings (⌘,)"
-          aria-label="Settings"
         >
           <Icon name="gear" size={17} />
-          {labels && <span className="app-rail-item-label">Settings</span>}
+          <span className={labels ? "app-rail-item-label" : "sr-only"}>Settings</span>
         </button>
       </div>
     </aside>

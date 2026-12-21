@@ -75,7 +75,8 @@ describe("AgentPicker", () => {
   it("opens with one click, toggles closed, and closes on outside click", async () => {
     const user = userEvent.setup();
     renderPicker();
-    const trigger = screen.getByRole("button", { name: /^Agent and model/ });
+    const trigger = screen.getByRole("button", { name: "OpenCode" });
+    expect(trigger).toHaveAccessibleDescription("Agent and model: OpenCode, CLI default");
 
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
@@ -93,7 +94,7 @@ describe("AgentPicker", () => {
   it("closes on Escape", async () => {
     const user = userEvent.setup();
     renderPicker();
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Agent and model" })).not.toBeInTheDocument();
@@ -104,7 +105,7 @@ describe("AgentPicker", () => {
     const empty = provider("empty", "Local CLI");
     const agent = makeAgent({ providers: [empty], backend: "empty", selected: empty });
     renderPicker(agent);
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "Local CLI" }));
     await user.click(await screen.findByRole("button", { name: /^CLI default/ }));
     expect(agent.selectChoice).toHaveBeenCalledWith("empty", "");
   });
@@ -112,7 +113,7 @@ describe("AgentPicker", () => {
   it("lists models for the selected provider and selects one", async () => {
     const user = userEvent.setup();
     const { agent } = renderPicker();
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
 
     await screen.findByText("v4.1-flash");
     await user.click(screen.getByRole("button", { name: /^v4\.1-flash/ }));
@@ -127,7 +128,7 @@ describe("AgentPicker", () => {
     const opencode = provider("opencode", "OpenCode");
     const agent = makeAgent({ providers: [opencode, claude], backend: "opencode", selected: opencode });
     renderPicker(agent);
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
 
     await user.click(screen.getByRole("button", { name: /Claude Code: Ready/ }));
     expect(screen.getByRole("dialog", { name: "Agent and model" })).toBeInTheDocument();
@@ -143,7 +144,7 @@ describe("AgentPicker", () => {
     const claude = provider("claude", "Claude Code", true, false);
     const agent = makeAgent({ providers: [opencode, claude], backend: "opencode", selected: opencode });
     renderPicker(agent);
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
 
     await user.click(screen.getByRole("button", { name: /Claude Code: Sign-in needed/ }));
     await screen.findByText("sonnet");
@@ -156,7 +157,7 @@ describe("AgentPicker", () => {
   it("filters models and keeps favorites", async () => {
     const user = userEvent.setup();
     renderPicker();
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
     await screen.findByText("v4.1-flash");
 
     await user.type(screen.getByLabelText("Search models"), "deep");
@@ -174,7 +175,7 @@ describe("AgentPicker", () => {
   it("uses scoped ⌘1 shortcuts only while open", async () => {
     const user = userEvent.setup();
     const { agent } = renderPicker();
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
     await screen.findByText("gpt-5");
 
     fireEvent.keyDown(document, { key: "1", metaKey: true });
@@ -184,9 +185,34 @@ describe("AgentPicker", () => {
   it("shows build options only in build mode", async () => {
     const user = userEvent.setup();
     renderPicker(makeAgent(), "build");
-    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
     await user.click(screen.getByText("Build options"));
     expect(screen.getByLabelText("Role")).toBeInTheDocument();
     expect(screen.getByLabelText("Verification command")).toBeInTheDocument();
+  });
+
+  it("aligns trigger accessible name with visible text across unselected and model-selected states", () => {
+    const { unmount } = render(
+      <AgentPicker
+        agent={makeAgent({ backend: "", model: "", selected: undefined })}
+        mode="build"
+      />
+    );
+    const unselectedTrigger = screen.getByRole("button", { name: "Choose agent" });
+    expect(unselectedTrigger).toHaveAccessibleName("Choose agent");
+    expect(unselectedTrigger).toHaveAccessibleDescription("Agent and model: none, CLI default");
+    unmount();
+
+    render(
+      <AgentPicker
+        agent={makeAgent({ model: "anthropic/claude-sonnet-4-6" })}
+        mode="build"
+      />
+    );
+    const modelTrigger = screen.getByRole("button", { name: "claude-sonnet-4-6" });
+    expect(modelTrigger).toHaveAccessibleName("claude-sonnet-4-6");
+    expect(modelTrigger).toHaveAccessibleDescription(
+      "Agent and model: OpenCode, anthropic/claude-sonnet-4-6"
+    );
   });
 });

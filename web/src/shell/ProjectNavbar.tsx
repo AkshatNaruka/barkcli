@@ -11,6 +11,7 @@ import {
 } from "../lib/desktop";
 import { ProjectPickerModal } from "../components/ProjectPickerModal";
 import { AccessibleDialog } from "../components/AccessibleDialog";
+import { useAccessibleDescription } from "../components/AccessibleDescription";
 import { ProjectToolsSidebar } from "./ProjectToolsSidebar";
 import { useIsNarrowViewport } from "../lib/useMediaQuery";
 import { openInEditor, fetchGitStatus, runProjectCommand } from "../lib/api";
@@ -156,6 +157,7 @@ export function ProjectNavbar({
   const projectDropdownRef = useRef<HTMLDivElement>(null);
   const editorDropdownRef = useRef<HTMLDivElement>(null);
   const gitDropdownRef = useRef<HTMLDivElement>(null);
+  const gitStatusDesc = useAccessibleDescription("Git branch and sync status");
 
   const refreshGit = async () => {
     try {
@@ -433,7 +435,7 @@ export function ProjectNavbar({
                 void refreshGit();
               }}
               aria-expanded={gitDropdownOpen}
-              aria-label="Git branch and sync status"
+              aria-describedby={gitStatusDesc.describedBy}
               title={`Git branch: ${branchName} (${isClean ? "Clean" : `${changesCount} modified`})`}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border text-[11px] font-mono transition-colors cursor-pointer group ${
                 gitDropdownOpen
@@ -442,12 +444,13 @@ export function ProjectNavbar({
               }`}
             >
               <Icon name="branch" size={12} className="text-muted group-hover:text-text transition-colors" />
-              <span className="text-text font-medium">{branchName}</span>
-              <span className="text-muted/40">•</span>
+              <span className="text-text font-medium">{branchName}</span>{" "}
+              <span className="text-muted/40" aria-hidden="true">•</span>{" "}
               <span className={isClean ? "text-emerald-400" : "text-amber-400"}>
                 {isClean ? "Clean" : `${changesCount} modified`}
               </span>
             </button>
+            {gitStatusDesc.description}
 
             {gitDropdownOpen && (
               <div className="absolute right-0 top-9 w-64 rounded-xl border border-border bg-[#141416] p-1.5 text-xs shadow-2xl z-50">

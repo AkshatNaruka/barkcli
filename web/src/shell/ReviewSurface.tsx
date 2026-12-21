@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { connectWs, fetchPullRequests, fetchReviewQueue, fetchThreadRuns } from "../lib/api";
 import { sortQueue } from "../components/ReviewQueuePanel";
 import { CheckChip } from "../components/CheckStatus";
@@ -107,16 +107,20 @@ function PullRequestRow({
     window.dispatchEvent(new CustomEvent("bark-open-browser", { detail: { url: item.url } }));
   };
 
+  const titleId = useId();
+
   return (
     <article
       className="review-pr-row"
       data-pr-number={item.number}
+      aria-labelledby={titleId}
     >
       <div className="review-pr-header">
         <div className="review-pr-title-wrap">
           <span className={`review-pr-badge ${stateCls}`}>{stateLabel}</span>
           <span className="review-pr-num">#{item.number}</span>
           <button
+            id={titleId}
             type="button"
             className="review-pr-title-btn review-pr-title"
             onClick={() => onSelect(item)}

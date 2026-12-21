@@ -1749,7 +1749,17 @@ summary.sidebar-group { cursor: pointer; }
     overflow-x: auto;
     overflow-y: hidden;
   }
-  .app-rail-item-label,
+  .app-rail-item-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .app-rail-project-copy,
   .app-rail-divider {
     display: none;
