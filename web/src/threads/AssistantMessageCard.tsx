@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { InteractiveRow } from "../components/InteractiveRow";
 import type { ThreadEvent } from "../lib/types";
 import { relativeTime } from "../lib/threads";
 import { useTextToSpeech } from "../lib/voice";
@@ -299,8 +300,10 @@ export function LiveAgentWorkingBubble({
               const isSelected = act.id === selectedActivityId;
               const hasOutput = Boolean(act.output);
               return (
-                <div
+                <InteractiveRow
                   key={act.id}
+                  interactive={hasOutput}
+                  aria-expanded={isSelected}
                   onClick={() => hasOutput && setSelectedActivityId(isSelected ? null : act.id)}
                   className={`flex items-center gap-2 rounded px-1.5 py-1 transition-colors ${
                     hasOutput ? "cursor-pointer hover:bg-white/[0.03]" : ""
@@ -315,7 +318,7 @@ export function LiveAgentWorkingBubble({
                     </span>
                   )}
                   {act.time && <span className="text-[10px] text-muted/50 ml-auto shrink-0 font-mono">{act.time}</span>}
-                </div>
+                </InteractiveRow>
               );
             })}
           </div>

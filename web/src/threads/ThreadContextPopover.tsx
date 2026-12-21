@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { IconButton } from "../components/IconButton";
+import { InteractiveRow } from "../components/InteractiveRow";
 import type { Card, ProjectSnapshot, RunRecord } from "../lib/types";
 import { openInEditor, gitCommit, gitPush } from "../lib/api";
 import { openTerminal, revealProject, isDesktop } from "../lib/desktop";
@@ -359,7 +359,6 @@ export function ThreadContextPopover({
                 </span>
                 <input
                   type="text"
-                  aria-label="Search refs"
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
                   placeholder="Search refs..."
@@ -389,7 +388,7 @@ export function ThreadContextPopover({
         </div>
 
         {/* PR row matching Screenshot 1 */}
-        <div className="rounded-lg px-2 py-1 space-y-0.5 hover:bg-surface/40 transition-colors cursor-pointer" onClick={() => onSelectSurface?.("gate")}>
+        <InteractiveRow className="rounded-lg px-2 py-1 space-y-0.5 hover:bg-surface/40 transition-colors cursor-pointer" onClick={() => onSelectSurface?.("gate")}>
           <div className="flex items-start gap-2">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5 text-purple-400">
               <circle cx="18" cy="18" r="3" />
@@ -410,7 +409,7 @@ export function ThreadContextPopover({
               </div>
             </div>
           </div>
-        </div>
+        </InteractiveRow>
 
         {/* Commit row */}
         <div className="relative">
@@ -481,13 +480,14 @@ export function ThreadContextPopover({
       <div className="space-y-1">
         <div className="flex items-center justify-between px-1 py-0.5">
           <span className="text-[11px] font-medium text-muted">Lineage</span>
-          <IconButton
-            label="Lineage options"
+          <button
+            type="button"
             onClick={() => onSelectSurface?.("gate")}
+            title="Lineage options"
             className="flex h-4 w-4 items-center justify-center rounded text-muted hover:bg-surface/60 hover:text-text"
           >
             <Icon name="dots" size={11} />
-          </IconButton>
+          </button>
         </div>
 
         <button
@@ -520,7 +520,7 @@ export function ThreadContextPopover({
           <div className="space-y-0.5 pl-2 pt-0.5 max-h-36 overflow-y-auto">
             {runs.length > 0 ? (
               runs.map((r) => (
-                <div
+                <InteractiveRow
                   key={r.id}
                   onClick={() => onSelectSurface?.("gate")}
                   className="flex cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] hover:bg-surface/60"
@@ -529,7 +529,7 @@ export function ThreadContextPopover({
                   <span className={r.status === "failed" ? "font-semibold text-rose-400" : "text-muted/70"}>
                     {r.status}
                   </span>
-                </div>
+                </InteractiveRow>
               ))
             ) : (
               <div className="px-1.5 py-1 text-[10.5px] text-muted/60">
@@ -547,7 +547,7 @@ export function ThreadContextPopover({
         <div className="px-1 py-0.5">
           <span className="text-[11px] font-medium text-muted">Side chats</span>
         </div>
-        <div
+        <InteractiveRow
           onClick={() => onSelectSurface?.("plan")}
           className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-[11.5px] text-muted-strong hover:bg-surface/60 hover:text-text transition-colors"
         >
@@ -556,7 +556,7 @@ export function ThreadContextPopover({
             <span className="truncate text-text/85">this sessions are r...</span>
           </div>
           <span className="shrink-0 font-mono text-[10px] text-muted/70">Stopped</span>
-        </div>
+        </InteractiveRow>
       </div>
     </div>
   );
