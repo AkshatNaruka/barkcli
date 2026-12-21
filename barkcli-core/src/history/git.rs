@@ -8,9 +8,9 @@
 //! clones, detached HEAD, multiple branches, and very large repos (stream +
 //! cap).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::process::Command;
+use std::process::Stdio;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -45,6 +45,20 @@ pub struct RawCommit {
     pub patch_id: Option<String>,
 }
 
+/// Options controlling which commit metadata `read_commits_with_options` fetches.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ReadCommitsOptions {
+    pub include_patch_id: bool,
+}
+
+impl Default for ReadCommitsOptions {
+    fn default() -> Self {
+        Self {
+            include_patch_id: true,
+        }
+    }
+}
+
 /// Read commits from a branch, newest first.
 ///
 /// # Arguments
@@ -60,26 +74,45 @@ pub fn read_commits(
     since: Option<&str>,
     max: usize,
 ) -> Result<Vec<RawCommit>> {
+    read_commits_with_options(root, branch, since, max, ReadCommitsOptions::default())
+}
+
+/// Internal helper for reading commits with configurable options (e.g. skipping patch-id).
+pub(crate) fn read_commits_with_options(
+    root: &Path,
+    branch: &str,
+    since: Option<&str>,
+    max: usize,
+    options: ReadCommitsOptions,
+) -> Result<Vec<RawCommit>> {
     crate::util::git::validate_git_ref(branch)?;
     if let Some(sha) = since {
         crate::util::git::validate_git_sha(sha)?;
     }
-
-    // Two-pass approach: first get basic commit info (no body), then fetch body+trailers per commit.
-    // This avoids separator issues with newlines in commit messages.
-
-    // Pass 1: basic info, tab-separated
-    let mut cmd = crate::util::git::git_command();
-    cmd.arg("-C")
-        .arg(root)
-        .args(["log", "--format=%H\t%P\t%s\t%an\t%ae\t%aI", "--end-of-options"])
-        .arg(branch);
-
-    if let Some(sha) = since {
-        cmd.arg(format!("{}..{}", sha, branch));
+    if max == 0 {
+        return Ok(Vec::new());
     }
 
-    let output = cmd
+    let rev_spec = match since {
+        Some(sha) => format!("{sha}..{branch}"),
+        None => branch.to_string(),
+    };
+    let max_arg = max.to_string();
+
+    // Pass 1: single bounded git log with record/unit separators, full message (%B), and --numstat.
+    let output = crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args([
+            "log",
+            "-n",
+            &max_arg,
+            "--numstat",
+            "--no-renames",
+            "--format=%x1e%H%x1f%P%x1f%s%x1f%an%x1f%ae%x1f%aI%x1f%B%x1f",
+            "--end-of-options",
+            &rev_spec,
+        ])
         .output()
         .context("failed to run git log")?;
 
@@ -98,39 +131,53 @@ pub fn read_commits(
     let text = String::from_utf8_lossy(&output.stdout);
     let mut commits = Vec::new();
 
-    for line in text.lines() {
-        if line.trim().is_empty() {
+    for record in text.split('\x1e') {
+        if record.is_empty() {
             continue;
         }
 
-        let parts: Vec<&str> = line.split('\t').collect();
-        if parts.len() < 6 {
+        let mut parts = record.splitn(8, '\x1f');
+        let (
+            Some(sha_raw),
+            Some(parents_raw),
+            Some(subject_raw),
+            Some(author_raw),
+            Some(author_email_raw),
+            Some(date_raw),
+            Some(body_raw),
+            Some(numstat_raw),
+        ) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        )
+        else {
+            continue;
+        };
+
+        let sha = sha_raw.trim().to_string();
+        if sha.is_empty() {
             continue;
         }
-
-        let sha = parts[0].trim().to_string();
-        let parents: Vec<String> = parts[1]
+        let parents: Vec<String> = parents_raw
             .split_whitespace()
             .map(|s| s.to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        let subject = parts[2].trim().to_string();
-        let author = parts[3].trim().to_string();
-        let author_email = parts[4].trim().to_string();
-        let date_str = parts[5].trim();
-
-        let date = parse_git_date(date_str).unwrap_or_else(|_| Utc::now());
+        let subject = subject_raw.trim().to_string();
+        let author = author_raw.trim().to_string();
+        let author_email = author_email_raw.trim().to_string();
+        let date = parse_git_date(date_raw.trim()).unwrap_or_else(|_| Utc::now());
         let is_merge = parents.len() > 1;
 
-        // Pass 2: fetch body + trailers for this commit
-        let (body, trailers) = read_commit_body(root, &sha);
-
-        // Get files changed and stats
-        let (files_changed, is_empty, additions, deletions) =
-            read_commit_diff(root, &sha, is_merge)?;
-
-        // Compute patch-id for rebase resilience (best-effort)
-        let patch_id = compute_patch_id(root, &sha).ok().flatten();
+        let (body, trailers) = parse_body_trailers(body_raw);
+        let (files_changed, additions, deletions) = parse_numstat(numstat_raw);
+        let is_empty = files_changed.is_empty();
 
         commits.push(RawCommit {
             sha,
@@ -146,7 +193,7 @@ pub fn read_commits(
             files_changed,
             additions,
             deletions,
-            patch_id,
+            patch_id: None,
         });
 
         if commits.len() >= max {
@@ -154,123 +201,124 @@ pub fn read_commits(
         }
     }
 
+    // Pass 2 (optional): batch patch-id computation via one piped `git log -p | git patch-id`.
+    if options.include_patch_id && commits.iter().any(|c| !c.is_merge && !c.is_empty) {
+        let patch_ids = compute_patch_ids_batch(root, &rev_spec, max);
+        for commit in &mut commits {
+            if !commit.is_merge {
+                commit.patch_id = patch_ids.get(&commit.sha).cloned();
+            }
+        }
+    }
+
     Ok(commits)
 }
 
-/// Read a single commit's body and trailers.
-fn read_commit_body(root: &Path, sha: &str) -> (String, Vec<(String, String)>) {
-    let output = crate::util::git::git_command()
+/// Compute git patch-ids in batch by piping a bounded `git log -p --no-merges` into `git patch-id`.
+///
+/// Best-effort: returns an empty map on spawn or command failure.
+fn compute_patch_ids_batch(root: &Path, rev_spec: &str, max: usize) -> HashMap<String, String> {
+    let max_arg = max.to_string();
+    let mut log_child = match crate::util::git::git_command()
         .arg("-C")
-        .arg(root.to_str().unwrap_or("."))
-        .args(["log", "-1", "--format=%B", sha])
-        .output();
-    match output {
-        Ok(o) if o.status.success() => {
-            let raw = String::from_utf8_lossy(&o.stdout);
-            parse_body_trailers(&raw)
-        }
-        _ => (String::new(), Vec::new()),
-    }
-}
-
-/// Read a single commit's diff stats (files changed, additions, deletions).
-fn read_commit_diff(root: &Path, sha: &str, is_merge: bool) -> Result<(Vec<String>, bool, u64, u64)> {
-    if is_merge {
-        // For merge commits, diff against first parent to see what was merged.
-        let output = crate::util::git::git_command()
-            .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["diff-tree", "--no-commit-id", "-r", "--name-only", sha])
-            .output();
-        let files = parse_lines(output);
-        let is_empty = files.is_empty();
-        return Ok((files, is_empty, 0, 0));
-    }
-
-    // Files changed
-    let output = crate::util::git::git_command()
+        .arg(root)
         .args([
-            "-C",
-            root.to_str().unwrap_or("."),
-            "diff-tree",
-            "--no-commit-id",
-            "-r",
-            "--name-only",
-            sha,
+            "log",
+            "-p",
+            "-n",
+            &max_arg,
+            "--no-merges",
+            "--end-of-options",
+            rev_spec,
         ])
-        .output();
-    let files = parse_lines(output);
-    let is_empty = files.is_empty();
-
-    // Shortstat for additions/deletions
-    let output = crate::util::git::git_command()
-        .args([
-            "-C",
-            root.to_str().unwrap_or("."),
-            "diff",
-            "--shortstat",
-            &format!("{0}^..{1}", sha, sha),
-        ])
-        .output();
-    let stats_text = if let Ok(o) = output {
-        if o.status.success() {
-            String::from_utf8_lossy(&o.stdout).to_string()
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return HashMap::new(),
     };
 
-    let (additions, deletions) = parse_shortstat(&stats_text);
+    let Some(log_stdout) = log_child.stdout.take() else {
+        let _ = log_child.wait();
+        return HashMap::new();
+    };
 
-    Ok((files, is_empty, additions, deletions))
-}
-
-/// Compute git patch-id for a commit (for rebase resilience).
-fn compute_patch_id(root: &Path, sha: &str) -> Result<Option<String>> {
-    // Generate the diff for this commit and pipe to git patch-id.
-    let diff_output = crate::util::git::git_command()
-        .arg("-C")
-        .arg(root.to_str().unwrap_or("."))
-        .args(["diff", &format!("{0}^..{1}", sha, sha)])
-        .output()?;
-
-    if !diff_output.status.success() {
-        return Ok(None);
-    }
-
-    let patch_id_output = crate::util::git::git_command()
+    let patch_child = match crate::util::git::git_command()
         .arg("patch-id")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn();
-
-    use std::io::Write;
-    let mut child = match patch_id_output {
-        Ok(c) => c,
-        Err(_) => return Ok(None),
+        .stdin(Stdio::from(log_stdout))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = log_child.wait();
+            return HashMap::new();
+        }
     };
 
-    if let Some(ref mut stdin) = child.stdin {
-        let _ = stdin.write_all(&diff_output.stdout);
-    }
+    let patch_output = patch_child.wait_with_output();
+    let _ = log_child.wait();
 
-    let output = child.wait_with_output()?;
+    let Ok(output) = patch_output else {
+        return HashMap::new();
+    };
     if !output.status.success() {
-        return Ok(None);
+        return HashMap::new();
     }
 
+    let mut map = HashMap::new();
     let text = String::from_utf8_lossy(&output.stdout);
-    let sha = text.split_whitespace().next().unwrap_or("").to_string();
-    if sha.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(sha))
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        if let (Some(patch_id), Some(commit_sha)) = (parts.next(), parts.next()) {
+            if !patch_id.is_empty() && !commit_sha.is_empty() {
+                map.insert(commit_sha.to_string(), patch_id.to_string());
+            }
+        }
     }
+    map
+}
+
+/// Parse `git log --numstat --no-renames` output into `(files_changed, additions, deletions)`.
+///
+/// Binary files emit `-\t-\t<path>`; non-numeric counts are treated as 0 while
+/// still recording the changed file path.
+fn parse_numstat(text: &str) -> (Vec<String>, u64, u64) {
+    let mut files_changed = Vec::new();
+    let mut additions = 0u64;
+    let mut deletions = 0u64;
+
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.splitn(3, '\t');
+        let (Some(add_str), Some(del_str), Some(path)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let path = path.trim();
+        if path.is_empty() {
+            continue;
+        }
+        if let Ok(n) = add_str.trim().parse::<u64>() {
+            additions += n;
+        }
+        if let Ok(n) = del_str.trim().parse::<u64>() {
+            deletions += n;
+        }
+        files_changed.push(path.to_string());
+    }
+
+    (files_changed, additions, deletions)
 }
 
 /// Parse git shortstat output into (additions, deletions).
+#[cfg(test)]
 fn parse_shortstat(text: &str) -> (u64, u64) {
     let mut additions = 0u64;
     let mut deletions = 0u64;
@@ -451,7 +499,16 @@ pub fn remap_sha_by_metadata(
     date: DateTime<Utc>,
     branch: &str,
 ) -> Option<String> {
-    let commits = read_commits(root, branch, None, DEFAULT_MAX_COMMITS).ok()?;
+    let commits = read_commits_with_options(
+        root,
+        branch,
+        None,
+        DEFAULT_MAX_COMMITS,
+        ReadCommitsOptions {
+            include_patch_id: false,
+        },
+    )
+    .ok()?;
     // Allow 5-minute date tolerance for rebased commits.
     let tolerance = chrono::Duration::minutes(5);
 
@@ -498,6 +555,30 @@ pub fn commit_message(root: &Path, sha: &str) -> Result<String> {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
         _ => String::new(),
     })
+}
+
+/// Get diff stats `(files_changed, additions, deletions)` for a single commit.
+pub fn commit_stats(root: &Path, sha: &str) -> Result<(Vec<String>, u64, u64)> {
+    crate::util::git::validate_git_sha(sha)?;
+    let output = crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args([
+            "log",
+            "-1",
+            "--numstat",
+            "--no-renames",
+            "--format=",
+            "--end-of-options",
+            sha,
+        ])
+        .output()
+        .context("failed to run git log --numstat")?;
+    if !output.status.success() {
+        return Ok((Vec::new(), 0, 0));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_numstat(&text))
 }
 
 /// Collect all unique authors across a set of commits.
@@ -666,6 +747,300 @@ mod tests {
             assert!(commit_diff(&dir, bad).is_err());
             assert!(commit_message(&dir, bad).is_err());
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn single_commit_patch_id(dir: &Path, sha: &str) -> Option<String> {
+        use std::io::Write;
+        let diff_out = crate::util::git::git_command()
+            .arg("-C")
+            .arg(dir)
+            .args(["diff", &format!("{sha}^..{sha}")])
+            .output()
+            .ok()?;
+        if !diff_out.status.success() {
+            return None;
+        }
+        let mut child = crate::util::git::git_command()
+            .arg("patch-id")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok()?;
+        if let Some(ref mut stdin) = child.stdin {
+            let _ = stdin.write_all(&diff_out.stdout);
+        }
+        let out = child.wait_with_output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .next()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    }
+
+    #[test]
+    fn read_commits_respects_max_zero_and_caps() {
+        let dir = tmp_repo();
+        for i in 0..5 {
+            commit_file(&dir, &format!("f{i}.rs"), &format!("fn f{i}() {{}}\n"), &format!("feat: c{i}"));
+        }
+
+        crate::util::git::reset_git_spawn_count();
+        let zero = read_commits(&dir, "main", None, 0).unwrap();
+        assert!(zero.is_empty());
+        assert_eq!(
+            crate::util::git::git_spawn_count(),
+            0,
+            "max=0 must return immediately without spawning git"
+        );
+
+        let capped = read_commits(&dir, "main", None, 2).unwrap();
+        assert_eq!(capped.len(), 2);
+        assert_eq!(capped[0].subject, "feat: c4");
+        assert_eq!(capped[1].subject, "feat: c3");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_commits_parses_multiline_body_and_trailers() {
+        let dir = tmp_repo();
+        let msg = "Add parser support\n\nFirst paragraph line 1.\nFirst paragraph line 2.\n\nBark-Card: card-42\nSigned-off-by: Test User <test@test.com>";
+        commit_file(&dir, "parser.rs", "pub fn parse() {}\n", msg);
+
+        let commits = read_commits(&dir, "main", None, 10).unwrap();
+        assert_eq!(commits.len(), 1);
+        let c = &commits[0];
+        assert_eq!(c.subject, "Add parser support");
+        assert!(c.body.contains("First paragraph line 1."));
+        assert!(c.body.contains("First paragraph line 2."));
+        assert_eq!(
+            c.trailers,
+            vec![
+                ("Bark-Card".to_string(), "card-42".to_string()),
+                (
+                    "Signed-off-by".to_string(),
+                    "Test User <test@test.com>".to_string()
+                ),
+            ]
+        );
+        assert_eq!(c.files_changed, vec!["parser.rs".to_string()]);
+        assert_eq!(c.additions, 1);
+        assert_eq!(c.deletions, 0);
+        assert!(!c.is_empty);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_commits_handles_merges_binaries_empty_and_patch_id_parity() {
+        let dir = tmp_repo();
+        let sha_root = commit_file(&dir, "base.rs", "fn base() {}\nline2\n", "feat: base");
+
+        // Binary + text edit commit
+        fs::write(dir.join("base.rs"), "fn base() { 1 }\n").unwrap();
+        fs::write(dir.join("blob.bin"), [0u8, 1, 2, 3, 255, 0, 42]).unwrap();
+        assert!(crate::util::git::git_command()
+            .args(["add", "base.rs", "blob.bin"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        assert!(crate::util::git::git_command()
+            .args(["commit", "-q", "-m", "feat: binary and edit"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let sha_bin = String::from_utf8_lossy(
+            &crate::util::git::git_command()
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .to_string();
+
+        // Empty commit
+        assert!(crate::util::git::git_command()
+            .args(["commit", "-q", "--allow-empty", "-m", "chore: empty"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let sha_empty = String::from_utf8_lossy(
+            &crate::util::git::git_command()
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .to_string();
+
+        // Branch + merge commit
+        assert!(crate::util::git::git_command()
+            .args(["checkout", "-q", "-b", "feature"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let sha_feat = commit_file(&dir, "feat.rs", "fn feat() {}\n", "feat: branch work");
+
+        assert!(crate::util::git::git_command()
+            .args(["checkout", "-q", "main"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let sha_main = commit_file(&dir, "main.rs", "fn main_work() {}\n", "feat: main work");
+
+        assert!(crate::util::git::git_command()
+            .args(["merge", "-q", "--no-ff", "feature", "-m", "Merge feature"])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let sha_merge = String::from_utf8_lossy(
+            &crate::util::git::git_command()
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .to_string();
+
+        let commits = read_commits(&dir, "main", None, 20).unwrap();
+        assert_eq!(commits.len(), 6);
+
+        let by_sha: HashMap<&str, &RawCommit> =
+            commits.iter().map(|c| (c.sha.as_str(), c)).collect();
+
+        // Merge commit: 2 parents, 0 additions, 0 deletions, no patch_id
+        let merge_c = by_sha[sha_merge.as_str()];
+        assert!(merge_c.is_merge);
+        assert_eq!(merge_c.parents.len(), 2);
+        assert_eq!(merge_c.additions, 0);
+        assert_eq!(merge_c.deletions, 0);
+        assert!(merge_c.patch_id.is_none());
+
+        // Binary + text commit: both files recorded, text stats counted, binary treated as 0/0
+        let bin_c = by_sha[sha_bin.as_str()];
+        assert!(!bin_c.is_empty);
+        assert!(bin_c.files_changed.contains(&"base.rs".to_string()));
+        assert!(bin_c.files_changed.contains(&"blob.bin".to_string()));
+        assert_eq!(bin_c.additions, 1);
+        assert_eq!(bin_c.deletions, 2);
+        assert_eq!(bin_c.patch_id, single_commit_patch_id(&dir, &sha_bin));
+
+        // Empty commit
+        let empty_c = by_sha[sha_empty.as_str()];
+        assert!(empty_c.is_empty);
+        assert!(empty_c.files_changed.is_empty());
+        assert_eq!(empty_c.additions, 0);
+        assert_eq!(empty_c.deletions, 0);
+        assert!(empty_c.patch_id.is_none());
+
+        // Patch-id parity on regular commits
+        assert_eq!(
+            by_sha[sha_feat.as_str()].patch_id,
+            single_commit_patch_id(&dir, &sha_feat)
+        );
+        assert_eq!(
+            by_sha[sha_main.as_str()].patch_id,
+            single_commit_patch_id(&dir, &sha_main)
+        );
+
+        // Single-commit stats query parity
+        let (stats_files, stats_add, stats_del) = commit_stats(&dir, &sha_bin).unwrap();
+        assert_eq!(stats_files, bin_c.files_changed);
+        assert_eq!(stats_add, bin_c.additions);
+        assert_eq!(stats_del, bin_c.deletions);
+
+        // Root commit stats
+        let (root_files, root_add, root_del) = commit_stats(&dir, &sha_root).unwrap();
+        assert_eq!(root_files, vec!["base.rs".to_string()]);
+        assert_eq!(root_add, 2);
+        assert_eq!(root_del, 0);
+
+        // commit_stats rejects leading hyphens
+        assert!(commit_stats(&dir, "--all").is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_commits_60_subprocess_count_and_latency_regression() {
+        let dir = tmp_repo();
+        for i in 0..75 {
+            commit_file(
+                &dir,
+                &format!("file_{}.rs", i % 10),
+                &format!("pub fn f_{i}() -> usize {{ {i} }}\n"),
+                &format!("feat: commit {i}\n\nDetails for commit {i}."),
+            );
+        }
+
+        // Full read_commits (with patch_id): must spawn at most 3 git subprocesses (1 log + 2 piped)
+        crate::util::git::reset_git_spawn_count();
+        let start = std::time::Instant::now();
+        let commits = read_commits(&dir, "main", None, 60).unwrap();
+        let elapsed_with_patch = start.elapsed();
+        let spawns_with_patch = crate::util::git::git_spawn_count();
+
+        assert_eq!(commits.len(), 60);
+        assert_eq!(commits[0].subject, "feat: commit 74");
+        assert_eq!(commits[59].subject, "feat: commit 15");
+        assert!(
+            commits.iter().all(|c| c.patch_id.is_some()),
+            "all 60 non-merge commits should have patch_ids"
+        );
+        assert!(
+            spawns_with_patch <= 3,
+            "expected <= 3 git subprocesses for read_commits(60), got {spawns_with_patch} (was 1 + 5*60 = 301)"
+        );
+
+        // Skipping patch_id: must spawn exactly 1 git subprocess
+        crate::util::git::reset_git_spawn_count();
+        let start_no_patch = std::time::Instant::now();
+        let commits_no_patch = read_commits_with_options(
+            &dir,
+            "main",
+            None,
+            60,
+            ReadCommitsOptions {
+                include_patch_id: false,
+            },
+        )
+        .unwrap();
+        let elapsed_no_patch = start_no_patch.elapsed();
+        let spawns_no_patch = crate::util::git::git_spawn_count();
+
+        assert_eq!(commits_no_patch.len(), 60);
+        assert!(commits_no_patch.iter().all(|c| c.patch_id.is_none()));
+        assert_eq!(
+            spawns_no_patch, 1,
+            "expected exactly 1 git subprocess when include_patch_id=false, got {spawns_no_patch}"
+        );
+
+        eprintln!(
+            "read_commits(60): with_patch_id={spawns_with_patch} spawns in {elapsed_with_patch:?}; without_patch_id={spawns_no_patch} spawn in {elapsed_no_patch:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

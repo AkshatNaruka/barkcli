@@ -856,7 +856,7 @@ mod tests {
                 checks: latest.map(QueueChecks::from_receipt),
             };
             if let Some(branch) = branch {
-                let scope = crate::guard::branch_scope(&dir, &branch);
+                let scope = crate::guard::branch_scope(&dir, &branch).unwrap();
                 // Baseline `has_head` + `git diff` + per-file `git show`
                 let _ = crate::util::git::git_command()
                     .arg("-C")

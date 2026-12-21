@@ -261,6 +261,10 @@ fn parse_hunk_header(rest: &str) -> Option<(u32, u32)> {
 
 /// Run `git diff` for `scope` and load file contents for checks.
 pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
+    if let DiffScope::Range(range) = scope {
+        crate::util::git::validate_git_range(range)?;
+    }
+
     let mut head = match scope {
         DiffScope::Worktree => "WORKTREE".to_string(),
         DiffScope::Staged => "INDEX".to_string(),
