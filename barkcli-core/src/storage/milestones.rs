@@ -9,10 +9,11 @@ const MILESTONES_DIR: &str = "milestones";
 
 /// `.board/milestones/<board>.json` — one JSON array of milestones per board.
 pub fn milestones_path(board_name: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
     let dir = board_dir.join(MILESTONES_DIR);
     std::fs::create_dir_all(&dir).ok();
-    Ok(dir.join(format!("{}.json", board_name)))
+    crate::util::path::resolve_confined_path(&dir, &format!("{}.json", board_name))
 }
 
 pub fn read_milestones(board_name: &str) -> Result<Vec<Milestone>> {

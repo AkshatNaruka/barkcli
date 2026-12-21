@@ -9,10 +9,11 @@ const SPRINTS_DIR: &str = "sprints";
 
 /// `.board/sprints/<board>.json` — one JSON array of sprints per board.
 pub fn sprints_path(board_name: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
     let dir = board_dir.join(SPRINTS_DIR);
     std::fs::create_dir_all(&dir).ok();
-    Ok(dir.join(format!("{}.json", board_name)))
+    crate::util::path::resolve_confined_path(&dir, &format!("{}.json", board_name))
 }
 
 pub fn read_sprints(board_name: &str) -> Result<Vec<Sprint>> {

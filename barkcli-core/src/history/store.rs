@@ -250,8 +250,9 @@ fn atomic_write(path: &Path, content: &str) -> Result<()> {
 }
 
 /// Path to a single bundle's YAML file.
-fn bundle_path(id: &str) -> Result<PathBuf> {
-    Ok(bundles_dir()?.join(format!("{}.yaml", id)))
+pub fn bundle_path(id: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(id)?;
+    crate::util::path::resolve_confined_path(&bundles_dir()?, &format!("{}.yaml", id))
 }
 
 /// Get or create the "Unsorted" bundle for a branch.
@@ -369,5 +370,25 @@ mod tests {
         assert_eq!(cursor.branches.get("main").unwrap(), "abc123");
         assert_eq!(cursor.branches.get("dev").unwrap(), "def456");
         assert!(cursor.branches.get("feature").is_none());
+    }
+
+    #[test]
+    fn bundle_path_rejects_traversal_and_unsafe_ids() {
+        for bad in [
+            "",
+            "../outside",
+            "/etc/passwd",
+            "a\\b",
+            "..\\outside",
+            ".hidden",
+            "bundle/sub",
+            "bundle\0id",
+        ] {
+            assert!(
+                bundle_path(bad).is_err(),
+                "bundle_path should reject {:?}",
+                bad
+            );
+        }
     }
 }

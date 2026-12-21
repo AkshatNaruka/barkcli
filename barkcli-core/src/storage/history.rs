@@ -24,11 +24,15 @@ pub struct HistoryEntry {
 }
 
 pub fn append(board_name: &str, entry: &HistoryEntry) -> Result<()> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
     let history_dir = board_dir.join(HISTORY_DIR);
     std::fs::create_dir_all(&history_dir).ok();
 
-    let path = history_dir.join(format!("{}.log", board_name));
+    let path = crate::util::path::resolve_confined_path(
+        &history_dir,
+        &format!("{}.log", board_name),
+    )?;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -116,8 +120,12 @@ pub fn log_remove(board: &str, card: &str, title: &str) -> Result<()> {
 
 #[allow(dead_code)]
 pub fn read_history(board_name: &str) -> Result<Vec<HistoryEntry>> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
-    let path = board_dir.join(HISTORY_DIR).join(format!("{}.log", board_name));
+    let path = crate::util::path::resolve_confined_path(
+        &board_dir.join(HISTORY_DIR),
+        &format!("{}.log", board_name),
+    )?;
     if !path.exists() {
         return Ok(Vec::new());
     }

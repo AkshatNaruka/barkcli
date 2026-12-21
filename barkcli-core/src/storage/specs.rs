@@ -9,10 +9,11 @@ const SPECS_DIR: &str = "specs";
 
 /// `.board/specs/<board>.json` — one JSON array of specs per board.
 pub fn specs_path(board_name: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
     let dir = board_dir.join(SPECS_DIR);
     std::fs::create_dir_all(&dir).ok();
-    Ok(dir.join(format!("{}.json", board_name)))
+    crate::util::path::resolve_confined_path(&dir, &format!("{}.json", board_name))
 }
 
 pub fn read_specs(board_name: &str) -> Result<Vec<Spec>> {

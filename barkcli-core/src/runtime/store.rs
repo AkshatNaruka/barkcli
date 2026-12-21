@@ -53,12 +53,14 @@ impl RuntimeStore {
         self.board_dir.join("runs")
     }
 
-    pub fn run_path(&self, run_id: &str) -> PathBuf {
-        self.runs_dir().join(format!("{run_id}.json"))
+    pub fn run_path(&self, run_id: &str) -> Result<PathBuf> {
+        crate::util::path::validate_resource_id(run_id)?;
+        crate::util::path::resolve_confined_path(&self.runs_dir(), &format!("{run_id}.json"))
     }
 
-    pub fn raw_log_path(&self, run_id: &str) -> PathBuf {
-        self.runs_dir().join(run_id).join("raw.log")
+    pub fn raw_log_path(&self, run_id: &str) -> Result<PathBuf> {
+        crate::util::path::validate_resource_id(run_id)?;
+        crate::util::path::resolve_confined_path(&self.runs_dir(), &format!("{run_id}/raw.log"))
     }
 
     pub fn thread_dir(&self) -> PathBuf {
@@ -67,7 +69,7 @@ impl RuntimeStore {
 
     pub fn save_run(&self, run: &RunRecord) -> Result<()> {
         create_dir_all(self.runs_dir())?;
-        let path = self.run_path(&run.id);
+        let path = self.run_path(&run.id)?;
         crate::util::lock::with_lock(&path, || {
             let json = serde_json::to_string_pretty(run)?;
             let tmp = path.with_extension("json.tmp");
@@ -78,7 +80,7 @@ impl RuntimeStore {
     }
 
     pub fn load_run(&self, run_id: &str) -> Result<RunRecord> {
-        let path = self.run_path(run_id);
+        let path = self.run_path(run_id)?;
         let json = std::fs::read_to_string(&path)
             .with_context(|| format!("failed to read {}", path.display()))?;
         Ok(serde_json::from_str(&json)?)
@@ -189,7 +191,7 @@ impl RuntimeStore {
 
     /// Append a normalized runtime event and update the run projection.
     pub fn record(&self, run: &mut RunRecord, mut event: RuntimeEvent) -> Result<ThreadEvent> {
-        let _projection = crate::util::lock::FileLock::acquire(&self.run_path(&run.id).with_extension("projection"))?;
+        let _projection = crate::util::lock::FileLock::acquire(&self.run_path(&run.id)?.with_extension("projection"))?;
         if let Ok(current) = self.load_run(&run.id) {
             if matches!(current.status, super::event::RunStatus::Interrupted | super::event::RunStatus::Cancelled) {
                 *run = current;
@@ -238,7 +240,9 @@ impl RuntimeStore {
 
     /// Store raw provider output for debugging. Best-effort.
     pub fn append_raw_log(&self, run_id: &str, line: &str) {
-        let path = self.raw_log_path(run_id);
+        let Ok(path) = self.raw_log_path(run_id) else {
+            return;
+        };
         if let Some(parent) = path.parent() {
             let _ = create_dir_all(parent);
         }
@@ -247,12 +251,13 @@ impl RuntimeStore {
         }
     }
 
-    pub fn gate_log_path(&self, run_id: &str) -> PathBuf {
-        self.runs_dir().join(run_id).join("gate.log")
+    pub fn gate_log_path(&self, run_id: &str) -> Result<PathBuf> {
+        crate::util::path::validate_resource_id(run_id)?;
+        crate::util::path::resolve_confined_path(&self.runs_dir(), &format!("{run_id}/gate.log"))
     }
 
     pub fn write_gate_log(&self, run_id: &str, content: &str) -> Result<PathBuf> {
-        let path = self.gate_log_path(run_id);
+        let path = self.gate_log_path(run_id)?;
         if let Some(parent) = path.parent() {
             create_dir_all(parent)?;
         }
@@ -445,5 +450,55 @@ mod tests {
             .unwrap();
         assert_eq!(store.next_seq("card-1").unwrap(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_path_and_raw_log_path_reject_traversal_and_unsafe_ids() {
+        let dir = temp_board();
+        let store = RuntimeStore::new(&dir);
+        assert!(store.run_path("run_1234-abcd").is_ok());
+        assert!(store.raw_log_path("run_1234-abcd").is_ok());
+
+        for bad in [
+            "",
+            "../outside",
+            "/etc/passwd",
+            "a\\b",
+            "..\\outside",
+            ".hidden",
+            "run/sub",
+            "run\0id",
+        ] {
+            assert!(store.run_path(bad).is_err(), "run_path should reject {:?}", bad);
+            assert!(
+                store.raw_log_path(bad).is_err(),
+                "raw_log_path should reject {:?}",
+                bad
+            );
+            assert!(store.load_run(bad).is_err(), "load_run should reject {:?}", bad);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_path_and_raw_log_path_reject_symlink_escape() {
+        use std::os::unix::fs::symlink;
+
+        let parent = temp_board();
+        let board_dir = parent.join(".board");
+        let outside = parent.join("outside.json");
+        let outside_dir = parent.join("outside_dir");
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(&outside, "{}").unwrap();
+        let store = RuntimeStore::new(&board_dir);
+
+        symlink(&outside, store.runs_dir().join("escape_run.json")).unwrap();
+        symlink(&outside_dir, store.runs_dir().join("escape_log")).unwrap();
+
+        assert!(store.run_path("escape_run").is_err());
+        assert!(store.raw_log_path("escape_log").is_err());
+
+        let _ = std::fs::remove_dir_all(&parent);
     }
 }

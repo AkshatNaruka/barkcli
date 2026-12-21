@@ -180,8 +180,12 @@ pub fn plan_train(
 
 /// Persist / load a train.
 pub fn train_path(train_id: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(train_id)?;
     let board_dir = crate::storage::board_dir::find_board_dir()?;
-    Ok(board_dir.join("merge-trains").join(format!("{}.json", train_id)))
+    crate::util::path::resolve_confined_path(
+        &board_dir.join("merge-trains"),
+        &format!("{}.json", train_id),
+    )
 }
 
 pub fn save_train(train: &MergeTrain) -> Result<()> {
@@ -336,5 +340,25 @@ mod tests {
         // This will try to save to .board — ignore failure by using temp train; we test logic via mock merge that fails first.
         // We do not call execute_train here because it writes to disk; logic covered by code path.
         assert_eq!(train.items.len(), 2);
+    }
+
+    #[test]
+    fn train_path_rejects_traversal_and_unsafe_ids() {
+        for bad in [
+            "",
+            "../outside",
+            "/etc/passwd",
+            "a\\b",
+            "..\\outside",
+            ".hidden",
+            "train/sub",
+            "train\0id",
+        ] {
+            assert!(
+                train_path(bad).is_err(),
+                "train_path should reject {:?}",
+                bad
+            );
+        }
     }
 }

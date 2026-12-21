@@ -2325,13 +2325,16 @@ impl McpServer {
 
     fn resolve_board(&self, args: &Value) -> Result<String> {
         if let Some(name) = args.get("board").and_then(|v| v.as_str()) {
+            crate::util::path::validate_resource_id(name)?;
             return Ok(name.to_string());
         }
         if let Some(name) = &self.board_name {
+            crate::util::path::validate_resource_id(name)?;
             return Ok(name.clone());
         }
         // Respect config default_board like the CLI does (not just first file).
         if let Ok(Some(name)) = crate::commands::boards::default_board_name() {
+            crate::util::path::validate_resource_id(&name)?;
             return Ok(name);
         }
         let boards = list_board_files()?;
@@ -3068,12 +3071,16 @@ impl McpServer {
     }
 
     fn tool_metrics_get(&self, args: Value) -> Result<Value> {
+        let root = crate::storage::board_dir::find_project_root()?;
+        self.tool_metrics_get_in_root(&root, args)
+    }
+
+    fn tool_metrics_get_in_root(&self, root: &std::path::Path, args: Value) -> Result<Value> {
         let file = args.get("file")
             .and_then(|v| v.as_str())
             .ok_or_else(|| anyhow::anyhow!("file required"))?;
         
-        let root = crate::storage::board_dir::find_project_root()?;
-        let file_path = root.join(file);
+        let file_path = crate::util::path::resolve_confined_path(root, file)?;
         
         let content = std::fs::read_to_string(&file_path)?;
         let metrics = crate::code::metrics::compute_metrics(file, &content);
@@ -4457,5 +4464,52 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn tool_metrics_get_allows_workspace_file_and_rejects_traversal() {
+        let server = McpServer::new();
+        let parent = std::env::temp_dir().join(format!(
+            "bark_mcp_metrics_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let root = parent.join("workspace");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/ok.rs"), "fn main() {}\n").unwrap();
+        let outside = parent.join("outside_canary.rs");
+        std::fs::write(&outside, "fn secret() {}\n").unwrap();
+
+        let ok = server.tool_metrics_get_in_root(&root, serde_json::json!({ "file": "src/ok.rs" }));
+        assert!(ok.is_ok(), "in-workspace file should succeed: {:?}", ok);
+
+        for bad in [
+            "../outside_canary.rs".to_string(),
+            outside.to_string_lossy().to_string(),
+            "src\\ok.rs".to_string(),
+            "..\\outside_canary.rs".to_string(),
+        ] {
+            let res = server.tool_metrics_get_in_root(&root, serde_json::json!({ "file": bad }));
+            assert!(res.is_err(), "tool_metrics_get should reject {:?}", bad);
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&outside, root.join("src/escape.rs")).unwrap();
+            let sym_res =
+                server.tool_metrics_get_in_root(&root, serde_json::json!({ "file": "src/escape.rs" }));
+            assert!(sym_res.is_err(), "tool_metrics_get should reject symlink escape");
+        }
+
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn tool_board_get_rejects_traversal_board_name() {
+        let server = McpServer::new();
+        for bad in ["../outside_canary", "/etc/passwd", "a\\b", ".hidden"] {
+            let res = server.tool_board_get(serde_json::json!({ "board": bad }));
+            assert!(res.is_err(), "tool_board_get should reject {:?}", bad);
+        }
     }
 }

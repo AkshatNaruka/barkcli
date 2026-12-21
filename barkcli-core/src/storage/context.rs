@@ -9,10 +9,11 @@ const CONTEXT_DIR: &str = "context";
 
 /// `.board/context/<board>.json` — code-aware context sidecar per board.
 pub fn context_path(board_name: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
     let dir = board_dir.join(CONTEXT_DIR);
     std::fs::create_dir_all(&dir).ok();
-    Ok(dir.join(format!("{}.json", board_name)))
+    crate::util::path::resolve_confined_path(&dir, &format!("{}.json", board_name))
 }
 
 pub fn read_context(board_name: &str) -> Result<BoardContext> {

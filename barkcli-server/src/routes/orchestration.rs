@@ -35,6 +35,8 @@ pub(crate) async fn plan_train_handler(
 pub(crate) async fn get_train_handler(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    barkcli_core::util::path::validate_resource_id(&id)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let train = barkcli_core::runtime::merge_train::load_train(&id).map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::to_value(&train).unwrap_or(serde_json::json!({}))))
 }
@@ -44,6 +46,8 @@ pub(crate) async fn run_train_handler(
     Path(id): Path<String>,
     Query(query): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    barkcli_core::util::path::validate_resource_id(&id)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let board_name = resolve_board_name(&state, query.name)?;
     let train = barkcli_core::runtime::merge_train::load_train(&id).map_err(|e| ServerError::internal(e.to_string()))?;
     let service = barkcli_core::runtime::RunService::from_project(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;

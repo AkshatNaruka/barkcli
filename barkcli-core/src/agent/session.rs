@@ -184,7 +184,8 @@ pub fn sessions_dir() -> Result<PathBuf> {
 }
 
 pub fn session_path(session_id: &str) -> Result<PathBuf> {
-    Ok(sessions_dir()?.join(format!("{}.json", session_id)))
+    crate::util::path::validate_resource_id(session_id)?;
+    crate::util::path::resolve_confined_path(&sessions_dir()?, &format!("{}.json", session_id))
 }
 
 pub fn save_session(session: &Session) -> Result<()> {
@@ -386,5 +387,25 @@ mod tests {
             Some(SessionBackend::ClaudeCode)
         );
         assert_eq!(SessionBackend::parse("bogus"), None);
+    }
+
+    #[test]
+    fn session_path_rejects_traversal_and_unsafe_ids() {
+        for bad in [
+            "",
+            "../outside",
+            "/etc/passwd",
+            "a\\b",
+            "..\\outside",
+            ".hidden",
+            "sess/sub",
+            "sess\0id",
+        ] {
+            assert!(
+                session_path(bad).is_err(),
+                "session_path should reject {:?}",
+                bad
+            );
+        }
     }
 }

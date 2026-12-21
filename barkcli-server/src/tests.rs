@@ -3046,3 +3046,61 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test]
+async fn traversal_inputs_return_bad_request_across_resource_routes() {
+    let _project = with_temp_project();
+    let app = Router::new()
+        .route("/api/threads/{id}", get(get_thread_handler))
+        .route("/api/runs/{id}/link", post(link_run_handler))
+        .route(
+            "/api/bundles/{id}",
+            get(get_bundle_handler).delete(delete_bundle_handler),
+        )
+        .route("/api/merge-trains/{id}", get(get_train_handler))
+        .with_state(test_state(None));
+
+    // 1. GET /api/threads/{id}?name=../outside_canary
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/threads/canary-card-1?name=../outside_canary"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 2. POST /api/runs/{id}/link with traversal parent_id
+    let link_req = Request::builder()
+        .method("POST")
+        .uri("/api/runs/run_a/link")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            serde_json::json!({ "parent_id": "../outside" }).to_string(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(link_req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 3. GET /api/bundles/{id} with traversal id
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/bundles/..%2Foutside"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 4. DELETE /api/bundles/{id} with traversal id
+    let del_req = Request::builder()
+        .method("DELETE")
+        .uri("/api/bundles/..%2Foutside")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(del_req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 5. GET /api/merge-trains/{id} with traversal id
+    let res = app
+        .oneshot(get_request("/api/merge-trains/..%2Foutside"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}

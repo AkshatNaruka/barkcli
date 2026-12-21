@@ -21,6 +21,7 @@ pub struct SessionStats {
 /// All free-text fields are redacted before hitting disk. Cards whose mapped
 /// files the session touched are computed and stored on `matched_card_ids`.
 pub fn append(entry: &SessionEntry) -> Result<()> {
+    crate::util::path::validate_resource_id(&entry.board)?;
     let board_dir = find_board_dir()?;
     let sessions_dir = board_dir.join(SESSIONS_DIR);
     std::fs::create_dir_all(&sessions_dir).ok();
@@ -43,7 +44,10 @@ pub fn append(entry: &SessionEntry) -> Result<()> {
         ..matched
     };
 
-    let path = sessions_dir.join(format!("{}.jsonl", redacted.board));
+    let path = crate::util::path::resolve_confined_path(
+        &sessions_dir,
+        &format!("{}.jsonl", redacted.board),
+    )?;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -106,8 +110,12 @@ fn link_sessions_to_cards(board: &str, entry: &SessionEntry) {
 
 /// Read all session entries for a board, newest last (append order).
 pub fn read_sessions(board_name: &str) -> Result<Vec<SessionEntry>> {
+    crate::util::path::validate_resource_id(board_name)?;
     let board_dir = find_board_dir()?;
-    let path = board_dir.join(SESSIONS_DIR).join(format!("{}.jsonl", board_name));
+    let path = crate::util::path::resolve_confined_path(
+        &board_dir.join(SESSIONS_DIR),
+        &format!("{}.jsonl", board_name),
+    )?;
     if !path.exists() {
         return Ok(Vec::new());
     }
