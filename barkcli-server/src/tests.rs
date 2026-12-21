@@ -3046,3 +3046,114 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+fn export_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/export", get(export_handler))
+        .with_state(state)
+}
+
+#[tokio::test]
+async fn export_handler_returns_yaml_and_json_with_canonical_headers() {
+    let proj = with_temp_project();
+    write_test_review_board(proj.root(), "tasks", &[("card-1", "Ship fix", "todo")]);
+    let app = export_router(test_state(None));
+
+    // Omitted format defaults to yaml
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/export?name=tasks"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "text/yaml");
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.yaml\""
+    );
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let parsed: barkcli_core::models::Board = serde_yaml::from_slice(&body).unwrap();
+    assert_eq!(parsed.cards.len(), 1);
+
+    // Explicit format=yaml
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/export?name=tasks&format=yaml"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "text/yaml");
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.yaml\""
+    );
+
+    // Explicit format=json
+    let res = app
+        .oneshot(get_request("/api/export?name=tasks&format=json"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.json\""
+    );
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let parsed: barkcli_core::models::Board = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed.cards.len(), 1);
+}
+
+#[tokio::test]
+async fn export_handler_rejects_invalid_and_injected_formats() {
+    let proj = with_temp_project();
+    write_test_review_board(proj.root(), "tasks", &[("card-1", "Ship fix", "todo")]);
+    let app = export_router(test_state(None));
+
+    let bad_uris = [
+        "/api/export?name=tasks&format=xml",
+        "/api/export?name=tasks&format=",
+        "/api/export?name=tasks&format=JSON",
+        "/api/export?name=tasks&format=yaml%22%3B%20filename%3D%22canary.txt",
+        "/api/export?name=tasks&format=yaml%0d%0a",
+        "/api/export?name=tasks&format=yaml%0d%0aX-Injected:%201",
+    ];
+
+    for uri in bad_uris {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 Bad Request for {}",
+            uri
+        );
+        assert!(
+            res.headers().get(header::CONTENT_DISPOSITION).is_none(),
+            "unexpected Content-Disposition header for {}",
+            uri
+        );
+    }
+}
+
+#[tokio::test]
+async fn export_handler_rejects_unsafe_config_default_board() {
+    let proj = with_temp_project();
+    let unsafe_name = "tasks\"; filename=\"evil.txt";
+    write_test_review_board(proj.root(), unsafe_name, &[("card-1", "Test", "todo")]);
+    std::fs::write(
+        proj.root().join(".board").join("config.json"),
+        serde_json::json!({ "version": 1, "default_board": unsafe_name }).to_string(),
+    )
+    .unwrap();
+
+    let app = export_router(test_state(None));
+    let res = app
+        .oneshot(get_request("/api/export?format=yaml"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(res.headers().get(header::CONTENT_DISPOSITION).is_none());
+}
