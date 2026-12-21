@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 
 export interface RailAgent {
   id: string;
@@ -39,13 +40,13 @@ export function AgentRail({
             Recorded run
           </span>
           {onRestart && (
-            <button
+            <IconButton
+              label="Restart the replay from the beginning"
               onClick={onRestart}
               className="text-muted hover:text-text p-1 rounded hover:bg-white/[0.04]"
-              title="Restart the replay from the beginning"
             >
               <Icon name="refresh" size={12} />
-            </button>
+            </IconButton>
           )}
         </div>
       )}

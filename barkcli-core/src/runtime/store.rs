@@ -8,8 +8,8 @@ use anyhow::{bail, Context, Result};
 use super::contribution::ContributionIndex;
 use super::event::{RunRecord, RuntimeEvent, StartRun};
 use crate::threads::{
-    append_event_to_dir, append_event_to_dir_returning, read_events_from_dir, ThreadEvent,
-    ThreadEventKind,
+    append_event_to_dir, append_event_to_dir_returning, read_events_from_dir,
+    read_last_seq_from_dir, ThreadEvent, ThreadEventKind,
 };
 
 /// Local, append-only storage for runs. Thread events remain in
@@ -184,12 +184,7 @@ impl RuntimeStore {
     }
 
     pub fn next_seq(&self, card_id: &str) -> Result<u64> {
-        Ok(read_events_from_dir(&self.thread_dir(), card_id)?
-            .iter()
-            .map(|event| event.seq)
-            .max()
-            .unwrap_or(0)
-            + 1)
+        Ok(read_last_seq_from_dir(&self.thread_dir(), card_id)? + 1)
     }
 
     /// Append a normalized runtime event and update the run projection.

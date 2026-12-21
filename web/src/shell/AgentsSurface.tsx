@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useId } from "react";
 import { navigate, useRouteState } from "../lib/hashnav";
+import { Tab, TabList } from "../components/TabList";
 import { OrchestraWorkView } from "../components/OrchestraWorkView";
 import { SprintView } from "../components/SprintView";
 import { TeamView } from "../components/TeamView";
@@ -39,25 +40,26 @@ export function AgentsSurface({
   onEditCard: (card: Card) => void;
 }) {
   const location = useRouteState();
+  const labelId = useId();
   const active = VIEWS.some((view) => view.id === location.tool)
     ? (location.tool as AgentsView)
     : "team";
 
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div className="surface-tabs" role="tablist" aria-label="Agent views">
-        <span className="surface-tabs-label">Agents</span>
-        {VIEWS.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            role="tab"
-            aria-selected={active === view.id}
-            onClick={() => navigate("agents", { tool: view.id })}
-          >
-            {view.label}
-          </button>
-        ))}
+      <div className="surface-tabs">
+        <span id={labelId} className="surface-tabs-label">Agents</span>
+        <TabList labelledBy={labelId} className="surface-tabs-list">
+          {VIEWS.map((view) => (
+            <Tab
+              key={view.id}
+              selected={active === view.id}
+              onClick={() => navigate("agents", { tool: view.id })}
+            >
+              {view.label}
+            </Tab>
+          ))}
+        </TabList>
       </div>
       <div className="flex-1 min-h-0 overflow-hidden">
         {active === "team" && <TeamView boardName={boardName} />}

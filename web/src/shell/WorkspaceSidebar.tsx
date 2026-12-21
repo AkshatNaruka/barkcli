@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { connectWs, fetchReviewCount } from "../lib/api";
+import { connectWs, fetchReviewQueue } from "../lib/api";
 import { navigate, useRouteState } from "../lib/hashnav";
 import { readLocal, writeLocal } from "../lib/drafts";
 import { Icon } from "../components/Icon";
@@ -49,18 +49,22 @@ export function WorkspaceSidebar({
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | null = null;
     const load = () => {
-      fetchReviewCount(boardName || undefined).then((count) => {
-        if (!cancelled) setReviewCount(count);
-      });
+      if (cancelled) return;
+      fetchReviewQueue(boardName || undefined).then(({ items }) => {
+        if (!cancelled) setReviewCount(items.length);
+      }).catch(() => {});
     };
-    void load();
-    window.addEventListener("bark-threads-changed", load);
-    const cleanup = connectWs(() => void load());
+    const schedule = () => { if (timer != null) window.clearTimeout(timer); timer = window.setTimeout(() => { timer = null; load(); }, 150); };
+    load();
+    window.addEventListener("bark-threads-changed", schedule);
+    const cleanup = connectWs(() => schedule());
     return () => {
       cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
       cleanup();
-      window.removeEventListener("bark-threads-changed", load);
+      window.removeEventListener("bark-threads-changed", schedule);
     };
   }, [boardName]);
 

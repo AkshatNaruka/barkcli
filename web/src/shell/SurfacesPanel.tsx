@@ -3,6 +3,7 @@ import { BrowserStartPage } from "../components/BrowserStartPage";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
 import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEditor, runProjectCommand } from "../lib/api";
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
@@ -835,14 +836,13 @@ export function SurfacesPanel({
             >
               <Icon name="chevR" size={13} />
             </button>
-            <button
-              type="button"
+            <IconButton
+              label="Reload preview"
               onClick={browser.reload}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
-              title="Reload preview"
             >
               <Icon name="refresh" size={12} />
-            </button>
+            </IconButton>
 
             <form onSubmit={handleBrowserNavigate} className="min-w-0 flex-1">
               <input
@@ -855,8 +855,8 @@ export function SurfacesPanel({
               />
             </form>
 
-            <button
-              type="button"
+            <IconButton
+              label={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
               disabled={!browserUrl}
               onClick={() => {
                 if (!browserUrl) return;
@@ -865,10 +865,9 @@ export function SurfacesPanel({
                 setTimeout(() => setCopiedBrowserUrl(false), 1500);
               }}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-              title={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
             >
               <Icon name={copiedBrowserUrl ? "check" : "copy"} size={12} />
-            </button>
+            </IconButton>
           </div>
 
           {browserUrl ? (
@@ -893,8 +892,8 @@ export function SurfacesPanel({
         >
           {/* Floating Top-Right Pill Toolbar */}
           <div className="absolute right-3 top-2.5 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-surface/90 p-0.5 shadow-sm backdrop-blur-md select-none">
-            <button
-              type="button"
+            <IconButton
+              label="New terminal tab"
               onClick={(e) => {
                 e.stopPropagation();
                 const nextId = (terminalTabs[terminalTabs.length - 1]?.id || 1) + 1;
@@ -902,34 +901,31 @@ export function SurfacesPanel({
                 setActiveTermTab(nextId);
                 setTimeout(() => termInputRef.current?.focus(), 20);
               }}
-              title="New terminal tab"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text"
             >
               <Icon name="plus" size={12} />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              label="Open native macOS Terminal"
               onClick={(e) => {
                 e.stopPropagation();
                 window.dispatchEvent(new CustomEvent("bark-command", { detail: "open-terminal" }));
               }}
-              title="Open native macOS Terminal"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text"
             >
               <Icon name="terminal" size={12} />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              label="Clear terminal output"
               onClick={(e) => {
                 e.stopPropagation();
                 setTermEntriesByTab((prev) => ({ ...prev, [activeTermTab]: [] }));
                 setTimeout(() => termInputRef.current?.focus(), 20);
               }}
-              title="Clear terminal output"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-danger"
             >
               <Icon name="trash" size={12} />
-            </button>
+            </IconButton>
           </div>
 
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">

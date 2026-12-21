@@ -1,4 +1,5 @@
 import { BrowserStartPage } from "../components/BrowserStartPage";
+import { IconButton } from "../components/IconButton";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -1255,6 +1256,7 @@ export function InspectorPane({
                     </div>
                   )}
                   <textarea
+                    aria-label="Delegation instruction"
                     value={delegatePrompt}
                     onChange={(event) => setDelegatePrompt(event.target.value)}
                     rows={2}
@@ -1580,6 +1582,7 @@ export function InspectorPane({
                   </div>
                   <textarea
                     autoFocus
+                    aria-label="Request changes note"
                     value={changesNote}
                     onChange={(event) => setChangesNote(event.target.value)}
                     rows={2}
@@ -1619,6 +1622,7 @@ export function InspectorPane({
                   </div>
                   <textarea
                     autoFocus
+                    aria-label="Question about this change"
                     value={askText}
                     onChange={(event) => setAskText(event.target.value)}
                     rows={2}
@@ -1771,14 +1775,13 @@ export function InspectorPane({
               >
                 <Icon name="chevR" size={13} />
               </button>
-              <button
-                type="button"
+              <IconButton
+                label="Reload preview"
                 onClick={browser.reload}
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-                title="Reload preview"
               >
                 <Icon name="refresh" size={12} />
-              </button>
+              </IconButton>
 
               <form
                 onSubmit={(e) => {
@@ -1797,8 +1800,8 @@ export function InspectorPane({
                 />
               </form>
 
-              <button
-                type="button"
+              <IconButton
+                label={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
                 disabled={!browserUrl}
                 onClick={() => {
                   if (!browserUrl) return;
@@ -1807,10 +1810,9 @@ export function InspectorPane({
                   setTimeout(() => setCopiedBrowserUrl(false), 1500);
                 }}
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-                title={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
               >
                 <Icon name={copiedBrowserUrl ? "check" : "copy"} size={12} />
-              </button>
+              </IconButton>
             </div>
 
             {browserUrl ? (
@@ -1835,8 +1837,8 @@ export function InspectorPane({
             onClick={() => termInputRef.current?.focus()}
           >
             <div className="absolute right-3 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-border/60 bg-surface/90 p-0.5 shadow-sm backdrop-blur-md select-none">
-              <button
-                type="button"
+              <IconButton
+                label="New terminal tab"
                 onClick={(e) => {
                   e.stopPropagation();
                   const nextId =
@@ -1848,26 +1850,24 @@ export function InspectorPane({
                   setActiveTermTab(nextId);
                   setTimeout(() => termInputRef.current?.focus(), 20);
                 }}
-                title="New terminal tab"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text cursor-pointer"
               >
                 <Icon name="plus" size={12} />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                label="Open native macOS Terminal"
                 onClick={(e) => {
                   e.stopPropagation();
                   window.dispatchEvent(
                     new CustomEvent("bark-command", { detail: "open-terminal" })
                   );
                 }}
-                title="Open native macOS Terminal"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text cursor-pointer"
               >
                 <Icon name="terminal" size={12} />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                label="Clear terminal output"
                 onClick={(e) => {
                   e.stopPropagation();
                   setTermEntriesByTab((prev) => ({
@@ -1876,11 +1876,10 @@ export function InspectorPane({
                   }));
                   setTimeout(() => termInputRef.current?.focus(), 20);
                 }}
-                title="Clear terminal output"
                 className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-danger cursor-pointer"
               >
                 <Icon name="trash" size={12} />
-              </button>
+              </IconButton>
             </div>
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">
@@ -1916,6 +1915,7 @@ export function InspectorPane({
                 <input
                   ref={termInputRef}
                   type="text"
+                  aria-label="Terminal command"
                   value={termCommand}
                   onChange={(e) => setTermCommand(e.target.value)}
                   onKeyDown={(e) => {
@@ -1956,6 +1956,7 @@ export function InspectorPane({
                 <Icon name="search" size={12} className="text-muted/60" />
                 <input
                   type="text"
+                  aria-label="Filter workspace files"
                   value={fileSearch}
                   onChange={(e) => setFileSearch(e.target.value)}
                   placeholder="Filter workspace files..."
@@ -2032,6 +2033,7 @@ export function InspectorPane({
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/50 px-2.5">
               <div className="flex items-center gap-1.5">
                 <select
+                  aria-label="Simulated device"
                   value={deviceType}
                   onChange={(e) => setDeviceType(e.target.value as any)}
                   className="rounded border border-border/60 bg-surface/60 px-2 py-0.5 text-[11px] text-text outline-none cursor-pointer"
@@ -2040,14 +2042,13 @@ export function InspectorPane({
                   <option value="pixel">Google Pixel 9 (412 × 915)</option>
                   <option value="ipad">iPad Mini (768 × 1024)</option>
                 </select>
-                <button
-                  type="button"
+                <IconButton
+                  label="Rotate device"
                   onClick={() =>
                     setDeviceOrientation((o) =>
                       o === "portrait" ? "landscape" : "portrait"
                     )
                   }
-                  title="Rotate device"
                   className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
                 >
                   <Icon
@@ -2057,7 +2058,7 @@ export function InspectorPane({
                       deviceOrientation === "landscape" ? "rotate-90" : ""
                     }
                   />
-                </button>
+                </IconButton>
               </div>
 
               <div className="flex items-center gap-1 text-[10px] text-muted font-mono">

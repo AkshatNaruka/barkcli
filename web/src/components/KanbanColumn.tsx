@@ -7,7 +7,9 @@ import { Icon } from "./Icon";
 
 interface Props {
   column: Column;
+  columns: Column[];
   cards: Card[];
+  onMoveCard: (id: string, column: string) => void;
   onAdd: () => void;
   onEdit: (card: Card) => void;
   onDelete: (id: string) => void;
@@ -19,14 +21,14 @@ interface Props {
   onAskAgent: (card: Card) => void;
 }
 
-export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, onAdd, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
+export const KanbanColumn = React.memo(function KanbanColumn({ column, columns, cards, onMoveCard, onAdd, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const ids = cards.map((c) => c.id);
   const pinned = cards.filter((c) => c.pinned).length;
 
   return (
     <div
-      className="flex flex-col bg-surface border border-border rounded-xl min-w-[250px] max-w-[340px] flex-1"
+      className="flex flex-col bg-surface border border-border rounded-xl w-full min-w-0 md:w-auto md:min-w-[250px] md:max-w-[340px] md:flex-1 shrink-0 md:shrink"
     >
       <div className="flex items-center justify-between px-4 pt-3.5 pb-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -55,6 +57,8 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, on
               <SortableCard
                 key={card.id}
                 card={card}
+                columns={columns}
+                onMoveCard={onMoveCard}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onTogglePin={onTogglePin}
@@ -68,6 +72,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, on
           )}
         </SortableContext>
         <button
+          type="button"
           onClick={onAdd}
           className="text-xs text-muted hover:text-text py-2 mt-0.5 text-center rounded-md hover:bg-card transition-colors shrink-0"
         >

@@ -3,6 +3,8 @@ import { fetchPullRequestDetail } from "../lib/api";
 import type { PullRequestDetail, PullRequestItem } from "../lib/types";
 import { UnifiedDiff } from "../components/UnifiedDiff";
 import { Icon } from "../components/Icon";
+import { InteractiveRow } from "../components/InteractiveRow";
+import { Tab, TabList } from "../components/TabList";
 
 function ago(iso?: string): string {
   if (!iso) return "";
@@ -201,34 +203,28 @@ export function PullRequestDetailView({
           </div>
 
           {/* Sub-tabs: Summary / Code / Commits & Timeline */}
-          <div className="pr-detail-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "summary"}
+          <TabList label="Pull request sections" className="pr-detail-tabs">
+            <Tab
+              selected={activeTab === "summary"}
               className={`pr-detail-tab-btn ${activeTab === "summary" ? "is-active" : ""}`}
               onClick={() => setActiveTab("summary")}
             >
               <Icon name="doc" size={14} />
               <span>Summary</span>
-            </button>
+            </Tab>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "code"}
+            <Tab
+              selected={activeTab === "code"}
               className={`pr-detail-tab-btn ${activeTab === "code" ? "is-active" : ""}`}
               onClick={() => setActiveTab("code")}
             >
               <Icon name="code" size={14} />
               <span>Changes & Diff</span>
               <span className="review-tab-badge">{detail.changed_files}</span>
-            </button>
+            </Tab>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "timeline"}
+            <Tab
+              selected={activeTab === "timeline"}
               className={`pr-detail-tab-btn ${activeTab === "timeline" ? "is-active" : ""}`}
               onClick={() => setActiveTab("timeline")}
             >
@@ -237,8 +233,8 @@ export function PullRequestDetailView({
               <span className="review-tab-badge">
                 {detail.commits.length + detail.comments.length}
               </span>
-            </button>
-          </div>
+            </Tab>
+          </TabList>
 
           {/* Tab 1: Summary */}
           {activeTab === "summary" && (
@@ -274,7 +270,7 @@ export function PullRequestDetailView({
                 {detail.files.length > 0 ? (
                   <div className="pr-file-list">
                     {detail.files.map((file) => (
-                      <div
+                      <InteractiveRow
                         key={file.path}
                         className="pr-file-row"
                         onClick={() => {
@@ -297,7 +293,7 @@ export function PullRequestDetailView({
                           <span className="review-stat-del">−{file.deletions}</span>
                           <Icon name="chevR" size={12} className="text-muted" />
                         </div>
-                      </div>
+                      </InteractiveRow>
                     ))}
                   </div>
                 ) : (

@@ -1371,6 +1371,82 @@ async fn proxied_pages_get_an_opaque_origin() {
     assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
 }
 
+#[tokio::test]
+async fn proxy_error_page_escapes_html_and_sets_sandbox_csp() {
+    // Bind and immediately drop a listener to get a guaranteed-closed loopback port.
+    let closed_port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let marker = r#"<span data-bark-xss="1">marker'&</span>"#;
+    let url = format!("http://127.0.0.1:{closed_port}/{marker}");
+
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+
+    let csp = res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(csp.contains("sandbox"), "error page must be sandboxed: {csp:?}");
+    assert!(!csp.contains("allow-same-origin"), "error page must not share Bark's origin: {csp}");
+    assert!(!csp.contains("allow-scripts"), "error page must not allow scripts: {csp}");
+
+    let nosniff = res
+        .headers()
+        .get(header::X_CONTENT_TYPE_OPTIONS)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(nosniff, "nosniff");
+
+    let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body_bytes.to_vec()).unwrap();
+    assert!(!body.contains(marker), "raw HTML marker must not appear in error body: {body}");
+    assert!(
+        body.contains("&lt;span data-bark-xss=&quot;1&quot;&gt;marker&#x27;&amp;&lt;/span&gt;"),
+        "escaped HTML marker should appear in error body: {body}"
+    );
+}
+
+#[tokio::test]
+async fn proxy_success_escapes_base_href_attribute() {
+    use std::io::{Read, Write};
+
+    assert_eq!(
+        routes::project::escape_html(r#"<a href="x" title='y'>&</a>"#),
+        "&lt;a href=&quot;x&quot; title=&#x27;y&#x27;&gt;&amp;&lt;/a&gt;"
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = "<html><head></head><body>ok</body></html>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let url = format!("http://{addr}/page?a=1&b='quoted'&c=\"dq\"");
+    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body_bytes.to_vec()).unwrap();
+    let expected_base = format!(
+        "<base href=\"http://{addr}/page?a=1&amp;b=&#x27;quoted&#x27;&amp;c=&quot;dq&quot;\" target=\"_self\" />"
+    );
+    assert!(body.contains(&expected_base), "expected escaped base tag `{expected_base}` in body: {body}");
+}
+
 // ── Automations run inside serve (launch Waves 1-3, Task 9) ──
 #[test]
 fn serve_runs_due_schedules() {
@@ -1493,4 +1569,256 @@ async fn dev_servers_finds_ipv6_only_listeners() {
     let Ok(listener) = std::net::TcpListener::bind("[::1]:0") else { return }; // no IPv6 here
     let port = listener.local_addr().unwrap().port();
     assert_eq!(probe_dev_ports(&[port], None).await, vec![port]);
+}
+
+#[tokio::test]
+async fn git_endpoints_reject_leading_hyphen_arguments() {
+    let _project = with_temp_project();
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/skills/install", post(install_skills_handler))
+        .route("/api/git/commits", get(git_commits_handler))
+        .route("/api/git/diff/{sha}", get(git_diff_handler))
+        .route("/api/guard/scan", post(guard_scan_handler))
+        .route("/api/bundles/export-branch", post(export_branch_handler))
+        .with_state(state);
+
+    // POST /api/skills/install
+    for bad in ["--help", "--upload-pack=evil", "ext::sh -c id"] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request(
+                "/api/skills/install",
+                serde_json::json!({ "source": bad }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "install should reject {bad}");
+    }
+
+    // GET /api/git/commits
+    for uri in [
+        "/api/git/commits?branch=--all",
+        "/api/git/commits?branch=--help",
+        "/api/git/commits?since=--all",
+    ] {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri} should return 400");
+    }
+
+    // GET /api/git/diff/{sha}
+    for uri in ["/api/git/diff/--help", "/api/git/diff/--all"] {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri} should return 400");
+    }
+
+    // POST /api/guard/scan
+    for body in [
+        serde_json::json!({ "range": "--help" }),
+        serde_json::json!({ "range": "--all" }),
+        serde_json::json!({ "branch": "--help" }),
+        serde_json::json!({ "branch": "--all" }),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request("/api/guard/scan", body.clone()))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "guard/scan should reject {body}");
+    }
+
+    // POST /api/bundles/export-branch
+    for body in [
+        serde_json::json!({ "source_branch": "--all", "new_branch": "curated" }),
+        serde_json::json!({ "source_branch": "main", "new_branch": "--help" }),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(post_json_request("/api/bundles/export-branch", body.clone()))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "export-branch should reject {body}");
+    }
+// ── Voice helper path restriction (CWE-427 regression) ──
+
+#[test]
+fn voice_helper_resolver_only_uses_trusted_canonical_dirs() {
+    let base = std::env::temp_dir().join(format!("bark-voice-resolver-{}", uuid::Uuid::new_v4()));
+    let trusted = base.join("trusted");
+    let outside = base.join("outside");
+    std::fs::create_dir_all(&trusted).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let good_bin = trusted.join("bark-record");
+    std::fs::write(&good_bin, "#!/bin/sh\nexit 0\n").unwrap();
+    let outside_bin = outside.join("evil");
+    std::fs::write(&outside_bin, "#!/bin/sh\nexit 0\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside_bin, trusted.join("escaped")).unwrap();
+    }
+
+    // Valid helper inside an absolute trusted directory resolves to its canonical path.
+    let resolved = resolve_voice_helper_in_dirs("bark-record", std::slice::from_ref(&trusted));
+    assert_eq!(resolved, Some(std::fs::canonicalize(&good_bin).unwrap()));
+
+    // Relative directories are never trusted.
+    assert_eq!(
+        resolve_voice_helper_in_dirs("bark-record", &[std::path::PathBuf::from("desktop/binaries")]),
+        None
+    );
+
+    // Path traversal or non-single-component names are rejected.
+    for bad_name in ["", ".", "..", "../outside/evil", "sub/bark-record", "/bin/sh"] {
+        assert_eq!(
+            resolve_voice_helper_in_dirs(bad_name, std::slice::from_ref(&trusted)),
+            None,
+            "name {bad_name:?} must be rejected"
+        );
+    }
+
+    // Symlinks pointing outside the trusted directory are rejected.
+    #[cfg(unix)]
+    {
+        assert_eq!(
+            resolve_voice_helper_in_dirs("escaped", std::slice::from_ref(&trusted)),
+            None
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
+    let project = with_temp_project();
+    let root = project.root().to_path_buf();
+    let canonical_root = std::fs::canonicalize(&root).unwrap();
+
+    let bin_dir = root.join("desktop/binaries");
+    let scripts_dir = root.join("desktop/scripts");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&scripts_dir).unwrap();
+
+    let record_marker = root.join("record_ran.marker");
+    let transcribe_marker = root.join("transcribe_ran.marker");
+    let record_script = bin_dir.join("bark-record");
+    let transcribe_script = bin_dir.join("bark-transcribe");
+
+    std::fs::write(
+        &record_script,
+        format!("#!/bin/sh\ntouch \"{}\"\n", record_marker.display()),
+    )
+    .unwrap();
+    std::fs::write(
+        &transcribe_script,
+        format!(
+            "#!/bin/sh\ntouch \"{}\"\necho CWD_TRANSCRIBE_MARKER\n",
+            transcribe_marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        scripts_dir.join("bark-record.swift"),
+        "print(\"CWD_SWIFT_RECORD\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scripts_dir.join("bark-transcribe.swift"),
+        "print(\"CWD_SWIFT_TRANSCRIBE\")\n",
+    )
+    .unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&record_script, &transcribe_script] {
+            let mut perms = std::fs::metadata(path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(path, perms).unwrap();
+        }
+    }
+
+    // resolve_voice_helper must never select files under the current working directory.
+    for helper in ["bark-record", "bark-transcribe"] {
+        if let Some(resolved) = resolve_voice_helper(helper) {
+            assert!(
+                !resolved.starts_with(&canonical_root),
+                "resolve_voice_helper({helper:?}) unexpectedly selected CWD file: {}",
+                resolved.display()
+            );
+        }
+    }
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/voice/status", get(voice_status_handler))
+        .route("/api/voice/start", post(voice_start_handler))
+        .route("/api/voice/transcribe", post(voice_transcribe_handler))
+        .with_state(state);
+
+    // GET /api/voice/status must not treat CWD helpers as supported.
+    let status_res = app
+        .clone()
+        .oneshot(get_request("/api/voice/status"))
+        .await
+        .unwrap();
+    assert_eq!(status_res.status(), StatusCode::OK);
+    let status_json = json_body(status_res).await;
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-record").is_none() {
+        assert_eq!(status_json["supported"], false);
+    }
+
+    // POST /api/voice/transcribe must not execute CWD bark-transcribe.
+    let transcribe_res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/voice/transcribe",
+            serde_json::json!({
+                "audio_base64": "UklGRg==",
+                "mime_type": "audio/wav"
+            }),
+        ))
+        .await
+        .unwrap();
+    let transcribe_status = transcribe_res.status();
+    let transcribe_body = String::from_utf8(
+        to_bytes(transcribe_res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-transcribe").is_none() {
+        assert_eq!(transcribe_status, StatusCode::BAD_REQUEST, "{transcribe_body}");
+    }
+    assert!(
+        !transcribe_body.contains("CWD_TRANSCRIBE_MARKER"),
+        "CWD bark-transcribe output leaked into response: {transcribe_body}"
+    );
+    assert!(
+        !transcribe_marker.exists(),
+        "CWD bark-transcribe script was executed"
+    );
+
+    // POST /api/voice/start must reject when unsupported or no trusted binary exists,
+    // and must never execute CWD bark-record.
+    if cfg!(not(target_os = "macos")) || resolve_voice_helper("bark-record").is_none() {
+        let start_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/voice/start")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(start_res.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(
+        !record_marker.exists(),
+        "CWD bark-record script was executed"
+    );
 }

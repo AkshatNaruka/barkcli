@@ -322,4 +322,46 @@ describe("SettingsView", () => {
 
     expect(syncAllModels).toHaveBeenCalled();
   });
+
+  it("collapses sidebar into an AccessibleDialog drawer below 768px", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(<SettingsView board={board} onSaveBoard={vi.fn()} />);
+
+      // Inline sidebar is omitted on narrow viewports
+      expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
+
+      const trigger = screen.getByRole("button", { name: "Settings sections" });
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(trigger).toHaveAttribute("aria-controls", "settings-sections-drawer");
+
+      await user.click(trigger);
+
+      const dialog = screen.getByRole("dialog", { name: "Settings sections" });
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(within(dialog).getByPlaceholderText("Search settings...")).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: /Appearance/i }));
+
+      expect(screen.queryByRole("dialog", { name: "Settings sections" })).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
 });
