@@ -86,34 +86,41 @@ pub(crate) async fn list_threads_handler(
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let explicit_board = params.name.is_some();
     let board_name = resolve_board_name(&state, params.name)?;
-    let current_root = project_root_or_cwd();
-    // The global thread stream must include every board in the open project,
-    // not only its default board. Otherwise threads living in a secondary
-    // board vanish from the list and appear to "disappear" when clicked.
-    let mut summaries = if explicit_board {
-        barkcli_core::threads::list_threads(&board_name)
-            .map_err(|e| ServerError::internal(e.to_string()))?
-    } else {
-        barkcli_core::threads::list_threads_in_project(&current_root).unwrap_or_default()
-    };
+    let summaries = tokio::task::spawn_blocking(move || -> Result<Vec<barkcli_core::threads::ThreadSummary>, String> {
+        let current_root = project_root_or_cwd();
+        // The global thread stream must include every board in the open project,
+        // not only its default board. Otherwise threads living in a secondary
+        // board vanish from the list and appear to "disappear" when clicked.
+        let mut summaries = if explicit_board {
+            barkcli_core::threads::list_threads(&board_name)
+                .map_err(|e| e.to_string())?
+        } else {
+            barkcli_core::threads::list_threads_in_project(&current_root).unwrap_or_default()
+        };
 
-    if !explicit_board {
-        let mut seen: std::collections::HashSet<String> =
-            summaries.iter().map(|s| s.id.clone()).collect();
-        for recent_root in read_desktop_recent_project_roots() {
-            if recent_root == current_root {
-                continue;
-            }
-            if let Ok(other_threads) = barkcli_core::threads::list_threads_in_project(&recent_root) {
-                for ts in other_threads {
-                    if seen.insert(ts.id.clone()) {
-                        summaries.push(ts);
+        if !explicit_board {
+            let mut seen: std::collections::HashSet<String> =
+                summaries.iter().map(|s| s.id.clone()).collect();
+            for recent_root in read_desktop_recent_project_roots() {
+                if recent_root == current_root {
+                    continue;
+                }
+                if let Ok(other_threads) = barkcli_core::threads::list_threads_in_project(&recent_root) {
+                    for ts in other_threads {
+                        if seen.insert(ts.id.clone()) {
+                            summaries.push(ts);
+                        }
                     }
                 }
             }
+            barkcli_core::threads::sort_thread_summaries(&mut summaries);
         }
-        barkcli_core::threads::sort_thread_summaries(&mut summaries);
-    }
+
+        Ok(summaries)
+    })
+    .await
+    .map_err(|e| ServerError::internal(e.to_string()))?
+    .map_err(ServerError::internal)?;
 
     Ok(Json(serde_json::to_value(&summaries).unwrap_or(serde_json::json!([]))))
 }

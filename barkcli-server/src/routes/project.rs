@@ -737,42 +737,44 @@ pub(crate) async fn toolchain_handler() -> Result<Json<serde_json::Value>, Serve
 pub(crate) async fn projects_handler(
     _state: State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let current = project_root_or_cwd()
-        .canonicalize()
-        .unwrap_or_else(|_| project_root_or_cwd());
-    let mut roots = vec![current.clone()];
-    for root in read_desktop_recent_project_roots() {
-        let canonical = root.canonicalize().unwrap_or(root);
-        if !roots.iter().any(|known| known == &canonical) {
-            roots.push(canonical);
+    let projects = tokio::task::spawn_blocking(|| {
+        let current = project_root_or_cwd()
+            .canonicalize()
+            .unwrap_or_else(|_| project_root_or_cwd());
+        let mut roots = vec![current.clone()];
+        for root in read_desktop_recent_project_roots() {
+            let canonical = root.canonicalize().unwrap_or(root);
+            if !roots.iter().any(|known| known == &canonical) {
+                roots.push(canonical);
+            }
         }
-    }
-    let projects: Vec<serde_json::Value> = roots
-        .iter()
-        .map(|root| {
-            let threads = barkcli_core::threads::list_threads_in_project(root)
-                .map(|items| items.len())
-                .unwrap_or(0);
-            let boards = std::fs::read_dir(root)
-                .map(|entries| {
-                    entries
-                        .flatten()
-                        .filter(|entry| {
-                            entry.path().extension().and_then(|ext| ext.to_str()) == Some("board")
-                        })
-                        .count()
+        roots
+            .iter()
+            .map(|root| {
+                let threads = barkcli_core::threads::count_threads_in_project(root).unwrap_or(0);
+                let boards = std::fs::read_dir(root)
+                    .map(|entries| {
+                        entries
+                            .flatten()
+                            .filter(|entry| {
+                                entry.path().extension().and_then(|ext| ext.to_str()) == Some("board")
+                            })
+                            .count()
+                    })
+                    .unwrap_or(0);
+                serde_json::json!({
+                    "path": root.display().to_string(),
+                    "name": project_display_name(root),
+                    "current": root == &current,
+                    "available": root.is_dir(),
+                    "threads": threads,
+                    "boards": boards,
                 })
-                .unwrap_or(0);
-            serde_json::json!({
-                "path": root.display().to_string(),
-                "name": project_display_name(root),
-                "current": root == &current,
-                "available": root.is_dir(),
-                "threads": threads,
-                "boards": boards,
             })
-        })
-        .collect();
+            .collect::<Vec<serde_json::Value>>()
+    })
+    .await
+    .map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "projects": projects })))
 }
 
