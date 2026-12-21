@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Icon, type IconName } from "./Icon";
+import { AccessibleDialog } from "./AccessibleDialog";
 import { agentColor } from "../lib/agents";
 import { labelColor } from "../lib/labels";
 import {
@@ -1246,22 +1247,13 @@ export function HistoryView({
   const [newCriterion, setNewCriterion] = useState("");
   const [assigning, setAssigning] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const assignModalTitleId = useId();
 
   useEffect(() => {
     if (!notice) return;
     const id = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(id);
   }, [notice]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setInspectSha(null);
-      setAssignModalOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1924,17 +1916,14 @@ export function HistoryView({
 
       {/* Commit diff inspector */}
       {inspectSha && (
-        <>
-          <div
-            className="fixed inset-0 z-40 bg-scrim animate-in fade-in duration-150"
-            onClick={() => setInspectSha(null)}
-          />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Commit diff"
-            className="fixed inset-y-0 right-0 z-50 w-full max-w-[640px] bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
-          >
+        <AccessibleDialog
+          variant="drawer"
+          label="Commit diff"
+          onClose={() => setInspectSha(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="animate-in fade-in duration-150"
+        >
+          <aside className="h-full w-[640px] max-w-[100vw] bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <header className="h-12 px-3 border-b border-border/80 flex items-center gap-2 shrink-0">
               <span className="font-mono text-[9px] text-accent-text bg-surface border border-border/70 rounded px-1.5 py-0.5 shrink-0">
                 {inspectSha.slice(0, 8)}
@@ -2053,28 +2042,24 @@ export function HistoryView({
               )}
             </div>
           </aside>
-        </>
+        </AccessibleDialog>
       )}
 
       {/* Assign-to-agent dialog */}
       {assignModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim animate-in fade-in duration-150"
-          onClick={() => setAssignModalOpen(false)}
+        <AccessibleDialog
+          labelledBy={assignModalTitleId}
+          onClose={() => setAssignModalOpen(false)}
+          className="bark-dialog-frameless"
+          scrimClassName="animate-in fade-in duration-150"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Assign to agent"
-            className="w-full max-w-[520px] max-h-[88vh] overflow-auto rounded-xl border border-border bg-card shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+          <div className="w-[520px] max-w-full max-h-[88vh] overflow-auto rounded-xl border border-border bg-card shadow-2xl">
             <header className="px-4 py-3 border-b border-border/80 flex items-start gap-2.5">
               <span className="w-7 h-7 rounded-md bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
                 <Icon name="robot" size={13} />
               </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[13px] font-medium text-text">Assign to agent</h3>
+                <h3 id={assignModalTitleId} className="text-[13px] font-medium text-text">Assign to agent</h3>
                 <p className="mt-0.5 text-[10px] text-muted">
                   Create an isolated task with context and an acceptance gate.
                 </p>
@@ -2245,7 +2230,7 @@ export function HistoryView({
               </button>
             </footer>
           </div>
-        </div>
+        </AccessibleDialog>
       )}
     </div>
   );
