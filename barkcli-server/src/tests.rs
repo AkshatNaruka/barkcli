@@ -1639,6 +1639,8 @@ async fn git_endpoints_reject_leading_hyphen_arguments() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "export-branch should reject {body}");
     }
+}
+
 // ── Voice helper path restriction (CWE-427 regression) ──
 
 #[test]

@@ -296,10 +296,11 @@ pub fn scan_branch_with(
 }
 
 pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
+    crate::util::git::validate_git_ref(branch)?;
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["merge-base", "HEAD", branch])
+        .args(["merge-base", "--end-of-options", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
     if !output.status.success() {
@@ -359,11 +360,11 @@ pub fn branch_scope_with_branches(
         if candidate == branch || !branches.contains(candidate) {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
+        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
             return DiffScope::Range(format!("{base}..{branch}"));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
+    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
         return DiffScope::Range(format!("{base}..{branch}"));
     }
     DiffScope::Range(format!("{branch}~1..{branch}"))
@@ -457,5 +458,14 @@ mod tests {
         assert_eq!(options.checks, vec![CheckId::Secret]);
         assert_eq!(options.large_files, 5);
         assert_eq!(options.large_lines, 50);
+    }
+
+    #[test]
+    fn branch_scope_and_merge_base_reject_leading_hyphens() {
+        let dir = std::env::temp_dir();
+        for bad in ["--help", "--all", "--octopus"] {
+            assert!(branch_scope(&dir, bad).is_err(), "branch_scope should reject {bad}");
+            assert!(merge_base(&dir, bad).is_err(), "merge_base should reject {bad}");
+        }
     }
 }
