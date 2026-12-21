@@ -378,6 +378,21 @@ pub(crate) async fn dev_servers_handler() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "servers": servers }))
 }
 
+pub(crate) fn escape_html(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#x27;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
     let target = query.url.trim().to_string();
     if target.is_empty() {
@@ -416,7 +431,10 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
         Ok(Ok((status, content_type, mut bytes, final_url))) => {
             if content_type.contains("text/html") {
                 if let Ok(html_str) = String::from_utf8(bytes.clone()) {
-                    let base_tag = format!("<base href=\"{}\" target=\"_self\" />\n", final_url);
+                    let base_tag = format!(
+                        "<base href=\"{}\" target=\"_self\" />\n",
+                        escape_html(&final_url)
+                    );
                     let modified = if let Some(idx) = html_str.find("<head>") {
                         let mut s = html_str;
                         s.insert_str(idx + 6, &base_tag);
@@ -461,6 +479,8 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
             resp
         }
         Ok(Err(err)) => {
+            let escaped_target = escape_html(&target);
+            let escaped_err = escape_html(&err);
             let error_html = format!(
                 r#"<!DOCTYPE html>
 <html>
@@ -470,10 +490,22 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
   <p>The inbuilt browser could not load <code>{}</code>: {}</p>
 </body>
 </html>"#,
-                target, err
+                escaped_target, escaped_err
             );
             let mut resp = (StatusCode::BAD_GATEWAY, error_html).into_response();
-            resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("text/html; charset=utf-8"));
+            let headers = resp.headers_mut();
+            headers.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            headers.insert(
+                header::CONTENT_SECURITY_POLICY,
+                header::HeaderValue::from_static("sandbox; default-src 'none'; style-src 'unsafe-inline'"),
+            );
+            headers.insert(
+                header::X_CONTENT_TYPE_OPTIONS,
+                header::HeaderValue::from_static("nosniff"),
+            );
             resp
         }
         Err(join_err) => {

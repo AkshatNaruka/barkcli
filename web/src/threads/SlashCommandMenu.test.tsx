@@ -85,6 +85,7 @@ describe("SlashCommandMenu component", () => {
       />
     );
 
-    expect(screen.getByText(/no slash commands matching/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/no slash commands matching/i);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });
