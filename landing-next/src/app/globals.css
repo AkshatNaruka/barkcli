@@ -45,6 +45,14 @@ body {
   border-radius: 4px;
 }
 
+.skip-link:focus-visible {
+  border-radius: 9999px;
+}
+
+#main-content {
+  scroll-margin-top: 4.5rem;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

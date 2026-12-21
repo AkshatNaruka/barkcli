@@ -1,4 +1,5 @@
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import Link from "next/link";
 
 export default function BoardsPage() {
@@ -30,16 +31,27 @@ export default function BoardsPage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Creating Boards</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Create with default columns
+        <ScrollRegion
+          as="pre"
+          label="Create board commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Create with default columns
 barkcli create my-project
 
 # List all boards
-barkcli boards`}</code></pre>
+barkcli boards`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Board File Format</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`columns:
+        <ScrollRegion
+          as="pre"
+          label="Board file YAML format"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`columns:
   - id: todo
     name: Todo
   - id: doing
@@ -55,13 +67,19 @@ cards:
     priority: high
     labels:
       - backend
-    assignee: alice`}</code></pre>
+    assignee: alice`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Board Configuration</h2>
         <p className="mb-4 text-white/60">Configure in <code className="rounded bg-white/10 px-1.5 py-0.5 text-sm">.board/config.json</code>:</p>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`{
+        <ScrollRegion
+          as="pre"
+          label="Board configuration JSON"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`{
   "default_board": "my-project",
   "columns": [
     { "id": "todo", "name": "Todo" },
@@ -69,32 +87,45 @@ cards:
     { "id": "review", "name": "Review" },
     { "id": "done", "name": "Done" }
   ]
-}`}</code></pre>
+}`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Multiple Boards</h2>
         <p className="mb-4 text-white/60">Use multiple boards for different contexts:</p>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`barkcli create frontend
+        <ScrollRegion
+          as="pre"
+          label="Multiple boards commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`barkcli create frontend
 barkcli create backend
 barkcli create devops
 
 # Work on specific board
 barkcli frontend add "Fix CSS layout"
-barkcli backend add "Optimize queries"`}</code></pre>
+barkcli backend add "Optimize queries"`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Git Integration</h2>
         <p className="mb-4 text-white/60">Board files are committed to git:</p>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# See what changed
+        <ScrollRegion
+          as="pre"
+          label="Board git integration commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# See what changed
 barkcli my-project log
 
 # Diff against git ref
 barkcli my-project diff main
 
 # Undo last change
-barkcli my-project undo`}</code></pre>
+barkcli my-project undo`}</code>
+        </ScrollRegion>
       </section>
 
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">

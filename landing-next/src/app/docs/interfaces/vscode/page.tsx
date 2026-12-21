@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ScrollRegion } from "@/components/home/primitives";
 
 export default function VSCodePage() {
   return (
@@ -18,11 +19,17 @@ export default function VSCodePage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Install</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Via VS Code Extensions
+        <ScrollRegion
+          as="pre"
+          label="VS Code extension install commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Via VS Code Extensions
 Search for "barkcli" in the Extensions panel
 
 # Via CLI
-barkcli vscode-install`}</code></pre>
+barkcli vscode-install`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
@@ -54,7 +61,12 @@ barkcli vscode-install`}</code></pre>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Development</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Build the extension
+        <ScrollRegion
+          as="pre"
+          label="VS Code extension development commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Build the extension
 cd vscode-extension
 npm install
 npm run build
@@ -63,7 +75,8 @@ npm run build
 npx @vscode/vsce package
 
 # Install locally
-code --install-extension barkcli-vscode-0.1.0.vsix`}</code></pre>
+code --install-extension barkcli-vscode-0.1.0.vsix`}</code>
+        </ScrollRegion>
       </section>
     </>
   );
