@@ -1907,7 +1907,7 @@ export function InspectorPane({
 
               <form
                 onSubmit={handleTerminalRun}
-                className="flex items-center gap-1.5 text-[11.5px] leading-snug"
+                className="flex items-center gap-1.5 rounded px-1 -mx-1 text-[11.5px] leading-snug focus-within-ring"
               >
                 <span className="shrink-0 text-muted-strong">
                   {projectLabel} %
@@ -1941,7 +1941,7 @@ export function InspectorPane({
                     }
                   }}
                   placeholder="Run command..."
-                  className="min-w-0 flex-1 bg-transparent text-[11.5px] text-text outline-none placeholder:text-muted/40"
+                  className="min-w-0 flex-1 bg-transparent text-[11.5px] text-text placeholder:text-muted/40"
                 />
               </form>
             </div>
@@ -1952,7 +1952,7 @@ export function InspectorPane({
         {activeTab === "files" && (
           <div className="flex h-full min-h-0 flex-1 flex-col bg-bg">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/50 px-3">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1 rounded px-1.5 -mx-1.5 focus-within-ring">
                 <Icon name="search" size={12} className="text-muted/60" />
                 <input
                   type="text"
@@ -1960,7 +1960,7 @@ export function InspectorPane({
                   value={fileSearch}
                   onChange={(e) => setFileSearch(e.target.value)}
                   placeholder="Filter workspace files..."
-                  className="h-6 w-full bg-transparent text-[11.5px] text-text placeholder:text-muted/50 outline-none"
+                  className="h-6 w-full bg-transparent text-[11.5px] text-text placeholder:text-muted/50"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -2036,7 +2036,7 @@ export function InspectorPane({
                   aria-label="Simulated device"
                   value={deviceType}
                   onChange={(e) => setDeviceType(e.target.value as any)}
-                  className="rounded border border-border/60 bg-surface/60 px-2 py-0.5 text-[11px] text-text outline-none cursor-pointer"
+                  className="rounded border border-border/60 bg-surface/60 px-2 py-0.5 text-[11px] text-text cursor-pointer focus-ring"
                 >
                   <option value="iphone">iPhone 16 Pro (393 × 852)</option>
                   <option value="pixel">Google Pixel 9 (412 × 915)</option>

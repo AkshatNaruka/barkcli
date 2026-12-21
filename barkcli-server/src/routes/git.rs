@@ -405,6 +405,7 @@ pub(crate) async fn git_commit_handler(
             Ok(())
         });
     }
+    state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "sha": commit.sha,
@@ -476,6 +477,7 @@ pub(crate) async fn git_merge_handler(
     }
     let output = barkcli_core::repo::git_merge(&root, &req.branch, req.message.as_deref())
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "branch": req.branch,

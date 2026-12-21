@@ -353,7 +353,7 @@ export function ThreadContextPopover({
 
           {branchPopoverOpen && (
             <div className="absolute left-0 top-7 z-50 w-60 rounded-xl border border-border/90 bg-[#1e1e20]/98 p-1.5 text-[11.5px] shadow-2xl backdrop-blur-md">
-              <div className="relative mb-1 flex items-center border-b border-border/60 pb-1">
+              <div className="relative mb-1 flex items-center rounded border-b border-border/60 pb-1 focus-within-ring">
                 <span className="pointer-events-none pl-1.5 pr-1 text-muted">
                   <Icon name="search" size={11} />
                 </span>
@@ -362,7 +362,7 @@ export function ThreadContextPopover({
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
                   placeholder="Search refs..."
-                  className="h-6 w-full bg-transparent text-[11px] text-text outline-none placeholder:text-muted/60"
+                  className="h-6 w-full bg-transparent text-[11px] text-text placeholder:text-muted/60"
                   autoFocus
                 />
               </div>

@@ -1,12 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+export { NativeDialog } from "@/components/NativeDialog";
 
 export const INSTALL_CLI =
   "curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install.sh | sh";
 export const MAC_DMG = "https://github.com/AkshatNaruka/barkcli/releases/latest/download/Bark.dmg";
 export const GITHUB = "https://github.com/AkshatNaruka/barkcli";
+
+export function ScrollRegion({
+  as = "pre",
+  label,
+  className = "",
+  children,
+}: {
+  as?: "pre" | "code" | "div";
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const Tag = as;
+  return (
+    <Tag
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      className={`overflow-x-auto ${className}`.trim()}
+    >
+      {children}
+    </Tag>
+  );
+}
 
 export function BarkMark({ className = "h-5 w-5" }: { className?: string }) {
   return (
@@ -30,6 +55,22 @@ export function GitHubMark({ className = "h-4 w-4" }: { className?: string }) {
 }
 
 export function SiteNav() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        toggleRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
   const links = [
     { href: "/docs", label: "Docs" },
     { href: "/features", label: "Features" },
@@ -38,21 +79,52 @@ export function SiteNav() {
   ];
   return (
     <header className="sticky top-0 z-40 border-b border-rule/70 bg-ink/85 backdrop-blur-md">
-      <nav className="mx-auto flex h-14 max-w-[1120px] items-center justify-between px-6" aria-label="Main">
-        <Link href="/" className="flex items-center gap-2 text-paper">
-          <BarkMark className="h-5 w-5 text-signal" />
-          <span className="font-mono text-[15px] font-medium tracking-tight">barkcli</span>
-        </Link>
-        <div className="flex items-center gap-1 sm:gap-2">
-          {links.map((l) => (
-            <Link key={l.href} href={l.href} className="hidden rounded-md px-3 py-1.5 text-sm text-fog transition-colors hover:text-paper sm:block">
-              {l.label}
-            </Link>
-          ))}
-          <a href={GITHUB} className="flex items-center gap-2 rounded-md border border-rule px-3 py-1.5 text-sm text-paper transition-colors hover:border-fog/60">
-            <GitHubMark />
-            <span>GitHub</span>
-          </a>
+      <nav className="mx-auto max-w-[1120px] px-6" aria-label="Main">
+        <div className="flex h-14 items-center justify-between">
+          <Link href="/" className="flex items-center gap-2 text-paper">
+            <BarkMark className="h-5 w-5 text-signal" />
+            <span className="font-mono text-[15px] font-medium tracking-tight">barkcli</span>
+          </Link>
+          <div className="flex items-center gap-1 sm:gap-2">
+            {links.map((l) => (
+              <Link key={l.href} href={l.href} className="hidden rounded-md px-3 py-1.5 text-sm text-fog transition-colors hover:text-paper sm:block">
+                {l.label}
+              </Link>
+            ))}
+            <button
+              ref={toggleRef}
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls={menuId}
+              aria-label="Toggle navigation menu"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-rule px-3 py-1.5 text-sm text-fog transition-colors hover:border-fog/60 hover:text-paper sm:hidden cursor-pointer"
+            >
+              <span>{menuOpen ? "Close" : "Menu"}</span>
+            </button>
+            <a href={GITHUB} className="flex items-center gap-2 rounded-md border border-rule px-3 py-1.5 text-sm text-paper transition-colors hover:border-fog/60">
+              <GitHubMark />
+              <span>GitHub</span>
+            </a>
+          </div>
+        </div>
+        <div
+          id={menuId}
+          hidden={!menuOpen}
+          className={menuOpen ? "border-t border-rule/70 py-3 sm:hidden" : "hidden"}
+        >
+          <div className="flex flex-col gap-1">
+            {links.map((l) => (
+              <Link
+                key={l.href}
+                href={l.href}
+                onClick={() => setMenuOpen(false)}
+                className="rounded-md px-3 py-2 text-sm text-fog transition-colors hover:bg-white/5 hover:text-paper"
+              >
+                {l.label}
+              </Link>
+            ))}
+          </div>
         </div>
       </nav>
     </header>
@@ -73,14 +145,14 @@ export function CopyCommand({ command, label }: { command: string; label: string
   }
   return (
     <div className="flex w-full items-stretch overflow-hidden rounded-lg border border-rule bg-graphite">
-      <code
-        className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap px-4 py-3 font-mono text-[13px] text-paper [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)] [&::-webkit-scrollbar]:hidden"
-        aria-label={label}
-        tabIndex={0}
+      <ScrollRegion
+        as="code"
+        label={label}
+        className="flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap px-4 py-3 font-mono text-[13px] text-paper [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)] [&::-webkit-scrollbar]:hidden"
       >
         <span className="select-none text-signal">$</span>
         <span>{command}</span>
-      </code>
+      </ScrollRegion>
       <button
         type="button"
         onClick={copy}

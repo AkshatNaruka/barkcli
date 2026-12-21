@@ -33,7 +33,7 @@ export function GlobalSettingsModal({
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-2.5 right-3.5 z-40 w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.08] transition-colors focus:outline-none"
+          className="absolute top-2.5 right-3.5 z-40 w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.08] transition-colors focus-ring"
           title="Close (Esc)"
           aria-label="Close"
         >

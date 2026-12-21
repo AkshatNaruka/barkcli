@@ -355,19 +355,20 @@ pub fn branch_scope_with_branches(
     root: &Path,
     branch: &str,
     branches: &HashSet<String>,
-) -> DiffScope {
+) -> Result<DiffScope> {
+    crate::util::git::validate_git_ref(branch)?;
     for candidate in DEFAULT_BASE_CANDIDATES {
         if candidate == branch || !branches.contains(candidate) {
             continue;
         }
         if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
-            return DiffScope::Range(format!("{base}..{branch}"));
+            return Ok(DiffScope::Range(format!("{base}..{branch}")));
         }
     }
     if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
-        return DiffScope::Range(format!("{base}..{branch}"));
+        return Ok(DiffScope::Range(format!("{base}..{branch}")));
     }
-    DiffScope::Range(format!("{branch}~1..{branch}"))
+    Ok(DiffScope::Range(format!("{branch}~1..{branch}")))
 }
 
 /// Review range for a feature branch: merge-base with the repository's base
@@ -463,15 +464,14 @@ mod tests {
     #[test]
     fn branch_scope_and_merge_base_reject_leading_hyphens() {
         let dir = std::env::temp_dir();
+        let branches = HashSet::new();
         for bad in ["--help", "--all", "--octopus"] {
+            assert!(branch_scope(&dir, bad).is_err(), "branch_scope should reject {bad}");
             assert!(
-                branch_scope(&dir, bad).is_err(),
-                "branch_scope should reject {bad}"
+                branch_scope_with_branches(&dir, bad, &branches).is_err(),
+                "branch_scope_with_branches should reject {bad}"
             );
-            assert!(
-                merge_base(&dir, bad).is_err(),
-                "merge_base should reject {bad}"
-            );
+            assert!(merge_base(&dir, bad).is_err(), "merge_base should reject {bad}");
         }
     }
 }

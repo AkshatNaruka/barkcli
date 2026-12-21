@@ -1,12 +1,16 @@
-import React, { useId } from "react";
+import React, { Suspense, lazy, useId } from "react";
 import { navigate, useRouteState } from "../lib/hashnav";
 import { Tab, TabList } from "../components/TabList";
-import { OrchestraWorkView } from "../components/OrchestraWorkView";
 import { SprintView } from "../components/SprintView";
 import { TeamView } from "../components/TeamView";
 import { RulesView } from "../components/RulesView";
 import { AgentPromptView } from "../components/AgentPromptView";
 import type { Board, Card, Sprint } from "../lib/types";
+
+// React Flow + dagre are heavy — keep them out of the entry and Agents surface initial chunk.
+const OrchestraWorkView = lazy(() =>
+  import("../components/OrchestraWorkView").then((m) => ({ default: m.OrchestraWorkView }))
+);
 
 type AgentsView = "team" | "orchestra" | "rules" | "agent" | "sprints";
 
@@ -63,7 +67,17 @@ export function AgentsSurface({
       </div>
       <div className="flex-1 min-h-0 overflow-hidden">
         {active === "team" && <TeamView boardName={boardName} />}
-        {active === "orchestra" && <OrchestraWorkView boardName={boardName} board={board} />}
+        {active === "orchestra" && (
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center text-[12px] text-muted">
+                Loading orchestration…
+              </div>
+            }
+          >
+            <OrchestraWorkView boardName={boardName} board={board} />
+          </Suspense>
+        )}
         {active === "rules" && <RulesView boardName={boardName} projectName={projectName} />}
         {active === "agent" && (
           <AgentPromptView

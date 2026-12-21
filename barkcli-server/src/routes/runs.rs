@@ -122,6 +122,7 @@ pub(crate) async fn verify_run_handler(
             let _ = state.thread_tx.send(event.clone());
         }
     }
+    state.invalidate_review_queue_current_project();
     broadcast_contribution(&state.tx, "contribution_verified", &run.id);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
@@ -194,6 +195,7 @@ pub(crate) async fn check_run_handler(
     if let Ok(events) = barkcli_core::threads::read_events(&run.card_id) {
         if let Some(event) = events.last() { let _ = state.thread_tx.send(event.clone()); }
     }
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".into());
     Ok(Json(serde_json::to_value(run).unwrap_or_default()))
 }
@@ -297,6 +299,7 @@ pub(crate) async fn merge_run_handler(
     let outcome = service
         .merge(&run_id, req.approved)
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.invalidate_review_queue_current_project();
     broadcast_contribution(&state.tx, "contribution_merged", &run_id);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::to_value(outcome).unwrap_or(serde_json::json!(null))))
@@ -374,6 +377,7 @@ pub(crate) async fn request_changes_handler(
             Some(sink),
         )
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "run": run, "comments": review.open_comments().len() })))
 }
@@ -575,6 +579,7 @@ pub(crate) async fn approve_run_handler(
                 .map_err(|e| ServerError::bad(e.to_string()))?,
         );
     }
+    state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "approved": req.approved,

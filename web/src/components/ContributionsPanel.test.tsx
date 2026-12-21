@@ -119,4 +119,25 @@ describe("ContributionsPanel", () => {
       )
     );
   });
+
+  it("renders NewContributionModal in AccessibleDialog, focuses title input, and closes on Escape", async () => {
+    api.fetchContributions.mockResolvedValue(analysis);
+    const user = userEvent.setup();
+    const { container } = render(<ContributionsPanel />);
+    await screen.findAllByText("Compress donor statistics");
+
+    const trigger = screen.getByRole("button", { name: /New/ });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Publish a contribution" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("aria-labelledby");
+    expect(container).toHaveAttribute("inert");
+    expect(screen.getByPlaceholderText("What did you learn?")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Publish a contribution" })).not.toBeInTheDocument();
+    expect(container).not.toHaveAttribute("inert");
+    expect(trigger).toHaveFocus();
+  });
 });

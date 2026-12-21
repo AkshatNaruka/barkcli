@@ -415,7 +415,7 @@ function MenuItem({
       type="button"
       role="menuitem"
       onClick={onClick}
-      className={`w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2 focus:outline-none transition-colors ${
+      className={`w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2 focus-ring-inset transition-colors ${
         danger
           ? "text-danger hover:bg-danger-soft focus:bg-danger-soft"
           : "text-text hover:bg-surface focus:bg-surface"

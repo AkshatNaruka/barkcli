@@ -401,13 +401,20 @@ pub(crate) async fn install_skills_handler(
     if source.is_empty() {
         return Err(ServerError::bad("a git URL, owner/repo, or local path is required"));
     }
-    let dir = body
+    let dir = match body
         .dir
         .map(|d| d.trim().to_string())
-        .filter(|d| !d.is_empty());
+        .filter(|d| !d.is_empty())
+    {
+        Some(sub) => Some(
+            barkcli_core::repo::normalize_relative(&sub)
+                .map_err(|_| ServerError::bad("skill directory is outside the allowed source directory"))?,
+        ),
+        None => None,
+    };
 
     let result = tokio::task::spawn_blocking(move || {
-        barkcli_core::skills::install::install_from_source(&source, dir.as_deref())
+        barkcli_core::skills::install::install_from_source_confined(&source, dir.as_deref())
     })
     .await
     .map_err(|e| ServerError::internal(e.to_string()))?
