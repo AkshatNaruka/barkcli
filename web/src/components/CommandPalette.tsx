@@ -290,7 +290,7 @@ export function CommandPalette({
   return (
     <AccessibleDialog label="Search or command" onClose={onClose} className="command-palette">
       <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-        <div className="shrink-0 px-4 pb-2 pt-3.5">
+        <div className="shrink-0 rounded-t-xl px-4 pb-2 pt-3.5 focus-within-ring">
           <input
             autoFocus
             value={query}
@@ -302,7 +302,7 @@ export function CommandPalette({
             aria-controls="command-palette-list"
             aria-autocomplete="list"
             aria-activedescendant={rows[active] ? `command-palette-row-${active}` : undefined}
-            className="w-full bg-transparent text-[15px] tracking-[-0.01em] text-text placeholder:text-muted/50 focus:outline-none"
+            className="w-full bg-transparent text-[15px] tracking-[-0.01em] text-text placeholder:text-muted/50"
           />
         </div>
 
