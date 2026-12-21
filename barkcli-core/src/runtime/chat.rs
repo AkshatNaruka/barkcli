@@ -163,7 +163,16 @@ fn extract_file_mentions(text: &str) -> Vec<String> {
 }
 
 fn compile_prompt(root: &Path, request: &ChatRequest, files: &[String]) -> Result<String> {
+    // Fast path for simple greetings/questions: skip heavy context-engine
+    // compile (board/memory/graph scan) to keep "hi" / "tell me about this
+    // project" snappy. We still include history + explicit file attachments.
+    let fast = super::intent::is_simple_question(&request.text)
+        && files.is_empty()
+        && request.text.trim().len() <= 280;
     if let Some(board_name) = request.board_name.as_deref().filter(|name| !name.trim().is_empty()) {
+        if fast {
+            return build_prompt(root, request, files);
+        }
         let card = crate::models::card::Card::new("chat", request.text.trim(), "todo");
         let mut extra = String::new();
         let history = history_prompt(&request.card_id, &request.text);

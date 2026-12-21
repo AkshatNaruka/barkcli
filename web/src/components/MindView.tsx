@@ -143,8 +143,12 @@ export function MindView({ boardName, board }: { boardName: string | null; board
     setLoading(true);
     load();
     // Live reload via WebSocket (mind sync triggers ws reload)
-    const clean = connectWs(() => load());
-    return clean;
+    let timer: number | null = null;
+    const clean = connectWs(() => {
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => { timer = null; void load(); }, 150);
+    });
+    return () => { if (timer != null) window.clearTimeout(timer); clean(); };
   }, [load]);
 
   // Replay mode: re-render on a 500ms tick so agent rows animate as a pure
