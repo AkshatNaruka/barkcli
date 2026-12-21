@@ -42,28 +42,12 @@ const DOCS = Object.keys(DOC_GLOB).map((path) => {
   return { slug: file, title: file.replace(/_/g, " ") };
 });
 
-import { isDesktop } from "./desktop";
+import { DEMO_STORE_KEY as STORE_KEY, isDemoMode } from "./demoMode";
+export { isDemoMode };
 
 async function readDoc(slug: string): Promise<string | null> {
   const entry = Object.entries(DOC_GLOB).find(([path]) => path.endsWith(`/${slug}.md`));
   return entry ? entry[1]() : null;
-}
-
-export function isDemoMode(): boolean {
-  // The desktop app has a real server. Never let a stale query string or a
-  // local-storage flag turn it into the static showcase.
-  if (isDesktop()) return false;
-  try {
-    const q = new URLSearchParams(window.location.search);
-    const flag = q.get("demo");
-    if (flag === "1") { localStorage.setItem("barkcli-demo", "1"); return true; }
-    if (flag === "0") { localStorage.removeItem("barkcli-demo"); return false; }
-    if (flag === "reset") { localStorage.removeItem(STORE_KEY); location.reload(); return true; }
-    if (localStorage.getItem("barkcli-demo") === "1") return true;
-    if (window.location.protocol === "file:") return true;
-    if (window.location.hostname.endsWith(".github.io")) return true;
-  } catch { /* non-browser env */ }
-  return false;
 }
 
 // ── Store shape ──
@@ -123,7 +107,7 @@ interface DemoStore {
   undoStack: Record<string, string[]>;
 }
 
-const STORE_KEY = "barkcli-demo-v3";
+// STORE_KEY imported as DEMO_STORE_KEY from ./demoMode
 let store: DemoStore | null = null;
 
 // Relative dates keep the demo board alive on every visit.

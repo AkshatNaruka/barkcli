@@ -30,7 +30,7 @@ export default function FeaturesPage() {
         </div>
       </section>
 
-      <main className="mx-auto max-w-6xl space-y-16 px-6 pb-28">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl space-y-16 px-6 pb-28">
         <section aria-label="All features" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {FEATURES_DATA.map((feature) => (
             <Link

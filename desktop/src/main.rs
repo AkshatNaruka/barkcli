@@ -4,13 +4,14 @@
 //! lifecycle: find the project, spawn `barkcli serve --app` on a private port,
 //! open the window when it is ready, and make sure the server dies with us.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -175,6 +176,7 @@ fn main() {
             remove_saved_project,
             forget_project,
             project_summaries,
+            available_projects,
             reveal_project,
             open_provider_login,
             open_terminal,
@@ -198,9 +200,14 @@ fn main() {
                 .title(title)
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1040.0, 680.0)
-                .title_bar_style(tauri::TitleBarStyle::Overlay)
-                .hidden_title(true)
                 .background_color(tauri::window::Color(10, 9, 8, 255));
+
+            #[cfg(target_os = "macos")]
+            {
+                window = window
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true);
+            }
 
             if let Some(saved) = geometry {
                 // Sizes and positions are logical points, matching the builder API.
@@ -813,16 +820,93 @@ fn forget_registered_project(path: &str) {
     }
 }
 
+const MAX_SUMMARY_PROJECTS: usize = 12;
+const MAX_SUMMARY_WORKERS: usize = 4;
+
+fn saved_project_names(stored: Option<&serde_json::Value>) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    if let Some(projects) = stored
+        .and_then(|state| state.get("saved_projects"))
+        .cloned()
+        .and_then(|value| serde_json::from_value::<Vec<DesktopProject>>(value).ok())
+    {
+        for project in projects {
+            names.entry(project.path).or_insert(project.name);
+        }
+    }
+    names
+}
+
+fn resolve_project_name(path: &Path, saved_names: &HashMap<String, String>) -> String {
+    saved_names
+        .get(path.to_string_lossy().as_ref())
+        .cloned()
+        .unwrap_or_else(|| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("project")
+                .to_string()
+        })
+}
+
+fn deduplicated_project_paths(current: &Path, stored: Option<&serde_json::Value>) -> Vec<PathBuf> {
+    let mut paths = vec![current.to_path_buf()];
+    // Recents keep the working set; saved projects are ones the user added on
+    // purpose, so both belong in the overview even before they are opened.
+    for key in ["recent", "saved_projects"] {
+        if let Some(projects) = stored
+            .and_then(|state| state.get(key))
+            .cloned()
+            .and_then(|value| serde_json::from_value::<Vec<DesktopProject>>(value).ok())
+        {
+            for project in projects {
+                if !project.path.trim().is_empty() {
+                    paths.push(PathBuf::from(project.path));
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut deduped = Vec::new();
+    for path in paths {
+        // The same folder reached through /tmp and /private/tmp is one project.
+        if !seen.insert(project_identity(&path.to_string_lossy())) {
+            continue;
+        }
+        deduped.push(path);
+        if deduped.len() >= MAX_SUMMARY_PROJECTS {
+            break;
+        }
+    }
+    deduped
+}
+
+fn project_is_available(path: &Path) -> bool {
+    if path.join(".board").is_dir() {
+        return true;
+    }
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let candidate = entry.path();
+            if candidate.extension().and_then(|ext| ext.to_str()) == Some("board")
+                && candidate.file_stem().and_then(|stem| stem.to_str()).is_some()
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Read only what Bark already keeps on disk for a project. This never starts
 /// a second server, so the overview stays cheap when many projects are known.
-fn summarize_project(path: &Path, current: bool) -> ProjectSummary {
+fn summarize_project(
+    path: &Path,
+    current: bool,
+    saved_names: &HashMap<String, String>,
+) -> ProjectSummary {
     // A renamed project keeps the user's label everywhere it is listed.
-    let name = stored_project_name(path.to_string_lossy().as_ref()).unwrap_or_else(|| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("project")
-            .to_string()
-    });
+    let name = resolve_project_name(path, saved_names);
     let board_dir = path.join(".board");
     let mut board_names = Vec::new();
     if let Ok(entries) = fs::read_dir(path) {
@@ -954,19 +1038,44 @@ fn latest(current: Option<i64>, candidate: Option<i64>) -> Option<i64> {
     }
 }
 
+fn parse_git_status_branch(header: &str) -> Option<String> {
+    let rest = header.strip_prefix("## ")?.trim();
+    if rest.starts_with("No commits yet on ") || rest.starts_with("Initial commit on ") {
+        return None;
+    }
+    if rest == "HEAD (no branch)" {
+        return Some("HEAD".to_string());
+    }
+    let branch = rest.split("...").next().unwrap_or(rest).trim();
+    if branch.is_empty() {
+        None
+    } else {
+        Some(branch.to_string())
+    }
+}
+
+fn parse_git_log_entry(output: &str) -> (Option<String>, Option<i64>) {
+    if let Some((ts, subject)) = output.split_once('\0') {
+        let last_commit_at = ts.trim().parse::<i64>().ok();
+        let last_commit = Some(subject.trim().to_string());
+        (last_commit, last_commit_at)
+    } else {
+        (None, None)
+    }
+}
+
 fn git_summary(path: &Path) -> Option<ProjectGitSummary> {
     if !path.join(".git").exists() {
         return None;
     }
-    let branch = git_output(path, &["rev-parse", "--abbrev-ref", "HEAD"])?;
-    let status = git_output(path, &["status", "--porcelain"]).unwrap_or_default();
-    let changes = status
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .count();
-    let last_commit = git_output(path, &["log", "-1", "--format=%s"]);
-    let last_commit_at = git_output(path, &["log", "-1", "--format=%ct"])
-        .and_then(|value| value.parse::<i64>().ok());
+    let status = git_output(path, &["status", "--porcelain=v1", "--branch"])?;
+    let mut lines = status.lines();
+    let header = lines.next()?;
+    let branch = parse_git_status_branch(header)?;
+    let changes = lines.filter(|line| !line.trim().is_empty()).count();
+    let (last_commit, last_commit_at) = git_output(path, &["log", "-1", "--format=%ct%x00%s"])
+        .map(|entry| parse_git_log_entry(&entry))
+        .unwrap_or((None, None));
     Some(ProjectGitSummary {
         branch,
         clean: changes == 0,
@@ -1004,43 +1113,94 @@ fn git_output(path: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+fn summarize_projects_parallel(
+    paths: &[PathBuf],
+    current: &Path,
+    saved_names: &HashMap<String, String>,
+) -> Vec<ProjectSummary> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let worker_count = paths.len().min(MAX_SUMMARY_WORKERS);
+    if worker_count <= 1 {
+        return paths
+            .iter()
+            .map(|path| summarize_project(path, path == current, saved_names))
+            .collect();
+    }
+    let next_index = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<ProjectSummary>>> =
+        (0..paths.len()).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..worker_count {
+            scope.spawn(|| loop {
+                let idx = next_index.fetch_add(1, Ordering::Relaxed);
+                if idx >= paths.len() {
+                    break;
+                }
+                let path = &paths[idx];
+                let summary = summarize_project(path, path == current, saved_names);
+                *results[idx].lock().unwrap() = Some(summary);
+            });
+        }
+    });
+    results
+        .into_iter()
+        .map(|slot| slot.into_inner().unwrap().expect("summary slot populated"))
+        .collect()
+}
+
+fn collect_project_summaries_with_loader(
+    current: &Path,
+    load: impl FnOnce() -> Option<serde_json::Value>,
+) -> Vec<ProjectSummary> {
+    let stored = load();
+    let paths = deduplicated_project_paths(current, stored.as_ref());
+    let saved_names = saved_project_names(stored.as_ref());
+    summarize_projects_parallel(&paths, current, &saved_names)
+}
+
+fn collect_available_projects(
+    current: &Path,
+    stored: Option<&serde_json::Value>,
+) -> Vec<DesktopProject> {
+    let paths = deduplicated_project_paths(current, stored);
+    let saved_names = saved_project_names(stored);
+    paths
+        .into_iter()
+        .filter(|path| project_is_available(path))
+        .map(|path| DesktopProject {
+            name: resolve_project_name(&path, &saved_names),
+            path: path.display().to_string(),
+        })
+        .collect()
+}
+
 #[tauri::command]
-fn project_summaries(state: State<'_, ServerState>) -> Vec<ProjectSummary> {
+async fn project_summaries(state: State<'_, ServerState>) -> Result<Vec<ProjectSummary>, String> {
     let current = {
         let runtime = state.runtime.lock().unwrap();
         runtime.project.clone()
     };
-    let mut paths = vec![current.clone()];
-    // Recents keep the working set; saved projects are ones the user added on
-    // purpose, so both belong in the overview even before they are opened.
-    let stored = load_state();
-    for key in ["recent", "saved_projects"] {
-        if let Some(projects) = stored
-            .as_ref()
-            .and_then(|state| state.get(key))
-            .cloned()
-            .and_then(|value| serde_json::from_value::<Vec<DesktopProject>>(value).ok())
-        {
-            for project in projects {
-                if !project.path.trim().is_empty() {
-                    paths.push(PathBuf::from(project.path));
-                }
-            }
-        }
-    }
-    let mut seen = HashSet::new();
-    let mut summaries = Vec::new();
-    for path in paths {
-        // The same folder reached through /tmp and /private/tmp is one project.
-        if !seen.insert(project_identity(&path.to_string_lossy())) {
-            continue;
-        }
-        if summaries.len() >= 12 {
-            break;
-        }
-        summaries.push(summarize_project(&path, path == current));
-    }
-    summaries
+    tauri::async_runtime::spawn_blocking(move || {
+        collect_project_summaries_with_loader(&current, load_state)
+    })
+    .await
+    .map_err(|error| format!("project summaries task failed: {error}"))
+}
+
+#[tauri::command]
+async fn available_projects(state: State<'_, ServerState>) -> Result<Vec<DesktopProject>, String> {
+    let current = {
+        let runtime = state.runtime.lock().unwrap();
+        runtime.project.clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let stored = load_state();
+        collect_available_projects(&current, stored.as_ref())
+    })
+    .await
+    .map_err(|error| format!("available projects task failed: {error}"))
 }
 
 #[tauri::command]
@@ -1815,5 +1975,219 @@ mod tests {
         }
         let dist = bundled_web_dist().expect("web/dist should exist for dev builds");
         assert!(dist.ends_with("web/dist"));
+    }
+
+    fn run_git_cmd(dir: &Path, args: &[&str]) {
+        let mut command = Command::new("git");
+        for key in [
+            "GIT_INDEX_FILE",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR",
+            "GIT_NAMESPACE",
+            "GIT_PREFIX",
+        ] {
+            command.env_remove(key);
+        }
+        let output = command
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("failed to execute git");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn git_summary_matches_expected_values_across_repo_states() {
+        let root = std::env::temp_dir().join(format!("bark-git-summary-{}", random_token()));
+        fs::create_dir_all(&root).unwrap();
+
+        // 1. Repository with zero commits (unborn branch) returns None,
+        // matching `git rev-parse --abbrev-ref HEAD` exit 128.
+        let unborn = root.join("unborn");
+        fs::create_dir_all(&unborn).unwrap();
+        run_git_cmd(&unborn, &["init", "-b", "main"]);
+        assert!(git_summary(&unborn).is_none());
+
+        // 2. Normal branch with a clean working tree.
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        run_git_cmd(&repo, &["init", "-b", "main"]);
+        run_git_cmd(&repo, &["config", "user.email", "test@barkcli.dev"]);
+        run_git_cmd(&repo, &["config", "user.name", "Bark Test"]);
+        fs::write(repo.join("README.md"), "hello\n").unwrap();
+        run_git_cmd(&repo, &["add", "README.md"]);
+        run_git_cmd(&repo, &["commit", "-m", "Initial commit"]);
+
+        let expected_ts = git_output(&repo, &["log", "-1", "--format=%ct"])
+            .and_then(|value| value.parse::<i64>().ok());
+        assert!(expected_ts.is_some());
+
+        let clean = git_summary(&repo).expect("clean repo summary");
+        assert_eq!(clean.branch, "main");
+        assert!(clean.clean);
+        assert_eq!(clean.changes, 0);
+        assert_eq!(clean.last_commit.as_deref(), Some("Initial commit"));
+        assert_eq!(clean.last_commit_at, expected_ts);
+
+        // 3. Dirty working tree (modified tracked file + untracked file).
+        fs::write(repo.join("README.md"), "changed\n").unwrap();
+        fs::write(repo.join("untracked.txt"), "new\n").unwrap();
+        let dirty = git_summary(&repo).expect("dirty repo summary");
+        assert_eq!(dirty.branch, "main");
+        assert!(!dirty.clean);
+        assert_eq!(dirty.changes, 2);
+        assert_eq!(dirty.last_commit.as_deref(), Some("Initial commit"));
+        assert_eq!(dirty.last_commit_at, expected_ts);
+
+        // 4. Detached HEAD.
+        run_git_cmd(&repo, &["checkout", "--", "README.md"]);
+        fs::remove_file(repo.join("untracked.txt")).unwrap();
+        run_git_cmd(&repo, &["checkout", "--detach", "HEAD"]);
+        let detached = git_summary(&repo).expect("detached HEAD summary");
+        assert_eq!(detached.branch, "HEAD");
+        assert!(detached.clean);
+        assert_eq!(detached.changes, 0);
+        assert_eq!(detached.last_commit.as_deref(), Some("Initial commit"));
+        assert_eq!(detached.last_commit_at, expected_ts);
+
+        // 5. Upstream tracking and unborn header parsing helpers.
+        assert_eq!(
+            parse_git_status_branch("## feat/async...origin/feat/async [ahead 2, behind 1]"),
+            Some("feat/async".to_string())
+        );
+        assert_eq!(parse_git_status_branch("## HEAD (no branch)"), Some("HEAD".to_string()));
+        assert_eq!(parse_git_status_branch("## No commits yet on main"), None);
+        assert_eq!(parse_git_status_branch("## Initial commit on master"), None);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn parallel_project_summaries_preserves_order_and_reads_state_once() {
+        let root = std::env::temp_dir().join(format!("bark-parallel-summaries-{}", random_token()));
+        let mut dirs = Vec::new();
+        for idx in 0..14 {
+            let dir = root.join(format!("proj-{idx:02}"));
+            fs::create_dir_all(dir.join(".board")).unwrap();
+            fs::write(
+                dir.join("dev.board"),
+                "cards:\n  - title: Task\n    column: todo\n",
+            )
+            .unwrap();
+            dirs.push(dir);
+        }
+
+        let recent: Vec<serde_json::Value> = dirs[1..8]
+            .iter()
+            .map(|dir| {
+                serde_json::json!({
+                    "name": dir.file_name().unwrap().to_str().unwrap(),
+                    "path": dir.display().to_string(),
+                })
+            })
+            .collect();
+        let saved: Vec<serde_json::Value> = dirs[6..14]
+            .iter()
+            .enumerate()
+            .map(|(offset, dir)| {
+                serde_json::json!({
+                    "name": format!("Custom {}", offset + 6),
+                    "path": dir.display().to_string(),
+                })
+            })
+            .collect();
+        let state = serde_json::json!({
+            "recent": recent,
+            "saved_projects": saved,
+        });
+
+        let read_count = AtomicUsize::new(0);
+        let summaries = collect_project_summaries_with_loader(&dirs[0], || {
+            read_count.fetch_add(1, Ordering::SeqCst);
+            Some(state.clone())
+        });
+
+        assert_eq!(read_count.load(Ordering::SeqCst), 1);
+        assert_eq!(summaries.len(), MAX_SUMMARY_PROJECTS);
+
+        let expected_paths: Vec<String> = dirs[0..MAX_SUMMARY_PROJECTS]
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect();
+        let actual_paths: Vec<String> = summaries.iter().map(|s| s.path.clone()).collect();
+        assert_eq!(actual_paths, expected_paths);
+
+        assert!(summaries[0].current);
+        assert!(summaries[1..].iter().all(|s| !s.current));
+        assert_eq!(summaries[0].name, "proj-00");
+        assert_eq!(summaries[6].name, "Custom 6");
+        assert_eq!(summaries[11].name, "Custom 11");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn available_projects_matches_project_summaries_without_git_or_board_yaml_parse() {
+        let root = std::env::temp_dir().join(format!("bark-available-{}", random_token()));
+        let with_board_dir = root.join("alpha");
+        fs::create_dir_all(with_board_dir.join(".board")).unwrap();
+
+        let with_invalid_board_file = root.join("beta");
+        fs::create_dir_all(&with_invalid_board_file).unwrap();
+        // Invalid YAML and a non-repo .git marker prove availability checks
+        // neither parse .board YAML nor require git.
+        fs::write(with_invalid_board_file.join("broken.board"), ":::invalid: [yaml").unwrap();
+        fs::write(with_invalid_board_file.join(".git"), "not-a-gitdir").unwrap();
+
+        let empty_dir = root.join("gamma");
+        fs::create_dir_all(&empty_dir).unwrap();
+
+        let missing_dir = root.join("delta-missing");
+
+        let state = serde_json::json!({
+            "recent": [
+                { "name": "alpha", "path": with_board_dir.display().to_string() },
+                { "name": "beta", "path": with_invalid_board_file.display().to_string() },
+                { "name": "gamma", "path": empty_dir.display().to_string() },
+                { "name": "delta-missing", "path": missing_dir.display().to_string() }
+            ],
+            "saved_projects": [
+                { "name": "Alpha Renamed", "path": with_board_dir.display().to_string() },
+                { "name": "Beta Custom", "path": with_invalid_board_file.display().to_string() }
+            ]
+        });
+
+        let available = collect_available_projects(&with_board_dir, Some(&state));
+        let summaries = collect_project_summaries_with_loader(&with_board_dir, || Some(state.clone()));
+
+        let expected: Vec<(String, String)> = summaries
+            .into_iter()
+            .filter(|summary| summary.available)
+            .map(|summary| (summary.name, summary.path))
+            .collect();
+        let actual: Vec<(String, String)> = available
+            .into_iter()
+            .map(|project| (project.name, project.path))
+            .collect();
+
+        assert_eq!(actual, expected);
+        assert_eq!(
+            actual,
+            vec![
+                ("Alpha Renamed".to_string(), with_board_dir.display().to_string()),
+                ("Beta Custom".to_string(), with_invalid_board_file.display().to_string()),
+            ]
+        );
+
+        let _ = fs::remove_dir_all(root);
     }
 }

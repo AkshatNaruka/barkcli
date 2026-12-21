@@ -155,6 +155,7 @@ pub(crate) async fn restore_checkpoint_handler(
     board_file::write_board(&board_name, &board)
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "ok": true, "restored": id })))
 }

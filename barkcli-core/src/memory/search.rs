@@ -238,6 +238,78 @@ pub fn cosine_similarity(a: &[String], b: &[String]) -> f32 {
     dot / (mag_a * mag_b)
 }
 
+/// Precomputed token frequency vector with cached L2 magnitude.
+#[derive(Debug, Clone, Default)]
+pub struct TermFreq {
+    counts: HashMap<String, usize>,
+    magnitude: f32,
+}
+
+impl TermFreq {
+    /// Tokenize `text` once and compute its term frequency map and L2 magnitude.
+    pub fn from_text(text: &str) -> Self {
+        let tokens = tokenize(text);
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for token in tokens {
+            *counts.entry(token).or_insert(0) += 1;
+        }
+        let magnitude = counts
+            .values()
+            .map(|&c| {
+                let cf = c as f32;
+                cf * cf
+            })
+            .sum::<f32>()
+            .sqrt();
+        Self { counts, magnitude }
+    }
+
+    /// Term frequency counts map.
+    pub fn counts(&self) -> &HashMap<String, usize> {
+        &self.counts
+    }
+
+    /// Cached L2 magnitude of the term frequency vector.
+    pub fn magnitude(&self) -> f32 {
+        self.magnitude
+    }
+
+    /// Returns `true` if this vector contains no tokens.
+    pub fn is_empty(&self) -> bool {
+        self.counts.is_empty()
+    }
+
+    /// Compute cosine similarity against another precomputed [`TermFreq`].
+    pub fn cosine_similarity(&self, other: &Self) -> f32 {
+        if self.counts.is_empty()
+            || other.counts.is_empty()
+            || self.magnitude == 0.0
+            || other.magnitude == 0.0
+        {
+            return 0.0;
+        }
+
+        let (small, large) = if self.counts.len() <= other.counts.len() {
+            (&self.counts, &other.counts)
+        } else {
+            (&other.counts, &self.counts)
+        };
+
+        let mut dot = 0.0f32;
+        for (term, &count_a) in small {
+            if let Some(&count_b) = large.get(term) {
+                dot += count_a as f32 * count_b as f32;
+            }
+        }
+
+        if dot == 0.0 {
+            return 0.0;
+        }
+
+        dot / (self.magnitude * other.magnitude)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,5 +400,30 @@ mod tests {
         let b = tokenize("foo bar baz");
         let sim = cosine_similarity(&a, &b);
         assert_eq!(sim, 0.0);
+    }
+
+    #[test]
+    fn test_term_freq_cosine_matches_pairwise() {
+        let pairs = [
+            ("hello world foo", "hello world bar"),
+            ("rust rust memory graph", "rust graph storage"),
+            ("identical content here", "identical content here"),
+            ("alpha beta", "gamma delta"),
+            ("", "non empty"),
+            ("a b c !@#", "hello world"),
+            ("", ""),
+        ];
+        for (text_a, text_b) in pairs {
+            let ta = tokenize(text_a);
+            let tb = tokenize(text_b);
+            let expected = cosine_similarity(&ta, &tb);
+            let tf_a = TermFreq::from_text(text_a);
+            let tf_b = TermFreq::from_text(text_b);
+            let actual = tf_a.cosine_similarity(&tf_b);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "mismatch for ({text_a:?}, {text_b:?}): expected {expected}, got {actual}"
+            );
+        }
     }
 }

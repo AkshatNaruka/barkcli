@@ -1,4 +1,5 @@
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import Link from "next/link";
 
 export default function ProjectsPage() {
@@ -33,14 +34,25 @@ export default function ProjectsPage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Initializing a Project</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# In your project root
-barkcli init`}</code></pre>
+        <ScrollRegion
+          as="pre"
+          label="Project initialization command"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# In your project root
+barkcli init`}</code>
+        </ScrollRegion>
         <p className="mt-3 text-sm text-white/60">Creates .board/ directory, config.json, and .gitignore entries.</p>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Team Workflow</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Team member 1
+        <ScrollRegion
+          as="pre"
+          label="Team workflow git commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Team member 1
 barkcli init
 barkcli create sprint-1
 barkcli sprint-1 add "Feature A" -p high
@@ -54,12 +66,13 @@ barkcli sprint-1 list
 barkcli sprint-1 move feature-a doing
 git add *.board
 git commit -m "Move Feature A to doing"
-git push`}</code></pre>
+git push`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Environment Variables</h2>
-        <div className="overflow-x-auto">
+        <ScrollRegion as="div" label="Environment variables table">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10">
@@ -74,7 +87,7 @@ git push`}</code></pre>
               <tr><td className="py-2 font-mono text-white/80">ANTHROPIC_API_KEY</td><td>Anthropic API key (for AI features)</td></tr>
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </section>
 
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">

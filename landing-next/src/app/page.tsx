@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Check, Copy, ArrowRight, Terminal } from "lucide-react";
 import { Footer } from "@/components/Footer";
+import { ScrollRegion } from "@/components/home/primitives";
 
 const MAC_APP_INSTALL =
   "curl -fsSL https://github.com/AkshatNaruka/barkcli/releases/latest/download/install-app.sh | sh";
@@ -51,10 +52,14 @@ function InstallBlock() {
         </button>
       </div>
       <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 backdrop-blur-sm">
-        <span className="text-signal select-none">$</span>
-        <code className="flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-paper/85 [scrollbar-width:none]">
+        <span className="text-signal select-none" aria-hidden="true">$</span>
+        <ScrollRegion
+          as="code"
+          label={tab === "app" ? "macOS app install command" : "CLI install command"}
+          className="flex-1 whitespace-nowrap font-mono text-[12px] text-paper/85 [scrollbar-width:none]"
+        >
           {cmd}
-        </code>
+        </ScrollRegion>
         <button
           type="button"
           onClick={copy}
@@ -109,44 +114,101 @@ function Shot({
 }
 
 export default function Home() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
   return (
     <div className="min-h-screen bg-ink text-paper selection:bg-signal/20">
-      {/* Nav */}
-      <nav className="fixed top-0 inset-x-0 z-50 border-b border-white/6 bg-ink/80 backdrop-blur-xl">
-        <div className="mx-auto max-w-[1240px] px-6 h-16 flex items-center justify-between gap-6">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-signal flex items-center justify-center">
-              <svg viewBox="0 0 100 100" className="w-5 h-5" fill="none" stroke="white" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M 30 25 C 42 18, 58 18, 70 25" />
-                <path d="M 30 25 C 16 27, 11 39, 12 51 C 13 60, 21 61, 27 53 C 30 48, 30 41, 30 35" />
-                <path d="M 70 25 C 84 27, 89 39, 88 51 C 87 60, 79 61, 73 53 C 70 48, 70 41, 70 35" />
-                <path d="M 30 43 C 26 56, 28 67, 35 74 C 41 79.5, 59 79.5, 65 74 C 72 67, 74 56, 70 43" />
-                <path d="M 43.5 55 C 47 52.5, 53 52.5, 56.5 55 C 55 59.5, 52 63, 50 64 C 48 63, 45 59.5, 43.5 55 Z" fill="white" stroke="none" />
-                <path d="M 50 64 L 50 70 M 44.5 70 C 47.5 72.5, 52.5 72.5, 55.5 70" strokeWidth="5" />
-              </svg>
-            </div>
-            <span className="font-semibold tracking-tight text-[17px]">bark</span>
-          </Link>
+      {/* Header & Nav */}
+      <header className="fixed top-0 inset-x-0 z-50 border-b border-white/6 bg-ink/80 backdrop-blur-xl">
+        <nav aria-label="Main" className="mx-auto max-w-[1240px] px-6">
+          <div className="h-16 flex items-center justify-between gap-6">
+            <Link href="/" className="flex items-center gap-2.5 shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-signal flex items-center justify-center">
+                <svg viewBox="0 0 100 100" className="w-5 h-5" fill="none" stroke="white" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M 30 25 C 42 18, 58 18, 70 25" />
+                  <path d="M 30 25 C 16 27, 11 39, 12 51 C 13 60, 21 61, 27 53 C 30 48, 30 41, 30 35" />
+                  <path d="M 70 25 C 84 27, 89 39, 88 51 C 87 60, 79 61, 73 53 C 70 48, 70 41, 70 35" />
+                  <path d="M 30 43 C 26 56, 28 67, 35 74 C 41 79.5, 59 79.5, 65 74 C 72 67, 74 56, 70 43" />
+                  <path d="M 43.5 55 C 47 52.5, 53 52.5, 56.5 55 C 55 59.5, 52 63, 50 64 C 48 63, 45 59.5, 43.5 55 Z" fill="white" stroke="none" />
+                  <path d="M 50 64 L 50 70 M 44.5 70 C 47.5 72.5, 52.5 72.5, 55.5 70" strokeWidth="5" />
+                </svg>
+              </div>
+              <span className="font-semibold tracking-tight text-[17px]">bark</span>
+            </Link>
 
-          <div className="hidden md:flex items-center gap-7 text-[13px] text-fog">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="hover:text-paper transition-colors">
-                {n.label}
+            <div className="hidden md:flex items-center gap-7 text-[13px] text-fog">
+              {NAV.map((n) => (
+                <a key={n.href} href={n.href} className="hover:text-paper transition-colors">
+                  {n.label}
+                </a>
+              ))}
+              <Link href="/docs" className="hover:text-paper transition-colors">Docs</Link>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                ref={menuButtonRef}
+                type="button"
+                aria-expanded={menuOpen}
+                aria-controls={menuId}
+                aria-label="Toggle navigation menu"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 text-[13px] text-fog hover:text-paper hover:border-white/30 transition-colors md:hidden cursor-pointer"
+              >
+                <span>{menuOpen ? "Close" : "Menu"}</span>
+              </button>
+              <a
+                href="#install"
+                className="inline-flex items-center gap-2 rounded-full bg-paper text-ink px-4 py-2 text-[13px] font-medium hover:bg-white transition-colors"
+              >
+                Download
               </a>
-            ))}
-            <Link href="/docs" className="hover:text-paper transition-colors">Docs</Link>
+            </div>
           </div>
 
-          <a
-            href="#install"
-            className="inline-flex items-center gap-2 rounded-full bg-paper text-ink px-4 py-2 text-[13px] font-medium hover:bg-white transition-colors"
+          <div
+            id={menuId}
+            hidden={!menuOpen}
+            className={menuOpen ? "border-t border-white/10 py-3 md:hidden" : "hidden"}
           >
-            Download
-          </a>
-        </div>
-      </nav>
+            <div className="flex flex-col gap-1 text-[14px] text-fog">
+              {NAV.map((n) => (
+                <a
+                  key={n.href}
+                  href={n.href}
+                  onClick={() => setMenuOpen(false)}
+                  className="rounded-lg px-3 py-2 hover:bg-white/5 hover:text-paper transition-colors"
+                >
+                  {n.label}
+                </a>
+              ))}
+              <Link
+                href="/docs"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-lg px-3 py-2 hover:bg-white/5 hover:text-paper transition-colors"
+              >
+                Docs
+              </Link>
+            </div>
+          </div>
+        </nav>
+      </header>
 
-      <main className="pt-16">
+      <main id="main-content" tabIndex={-1} className="pt-16">
         {/* Hero */}
         <section className="px-6 pt-20 md:pt-28 pb-10">
           <div className="mx-auto max-w-[1240px]">
@@ -288,7 +350,11 @@ export default function Home() {
                   <Terminal className="w-3.5 h-3.5 text-fog" />
                   <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-fog">MCP setup</span>
                 </div>
-                <pre className="p-4 overflow-x-auto font-mono text-[12px] leading-[1.8] text-paper/85">
+                <ScrollRegion
+                  as="pre"
+                  label="MCP server configuration JSON"
+                  className="p-4 font-mono text-[12px] leading-[1.8] text-paper/85"
+                >
 {`{
   "mcpServers": {
     "barkcli": {
@@ -297,7 +363,7 @@ export default function Home() {
     }
   }
 }`}
-                </pre>
+                </ScrollRegion>
               </div>
               <p className="mt-4 text-[12px] text-fog">
                 Project context lives in <code className="text-paper/80">project_context.md</code>. Memory, specs, and board state stay in the repo.
