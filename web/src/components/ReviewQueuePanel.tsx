@@ -3,6 +3,7 @@ import type { QueueItem, RiskTier } from "../lib/types";
 import { fetchReviewQueue } from "../lib/api";
 import { CheckChip } from "./CheckStatus";
 import { Icon } from "./Icon";
+import { EmptyState } from "./EmptyState";
 import { AccessibleDialog } from "./AccessibleDialog";
 
 interface ReviewQueuePanelProps {
@@ -81,14 +82,6 @@ export function ReviewQueueButton({
         </span>
       )}
     </button>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div className="px-4 py-12 text-center text-[11px] leading-relaxed text-muted">
-      Nothing to review. Cards in the review column will appear here.
-    </div>
   );
 }
 
@@ -218,7 +211,12 @@ export function ReviewQueuePanel({
               ))}
             </div>
           ) : sorted.length === 0 ? (
-            <EmptyState />
+            <EmptyState
+        icon="eye"
+        title="Nothing to review"
+        description="Cards in the review column will appear here."
+        compact
+      />
           ) : (
             <div>
               {sorted.map((item) => (
