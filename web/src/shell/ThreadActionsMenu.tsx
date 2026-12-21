@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useState } from "react";
 import { deleteThread, forkThread, updateThread } from "../lib/api";
 import { AccessibleDialog } from "../components/AccessibleDialog";
+import { ActionMenu } from "../components/ActionMenu";
 import { Icon } from "../components/Icon";
 import { loadFolderState, moveThreadsToFolder, createFolder } from "../lib/threadFolders";
 
@@ -64,35 +64,11 @@ export function ThreadActionsMenu({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
   const folderState = loadFolderState(boardName || "default");
   const currentFolderId = folderState.threadFolderMap[target.id] || null;
   // Threads are global across projects, so mutate against the board that
   // actually owns this thread rather than whichever project is open.
   const mutationBoard = target.board || boardName || undefined;
-
-  useEffect(() => {
-    if (dialog) return;
-    const container = menu.current;
-    container?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const down = (event: PointerEvent) => {
-      if (!container?.contains(event.target as Node)) onClose();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key, true);
-    window.addEventListener("resize", onClose);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key, true);
-      window.removeEventListener("resize", onClose);
-    };
-  }, [onClose, dialog]);
 
   const isMissingThread = (error?: string) =>
     !!error && /thread not found|not found/i.test(error);
@@ -197,40 +173,23 @@ export function ThreadActionsMenu({
 
   return (
     <>
-      {dialog === null && createPortal(
-        <div
-          ref={menu}
+      {dialog === null && (
+        <ActionMenu
+          portal
           className="thread-menu"
-          role="menu"
-          aria-label={`Actions for ${target.title}`}
+          label={`Actions for ${target.title}`}
           style={{ left, top }}
-          onKeyDown={(event) => {
-            const items = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-            );
-            const index = items.indexOf(document.activeElement as HTMLButtonElement);
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              items[(index + 1) % items.length]?.focus();
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              items[(index - 1 + items.length) % items.length]?.focus();
-            } else if (event.key === "Home") {
-              event.preventDefault();
-              items[0]?.focus();
-            } else if (event.key === "End") {
-              event.preventDefault();
-              items[items.length - 1]?.focus();
-            }
-          }}
+          onClose={onClose}
+          closeOnResize
         >
-          <button type="button" role="menuitem" disabled={busy} onClick={pin}>
+          <button type="button" role="menuitem" tabIndex={-1} disabled={busy} onClick={pin}>
             <Icon name="pin" size={14} />
             {target.pinned ? "Unpin thread" : "Pin thread"}
           </button>
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             disabled={busy}
             onClick={() => {
               setError(null);
@@ -243,6 +202,7 @@ export function ThreadActionsMenu({
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             disabled={busy}
             onClick={() => {
               setError(null);
@@ -252,16 +212,16 @@ export function ThreadActionsMenu({
             <Icon name="folder" size={14} />
             Move to folder…
           </button>
-          <button type="button" role="menuitem" disabled={busy} onClick={() => void fork()}>
+          <button type="button" role="menuitem" tabIndex={-1} disabled={busy} onClick={() => void fork()}>
             <Icon name="branch" size={14} />
             Fork thread
           </button>
-          <button type="button" role="menuitem" disabled={busy} onClick={settle}>
+          <button type="button" role="menuitem" tabIndex={-1} disabled={busy} onClick={settle}>
             <Icon name={target.settled ? "refresh" : "check"} size={14} />
             {target.settled ? "Reopen thread" : "Settle thread"}
           </button>
           <div className="thread-menu-sep" role="separator" />
-          <button type="button" role="menuitem" disabled={busy} onClick={() => void copy()}>
+          <button type="button" role="menuitem" tabIndex={-1} disabled={busy} onClick={() => void copy()}>
             <Icon name={copied ? "check" : "link"} size={14} />
             {copied ? "Link copied" : "Copy link"}
           </button>
@@ -269,6 +229,7 @@ export function ThreadActionsMenu({
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className="is-danger"
             disabled={busy}
             onClick={() => {
@@ -280,8 +241,7 @@ export function ThreadActionsMenu({
             Delete thread…
           </button>
           {error && !dialog && <p className="thread-menu-error" role="alert">{error}</p>}
-        </div>,
-        document.body
+        </ActionMenu>
       )}
 
       {dialog === "rename" && (

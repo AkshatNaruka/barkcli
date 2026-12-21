@@ -35,14 +35,6 @@ impl DiffScope {
         }
     }
 
-    fn git_arg(&self) -> String {
-        match self {
-            Self::Worktree => "HEAD".to_string(),
-            Self::Staged => "--cached".to_string(),
-            Self::Range(range) => range.clone(),
-        }
-    }
-
     /// The revision whose file contents should be read for `Range` scopes.
     fn head_rev(&self) -> Option<String> {
         match self {
@@ -260,6 +252,10 @@ fn parse_hunk_header(rest: &str) -> Option<(u32, u32)> {
 
 /// Run `git diff` for `scope` and load file contents for checks.
 pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
+    if let DiffScope::Range(range) = scope {
+        crate::util::git::validate_git_range(range)?;
+    }
+
     let mut head = match scope {
         DiffScope::Worktree => "WORKTREE".to_string(),
         DiffScope::Staged => "INDEX".to_string(),
@@ -275,14 +271,22 @@ pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
         });
     }
 
-    let output = crate::util::git::git_command()
-        .arg("-C")
+    let mut cmd = crate::util::git::git_command();
+    cmd.arg("-C")
         .arg(root)
-        .args(["diff", "-U0", "--no-color", "--find-renames"])
-        .arg(scope.git_arg())
-        .arg("--")
-        .output()
-        .context("failed to run git diff")?;
+        .args(["diff", "-U0", "--no-color", "--find-renames"]);
+    match scope {
+        DiffScope::Worktree => {
+            cmd.args(["--end-of-options", "HEAD", "--"]);
+        }
+        DiffScope::Staged => {
+            cmd.args(["--cached", "--"]);
+        }
+        DiffScope::Range(range) => {
+            cmd.args(["--end-of-options", range.as_str(), "--"]);
+        }
+    }
+    let output = cmd.output().context("failed to run git diff")?;
 
     if !output.status.success() {
         return Err(anyhow::anyhow!(
@@ -352,11 +356,12 @@ fn read_from_disk(root: &Path, path: &str) -> Option<String> {
 }
 
 fn read_from_rev(root: &Path, rev: &str, path: &str) -> Option<String> {
+    crate::util::git::validate_git_ref(rev).ok()?;
     let spec = format!("{}:{}", rev, path);
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["show", &spec])
+        .args(["show", "--end-of-options", &spec])
         .output()
         .ok()?;
     if !output.status.success() || output.stdout.len() as u64 > MAX_FILE_BYTES {
@@ -559,6 +564,25 @@ diff --git a/a.txt b/a.txt
         let set = diff_for_scope(&dir, &DiffScope::Worktree).unwrap();
         assert!(set.content("gone.txt").is_none());
         assert!(set.content("logo.png").is_none());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn diff_for_scope_rejects_leading_hyphen_ranges() {
+        let dir = temp_repo("reject_flags");
+        fs::write(dir.join("a.txt"), "one\n").unwrap();
+        commit_all(&dir, "init");
+
+        for bad in ["--help", "--all", "--no-index", "HEAD..--help"] {
+            let err = diff_for_scope(&dir, &DiffScope::Range(bad.into()))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                !err.starts_with("git diff failed"),
+                "expected validation error before spawning git for {bad:?}, got: {err}"
+            );
+        }
+
         fs::remove_dir_all(dir).ok();
     }
 }

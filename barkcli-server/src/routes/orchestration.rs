@@ -363,6 +363,7 @@ pub(crate) async fn guard_scan_handler(
 
     let scope = if let Some(branch) = req.branch.as_deref() {
         barkcli_core::guard::branch_scope(&root, branch)
+            .map_err(|e| ServerError::bad(e.to_string()))?
     } else if let Some(range) = req.range {
         barkcli_core::guard::diff::DiffScope::Range(range)
     } else if req.staged {

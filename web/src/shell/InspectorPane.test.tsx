@@ -293,23 +293,57 @@ describe("InspectorPane", () => {
 
     // Verify all 8 options in floating menu
     const menu = within(screen.getByRole("menu", { name: "Surfaces menu" }));
-    expect(menu.getByRole("button", { name: /^Browser/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Terminal/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Files/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Diff/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Evidence/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Checks/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Device/i })).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: /^Plan/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Browser/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Terminal/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Files/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Diff/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Evidence/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Checks/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Device/i })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: /^Plan/i })).toBeInTheDocument();
 
     // Clicking Browser opens Browser surface tab
-    await user.click(screen.getByRole("button", { name: /^Browser/i }));
+    await user.click(menu.getByRole("menuitem", { name: /^Browser/i }));
     expect(screen.getByRole("tab", { name: /^Browser/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Search or enter URL/i)).toBeInTheDocument();
 
-    // Close Browser tab
-    await user.click(screen.getByRole("button", { name: "Close Browser tab" }));
+    // Close Browser tab via toolbar close button outside tablist
+    const closeBrowserBtn = screen.getByRole("button", { name: "Close Browser tab" });
+    expect(tablist).not.toContainElement(closeBrowserBtn);
+    await user.click(closeBrowserBtn);
     expect(screen.queryByRole("tab", { name: /^Browser/i })).not.toBeInTheDocument();
+  });
+
+  it("supports arrow-key tab navigation, Delete to close tabs, and surfaces menu keyboard dismissal", async () => {
+    fetchTaskDiff.mockResolvedValue({ task_id: "t", branch: "", files: [], diff: "" });
+    const user = userEvent.setup();
+    render(<InspectorPane card={card} events={events} onClose={vi.fn()} />);
+
+    const planTab = screen.getByRole("tab", { name: /Plan/i });
+    const changesTab = screen.getByRole("tab", { name: /Changes/i });
+    expect(planTab).toHaveAttribute("tabindex", "0");
+    expect(changesTab).toHaveAttribute("tabindex", "-1");
+    expect(planTab.querySelector("button")).toBeNull();
+
+    planTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(changesTab).toHaveFocus();
+
+    // Delete closes the focused tab
+    await user.keyboard("{Delete}");
+    expect(screen.queryByRole("tab", { name: /Changes/i })).not.toBeInTheDocument();
+
+    // Surfaces menu arrow navigation and Escape focus restoration
+    const plusBtn = screen.getByRole("button", { name: "Open a surface" });
+    await user.click(plusBtn);
+    const browserItem = screen.getByRole("menuitem", { name: /^Browser/i });
+    const terminalItem = screen.getByRole("menuitem", { name: /^Terminal/i });
+    expect(browserItem).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(terminalItem).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Surfaces menu" })).not.toBeInTheDocument();
+    expect(plusBtn).toHaveFocus();
   });
 
   it("browser opens on the start page and walks history", async () => {
@@ -317,7 +351,7 @@ describe("InspectorPane", () => {
     const user = userEvent.setup();
     render(<InspectorPane card={card} events={events} onClose={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Open a surface" }));
-    await user.click(within(screen.getByRole("menu", { name: "Surfaces menu" })).getByRole("button", { name: /^Browser/i }));
+    await user.click(within(screen.getByRole("menu", { name: "Surfaces menu" })).getByRole("menuitem", { name: /^Browser/i }));
     // No invented default page: the start page shows until a URL is chosen.
     expect(screen.queryByTitle("Surface browser preview")).toBeNull();
     expect(screen.getByText("No preview yet")).toBeInTheDocument();
