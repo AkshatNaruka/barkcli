@@ -177,6 +177,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the available_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-available-projects",
+          "markdownDescription": "Enables the available_projects command without any pre-configured scope."
+        },
+        {
           "description": "Enables the current_project command without any pre-configured scope.",
           "type": "string",
           "const": "allow-current-project",
@@ -295,6 +301,12 @@
           "type": "string",
           "const": "allow-thread-preference-set",
           "markdownDescription": "Enables the thread_preference_set command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the available_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-available-projects",
+          "markdownDescription": "Denies the available_projects command without any pre-configured scope."
         },
         {
           "description": "Denies the current_project command without any pre-configured scope.",
