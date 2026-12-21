@@ -3,6 +3,7 @@ import type { QueueItem, RiskTier } from "../lib/types";
 import { fetchReviewQueue } from "../lib/api";
 import { CheckChip } from "./CheckStatus";
 import { Icon } from "./Icon";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface ReviewQueuePanelProps {
   open: boolean;
@@ -178,17 +179,14 @@ export function ReviewQueuePanel({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex justify-end bg-black/50 backdrop-blur-[2px]"
-      onClick={onClose}
+    <AccessibleDialog
+      variant="drawer"
+      label="Review queue"
+      onClose={onClose}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
     >
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Review queue"
-        onClick={(event) => event.stopPropagation()}
-        className="flex h-full w-full max-w-[560px] flex-col border-l border-border bg-bg shadow-2xl"
-      >
+      <aside className="flex h-full w-[560px] max-w-[100vw] flex-col border-l border-border bg-bg shadow-2xl">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/80 px-4">
           <span className="text-[12.5px] font-medium text-text">Review queue</span>
           {mustCount > 0 && (
@@ -240,6 +238,6 @@ export function ReviewQueuePanel({
           complexity, missing tests, churn, public API changes, and size.
         </div>
       </aside>
-    </div>
+    </AccessibleDialog>
   );
 }

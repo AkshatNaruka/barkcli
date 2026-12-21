@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { Suspense, lazy, useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
 import { QuietSelect } from "./components/QuietSelect";
 import type {
   Board as BoardType,
@@ -179,12 +179,13 @@ function DemoBanner() {
 }
 
 function CardHistoryModal({ cardId, entries, onClose }: { cardId: string; entries: any[]; onClose: () => void }) {
+  const titleId = useId();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border shadow-2xl max-w-md w-full mx-4 max-h-[400px] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+    <AccessibleDialog labelledBy={titleId} onClose={onClose} className="bark-dialog-frameless">
+      <div className="bg-card rounded-xl border border-border shadow-2xl w-[448px] max-w-full max-h-[400px] overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="font-semibold text-text font-mono text-sm">History: {cardId}</h3>
-          <button onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
+          <h3 id={titleId} className="font-semibold text-text font-mono text-sm">History: {cardId}</h3>
+          <button type="button" onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
         <div className="p-4 space-y-2">
           {entries.length === 0 ? (
@@ -203,7 +204,7 @@ function CardHistoryModal({ cardId, entries, onClose }: { cardId: string; entrie
           )}
         </div>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 
@@ -218,6 +219,7 @@ function ActivityModal({
   sessions: SessionEntry[];
   onClose: () => void;
 }) {
+  const titleId = useId();
   const entries = [
     ...history.map((e) => ({
       at: e.at,
@@ -236,11 +238,11 @@ function ActivityModal({
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border shadow-2xl max-w-md w-full mx-4 max-h-[500px] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+    <AccessibleDialog labelledBy={titleId} onClose={onClose} className="bark-dialog-frameless">
+      <div className="bg-card rounded-xl border border-border shadow-2xl w-[448px] max-w-full max-h-[500px] overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="font-semibold text-text text-sm">Activity: {cardId}</h3>
-          <button onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
+          <h3 id={titleId} className="font-semibold text-text text-sm">Activity: {cardId}</h3>
+          <button type="button" onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
         <div className="p-4 space-y-2">
           {entries.length === 0 ? (
@@ -263,7 +265,7 @@ function ActivityModal({
           )}
         </div>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

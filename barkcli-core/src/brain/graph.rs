@@ -317,9 +317,11 @@ impl BrainGraph {
 
         // 3. Durable Memory entries: Filter out spam session notes
         let mut id_map: HashMap<String, String> = HashMap::new();
-        let mut kept_tokens: Vec<(String, Vec<String>)> = Vec::new();
+        let mut kept_tokens: Vec<(String, usize)> = Vec::new();
+        let mut entry_tfs: Vec<Option<crate::memory::search::TermFreq>> =
+            Vec::with_capacity(store.memory.entries.len());
 
-        for entry in &store.memory.entries {
+        for (idx, entry) in store.memory.entries.iter().enumerate() {
             // STRICT FILTER: reject activity logs and blast-radius spam
             let content_lower = entry.content.to_lowercase();
             if content_lower.starts_with("session worked broadly in")
@@ -327,21 +329,25 @@ impl BrainGraph {
                 || content_lower.ends_with("session: single prompt; committed")
                 || (content_lower.contains("session:") && content_lower.contains("committed"))
             {
+                entry_tfs.push(None);
                 continue;
             }
 
-            let tokens = crate::memory::search::tokenize(&entry.content);
+            let tf = crate::memory::search::TermFreq::from_text(&entry.content);
             let mut keep = true;
-            for (keep_id, keep_tokens) in &kept_tokens {
-                if crate::memory::search::cosine_similarity(&tokens, keep_tokens) > 0.95 {
-                    id_map.insert(entry.id.clone(), keep_id.clone());
-                    keep = false;
-                    break;
+            for &(ref keep_id, keep_idx) in &kept_tokens {
+                if let Some(keep_tf) = entry_tfs[keep_idx].as_ref() {
+                    if tf.cosine_similarity(keep_tf) > 0.95 {
+                        id_map.insert(entry.id.clone(), keep_id.clone());
+                        keep = false;
+                        break;
+                    }
                 }
             }
+            entry_tfs.push(Some(tf));
 
             if keep {
-                kept_tokens.push((entry.id.clone(), tokens));
+                kept_tokens.push((entry.id.clone(), idx));
                 id_map.insert(entry.id.clone(), entry.id.clone());
 
                 let kind = if entry.tags.iter().any(|t| t == "decision") {
@@ -377,7 +383,13 @@ impl BrainGraph {
         }
 
         // 4. Build semantic relations between memories, facts, and architecture
-        relations::build_edges(&mut graph, &store.memory, &sessions, &id_map);
+        relations::build_edges_with_term_freqs(
+            &mut graph,
+            &store.memory,
+            &sessions,
+            &id_map,
+            Some(&entry_tfs),
+        );
 
         // 5. Dedup edges
         let mut edge_set: HashSet<(String, String, EdgeKind)> = HashSet::new();

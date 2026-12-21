@@ -951,7 +951,10 @@ summary.sidebar-group { cursor: pointer; }
 .surface-loading { padding: 32px; color: var(--muted); font-size: 13px; }
 .bark-dialog-scrim { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--scrim); overscroll-behavior: contain; }
 .bark-dialog-scrim.bark-drawer-scrim { align-items: stretch; justify-content: flex-start; padding: 0; }
+.bark-dialog-scrim.bark-dialog-scrim-top { align-items: flex-start; justify-content: center; padding: 9vh 16px 20px; }
+.bark-dialog-scrim.bark-dialog-scrim-drawer { align-items: stretch; justify-content: flex-end; padding: 0; }
 .bark-dialog { background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); width: min(680px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 20px; }
+.bark-dialog.bark-dialog-drawer { height: 100dvh; max-height: 100dvh; border-radius: 0; }
 .bark-dialog.bark-drawer-left {
   width: min(280px, calc(100vw - 36px));
   max-width: 100%;

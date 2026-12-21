@@ -54,15 +54,19 @@ export function BenchmarkPlayground() {
   return (
     <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-6 mt-6">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-mono text-white/40">paste `--json` output (client-side only)</span>
+        <label htmlFor="benchmark-json-input" className="text-xs font-mono text-white/40">
+          paste `--json` output (client-side only)
+        </label>
         <span className="flex gap-3">
           <button
+            type="button"
             onClick={() => navigator.clipboard?.writeText("barkcli context benchmark --json")}
             className="text-[10px] font-mono text-white/30 hover:text-white/60 transition-colors"
           >
             copy command
           </button>
           <button
+            type="button"
             onClick={() => setRaw(SAMPLE)}
             className="text-[10px] font-mono text-[#f2a93b]/70 hover:text-[#f2a93b] transition-colors"
           >
@@ -71,6 +75,7 @@ export function BenchmarkPlayground() {
         </span>
       </div>
       <textarea
+        id="benchmark-json-input"
         value={raw}
         onChange={(e) => setRaw(e.target.value)}
         placeholder='{"cold_tokens": 29402, …}'

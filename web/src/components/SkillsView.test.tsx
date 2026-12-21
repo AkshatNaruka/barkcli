@@ -76,4 +76,35 @@ describe("SkillsView", () => {
     expect(toggles[0].contains(titleBtn)).toBe(false);
     expect(titleBtn.closest('[role="button"]')).toBeNull();
   });
+
+  it("opens skill detail drawer and create modal inside AccessibleDialog with Escape dismissal", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<SkillsView />);
+
+    const mvpButton = await screen.findByRole("button", { name: "MVP Slicer" });
+    await user.click(mvpButton);
+
+    const drawer = await screen.findByRole("dialog", { name: "MVP Slicer" });
+    expect(drawer).toHaveAttribute("aria-modal", "true");
+    expect(drawer.parentElement).toHaveClass("bark-dialog-scrim-drawer");
+    expect(container).toHaveAttribute("inert");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "MVP Slicer" })).not.toBeInTheDocument();
+    expect(container).not.toHaveAttribute("inert");
+    expect(mvpButton).toHaveFocus();
+
+    const newSkillBtn = screen.getByRole("button", { name: /New skill/i });
+    await user.click(newSkillBtn);
+
+    const modal = screen.getByRole("dialog", { name: "New skill" });
+    expect(modal).toHaveAttribute("aria-modal", "true");
+    expect(modal).toHaveAttribute("aria-labelledby");
+    expect(modal.parentElement).toHaveClass("bark-dialog-scrim-top");
+    expect(container).toHaveAttribute("inert");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "New skill" })).not.toBeInTheDocument();
+    expect(newSkillBtn).toHaveFocus();
+  });
 });

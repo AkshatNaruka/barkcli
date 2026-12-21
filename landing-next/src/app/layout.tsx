@@ -248,6 +248,12 @@ export default function RootLayout({
         <meta name="msapplication-TileColor" content="#0B0C0E" />
       </head>
       <body>
+        <a
+          href="#main-content"
+          className="skip-link sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:inline-flex focus:items-center focus:rounded-full focus:border focus:border-signal/60 focus:bg-graphite focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-paper focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}

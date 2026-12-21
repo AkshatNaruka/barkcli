@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata, faqJsonLd, breadcrumbJsonLd } from "@/lib/seo";
 import { comparisons, getComparisonBySlug } from "@/lib/comparisons";
 
@@ -61,7 +62,11 @@ export default async function ComparisonPage({ params }: PageProps) {
       {/* Feature Comparison Table */}
       <div className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Feature Comparison</h2>
-        <div className="overflow-x-auto rounded-xl border border-white/10">
+        <ScrollRegion
+          as="div"
+          label={`Feature comparison between barkcli and ${comp.name}`}
+          className="rounded-xl border border-white/10"
+        >
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-white/10 bg-white/5">
@@ -80,7 +85,7 @@ export default async function ComparisonPage({ params }: PageProps) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </div>
 
       {/* Advantages */}
