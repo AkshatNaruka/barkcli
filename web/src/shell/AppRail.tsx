@@ -4,9 +4,9 @@ import { IconButton } from "../components/IconButton";
 import { SURFACES, isHouseSurface, railSequence, type Surface } from "../lib/surfaces";
 import { useTheme } from "../lib/theme";
 import {
+  availableProjects,
   isDesktop,
   isScratchPath,
-  projectSummaries,
   recentProjects,
   switchProject,
   type DesktopProject,
@@ -61,15 +61,11 @@ export function AppRail({
   useEffect(() => {
     if (!projectOpen) return;
     if (isDesktop()) {
-      // Summaries know which folders still exist, so the menu never offers a
-      // project that cannot be opened.
-      void projectSummaries().then((list) => {
+      // Check folder availability without running git or parsing board YAML,
+      // so the menu opens immediately and never offers a missing folder.
+      void availableProjects().then((list) => {
         if (list.length) {
-          setRecent(
-            list
-              .filter((project) => project.available && !isScratchPath(project.path))
-              .map((project) => ({ name: project.name, path: project.path }))
-          );
+          setRecent(list.filter((project) => !isScratchPath(project.path)));
           return;
         }
         void recentProjects().then((projects) =>

@@ -392,14 +392,14 @@ export function ThreadList({
       style={open && typeof window !== "undefined" && window.innerWidth <= 900 ? undefined : { width }}
     >
       <header className="thread-list-head">
-        <label className="thread-list-search flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg text-muted focus-within:border-accent/80 transition-colors min-w-0">
+        <label className="thread-list-search flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg text-muted focus-within:border-accent/80 focus-within-ring transition-colors min-w-0">
           <Icon name="search" size={13} className="shrink-0 text-muted-dim" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search"
             aria-label="Search threads"
-            className="w-full bg-transparent text-[12px] text-text outline-none placeholder:text-muted/60"
+            className="w-full bg-transparent text-[12px] text-text placeholder:text-muted/60"
           />
           {search && (
             <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="cursor-pointer">

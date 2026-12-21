@@ -737,42 +737,44 @@ pub(crate) async fn toolchain_handler() -> Result<Json<serde_json::Value>, Serve
 pub(crate) async fn projects_handler(
     _state: State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let current = project_root_or_cwd()
-        .canonicalize()
-        .unwrap_or_else(|_| project_root_or_cwd());
-    let mut roots = vec![current.clone()];
-    for root in read_desktop_recent_project_roots() {
-        let canonical = root.canonicalize().unwrap_or(root);
-        if !roots.iter().any(|known| known == &canonical) {
-            roots.push(canonical);
+    let projects = tokio::task::spawn_blocking(|| {
+        let current = project_root_or_cwd()
+            .canonicalize()
+            .unwrap_or_else(|_| project_root_or_cwd());
+        let mut roots = vec![current.clone()];
+        for root in read_desktop_recent_project_roots() {
+            let canonical = root.canonicalize().unwrap_or(root);
+            if !roots.iter().any(|known| known == &canonical) {
+                roots.push(canonical);
+            }
         }
-    }
-    let projects: Vec<serde_json::Value> = roots
-        .iter()
-        .map(|root| {
-            let threads = barkcli_core::threads::list_threads_in_project(root)
-                .map(|items| items.len())
-                .unwrap_or(0);
-            let boards = std::fs::read_dir(root)
-                .map(|entries| {
-                    entries
-                        .flatten()
-                        .filter(|entry| {
-                            entry.path().extension().and_then(|ext| ext.to_str()) == Some("board")
-                        })
-                        .count()
+        roots
+            .iter()
+            .map(|root| {
+                let threads = barkcli_core::threads::count_threads_in_project(root).unwrap_or(0);
+                let boards = std::fs::read_dir(root)
+                    .map(|entries| {
+                        entries
+                            .flatten()
+                            .filter(|entry| {
+                                entry.path().extension().and_then(|ext| ext.to_str()) == Some("board")
+                            })
+                            .count()
+                    })
+                    .unwrap_or(0);
+                serde_json::json!({
+                    "path": root.display().to_string(),
+                    "name": project_display_name(root),
+                    "current": root == &current,
+                    "available": root.is_dir(),
+                    "threads": threads,
+                    "boards": boards,
                 })
-                .unwrap_or(0);
-            serde_json::json!({
-                "path": root.display().to_string(),
-                "name": project_display_name(root),
-                "current": root == &current,
-                "available": root.is_dir(),
-                "threads": threads,
-                "boards": boards,
             })
-        })
-        .collect();
+            .collect::<Vec<serde_json::Value>>()
+    })
+    .await
+    .map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "projects": projects })))
 }
 
@@ -805,9 +807,13 @@ pub(crate) async fn open_file_handler(
             .map_err(|e| ServerError::internal(e.to_string()))?
             .load_run(run_id)
             .map_err(|e| ServerError::bad(format!("run not found: {e}")))?;
-        run.worktree
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| ServerError::bad("this run has no worktree"))?
+        let project_root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let wt = run
+            .worktree
+            .ok_or_else(|| ServerError::bad("this run has no worktree"))?;
+        barkcli_core::repo::validate_workspace_dir(&project_root, &wt)
+            .map_err(|e| ServerError::bad(e.to_string()))?
     } else {
         barkcli_core::repo::project_root()
             .map_err(|e| ServerError::internal(e.to_string()))?

@@ -175,11 +175,11 @@ export function ProjectSourcesModal({
       className="bark-dialog-frameless"
     >
       <div
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c0e]/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 focus:outline-none flex flex-col"
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c0e]/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 flex flex-col"
         onKeyDown={handleKeyDown}
       >
         {/* Header bar with Back button and search input */}
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-white/[0.08]">
+        <div className="flex items-center gap-2.5 rounded-t-2xl px-4 py-3 border-b border-white/[0.08] focus-within-ring">
           <button
             type="button"
             onClick={onBack || onClose}
@@ -196,7 +196,7 @@ export function ProjectSourcesModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search..."
-            className="flex-1 bg-transparent border-0 text-[13.5px] text-text placeholder:text-muted-dim focus:outline-none"
+            className="flex-1 bg-transparent border-0 text-[13.5px] text-text placeholder:text-muted-dim"
           />
           <kbd className="hidden sm:inline-block text-[10px] font-mono text-muted-dim/60 bg-white/[0.04] border border-white/5 px-1.5 py-0.5 rounded">
             Esc

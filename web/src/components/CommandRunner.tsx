@@ -197,7 +197,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-3 focus-within-ring">
             <span className="font-mono text-[11px] text-accent-text">$</span>
             <input
               ref={inputRef}
@@ -211,7 +211,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
                 }
               }}
               aria-label="Project command"
-              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-text placeholder:text-muted/55 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-text placeholder:text-muted/55"
             />
             <button
               type="button"

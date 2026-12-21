@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
+import type { Components } from "react-markdown";
+import { LazyMarkdown } from "../components/LazyMarkdown";
 import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, ProjectSnapshot } from "../lib/types";
 import { AccessibleDialog } from "../components/AccessibleDialog";
 
@@ -62,7 +61,7 @@ import { notify as desktopNotify, revealProject } from "../lib/desktop";
 import { activeChatTurn, useComposerMode } from "../lib/composer";
 import { Icon } from "../components/Icon";
 import { relativeTime, formatElapsed } from "../lib/threads";
-import { isDemoMode } from "../lib/demo";
+import { isDemoMode } from "../lib/demoMode";
 import { navigate, updateRouteState } from "../lib/hashnav";
 import { ThreadComposer } from "./ThreadComposer";
 import {
@@ -134,8 +133,6 @@ function formatErrorMessage(text: string): React.ReactNode {
   });
 }
 
-const PROSE_REMARK_PLUGINS = [remarkGfm];
-const PROSE_REHYPE_PLUGINS = [rehypeHighlight];
 const PROSE_DISALLOWED_ELEMENTS = ["img"];
 
 /** Render provider replies as readable prose and code without raw HTML or remote images. */
@@ -189,15 +186,14 @@ const Prose = React.memo(function Prose({
 
   return (
     <div className="chat-prose">
-      <ReactMarkdown
-        remarkPlugins={PROSE_REMARK_PLUGINS}
-        rehypePlugins={PROSE_REHYPE_PLUGINS}
+      <LazyMarkdown
+        gfm
         skipHtml
         disallowedElements={PROSE_DISALLOWED_ELEMENTS}
         components={components}
       >
         {text}
-      </ReactMarkdown>
+      </LazyMarkdown>
     </div>
   );
 });

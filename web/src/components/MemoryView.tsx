@@ -222,13 +222,13 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
           </div>
 
           {/* Add Memory */}
-          <div className="bg-surface border border-border rounded-lg p-3 shrink-0">
+          <div className="bg-surface border border-border rounded-lg p-3 shrink-0 focus-within-ring">
             <textarea
               aria-label="Memory content"
               value={newContent}
               onChange={e => setNewContent(e.target.value)}
               placeholder="Add a memory to preserve cross-session context..."
-              className="w-full bg-transparent text-sm text-text placeholder:text-muted resize-none focus:outline-none"
+              className="w-full bg-transparent text-sm text-text placeholder:text-muted resize-none"
               rows={2}
             />
             <div className="flex items-center gap-2 mt-2">

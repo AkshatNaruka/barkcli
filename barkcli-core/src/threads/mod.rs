@@ -1,6 +1,7 @@
 use std::fs::{create_dir_all, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use chrono::{Duration, Utc};
@@ -179,46 +180,60 @@ pub struct ThreadSummary {
     pub workspace_strategy: Option<String>,
 }
 
-/// Extract `(project_root, project_name, workspace_strategy)` from thread events and card labels,
-/// falling back to `fallback_root`.
-pub fn extract_thread_project_metadata(
-    card: Option<&Card>,
-    events: &[ThreadEvent],
-    fallback_root: Option<&std::path::Path>,
-) -> (Option<String>, Option<String>, Option<String>) {
-    let mut project_root: Option<String> = None;
-    let mut project_name: Option<String> = None;
-    let mut workspace_strategy: Option<String> = None;
+/// Persisted per-thread summary sidecar stored at `.board/threads/<slug>.meta.json`.
+/// Stores event-derived fields only; card labels and fallback roots are resolved at read time.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ThreadSummaryMeta {
+    pub event_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_event: Option<ThreadEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_strategy: Option<String>,
+    pub jsonl_len: u64,
+}
 
-    for ev in events {
-        if let Some(data) = &ev.data {
-            if project_root.is_none() {
-                project_root = data
-                    .get("project_root")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| s.to_string());
-            }
-            if project_name.is_none() {
-                project_name = data
-                    .get("project_name")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| s.to_string());
-            }
-            if workspace_strategy.is_none() {
-                workspace_strategy = data
-                    .get("workspace_strategy")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| s.to_string());
-            }
-            if project_root.is_some() && project_name.is_some() && workspace_strategy.is_some() {
-                break;
-            }
+fn apply_event_project_metadata(
+    ev: &ThreadEvent,
+    project_root: &mut Option<String>,
+    project_name: &mut Option<String>,
+    workspace_strategy: &mut Option<String>,
+) {
+    if let Some(data) = &ev.data {
+        if project_root.is_none() {
+            *project_root = data
+                .get("project_root")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string());
+        }
+        if project_name.is_none() {
+            *project_name = data
+                .get("project_name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string());
+        }
+        if workspace_strategy.is_none() {
+            *workspace_strategy = data
+                .get("workspace_strategy")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string());
         }
     }
+}
 
+fn resolve_thread_project_metadata(
+    card: Option<&Card>,
+    mut project_root: Option<String>,
+    mut project_name: Option<String>,
+    mut workspace_strategy: Option<String>,
+    fallback_root: Option<&std::path::Path>,
+) -> (Option<String>, Option<String>, Option<String>) {
     if let Some(c) = card {
         for label in &c.labels {
             if project_name.is_none() {
@@ -258,6 +273,38 @@ pub fn extract_thread_project_metadata(
     (project_root, project_name, workspace_strategy)
 }
 
+/// Extract `(project_root, project_name, workspace_strategy)` from thread events and card labels,
+/// falling back to `fallback_root`.
+pub fn extract_thread_project_metadata(
+    card: Option<&Card>,
+    events: &[ThreadEvent],
+    fallback_root: Option<&std::path::Path>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let mut project_root: Option<String> = None;
+    let mut project_name: Option<String> = None;
+    let mut workspace_strategy: Option<String> = None;
+
+    for ev in events {
+        apply_event_project_metadata(
+            ev,
+            &mut project_root,
+            &mut project_name,
+            &mut workspace_strategy,
+        );
+        if project_root.is_some() && project_name.is_some() && workspace_strategy.is_some() {
+            break;
+        }
+    }
+
+    resolve_thread_project_metadata(
+        card,
+        project_root,
+        project_name,
+        workspace_strategy,
+        fallback_root,
+    )
+}
+
 pub fn threads_dir() -> Result<PathBuf> {
     let board_dir = ensure_board_dir()?;
     let path = board_dir.join("threads");
@@ -273,16 +320,19 @@ pub fn thread_path(card_id: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.jsonl", safe_name)))
 }
 
-/// Remove a thread's conversation file and its lock sidecar. Run records are
-/// intentionally retained as audit evidence; this only deletes the transcript.
+/// Remove a thread's conversation file, its lock sidecar, and its summary sidecar.
+/// Run records are intentionally retained as audit evidence; this only deletes the transcript.
 pub fn delete_thread_file(card_id: &str) -> Result<bool> {
-    let path = thread_path(card_id)?;
+    let dir = threads_dir()?;
+    let safe_name = crate::util::slug::to_slug(card_id);
+    let path = dir.join(format!("{}.jsonl", safe_name));
     let existed = path.exists();
     if existed {
         std::fs::remove_file(&path)
             .with_context(|| format!("failed to delete thread file {:?}", path))?;
     }
     let _ = std::fs::remove_file(path.with_extension("jsonl.lock"));
+    let _ = std::fs::remove_file(dir.join(format!("{}.meta.json", safe_name)));
     Ok(existed)
 }
 
@@ -298,6 +348,7 @@ pub fn delete_thread_file_at(root: &std::path::Path, card_id: &str) -> Result<bo
             .with_context(|| format!("failed to delete thread file {:?}", path))?;
     }
     let _ = std::fs::remove_file(path.with_extension("jsonl.lock"));
+    let _ = std::fs::remove_file(dir.join(format!("{}.meta.json", safe_name)));
     Ok(existed)
 }
 
@@ -413,8 +464,126 @@ pub fn append_event_to_dir(dir: &std::path::Path, card_id: &str, event: &ThreadE
     append_event_to_dir_returning(dir, card_id, event).map(|_| ())
 }
 
+static SIDECAR_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn write_thread_summary_meta_atomic(
+    dir: &std::path::Path,
+    safe_name: &str,
+    meta: &ThreadSummaryMeta,
+) -> Result<()> {
+    let seq = SIDECAR_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = dir.join(format!(
+        ".{}.meta.json.tmp.{}.{}",
+        safe_name,
+        std::process::id(),
+        seq
+    ));
+    let meta_path = dir.join(format!("{}.meta.json", safe_name));
+    let bytes = serde_json::to_vec(meta).context("failed to serialize thread summary sidecar")?;
+    let write_res = (|| -> Result<()> {
+        let mut tmp_file = File::create(&tmp_path)
+            .with_context(|| format!("failed to create temp sidecar {:?}", tmp_path))?;
+        tmp_file
+            .write_all(&bytes)
+            .with_context(|| format!("failed to write temp sidecar {:?}", tmp_path))?;
+        drop(tmp_file);
+        std::fs::rename(&tmp_path, &meta_path).with_context(|| {
+            format!("failed to rename sidecar {:?} -> {:?}", tmp_path, meta_path)
+        })?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
+fn scan_thread_summary_from_path(
+    path: &std::path::Path,
+    expected_len: u64,
+) -> Result<(ThreadSummaryMeta, bool)> {
+    let file = File::open(path).with_context(|| format!("failed to open {:?}", path))?;
+    let mut reader = BufReader::new(file);
+    let mut buf = Vec::new();
+    let mut meta = ThreadSummaryMeta::default();
+
+    loop {
+        buf.clear();
+        let n = reader.read_until(b'\n', &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let Ok(text) = std::str::from_utf8(&buf) else {
+            continue;
+        };
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(ev) = serde_json::from_str::<ThreadEvent>(trimmed) {
+            meta.event_count += 1;
+            apply_event_project_metadata(
+                &ev,
+                &mut meta.project_root,
+                &mut meta.project_name,
+                &mut meta.workspace_strategy,
+            );
+            meta.last_event = Some(ev);
+        }
+    }
+
+    let end_len = reader
+        .get_ref()
+        .metadata()
+        .map(|m| m.len())
+        .unwrap_or(expected_len);
+    meta.jsonl_len = end_len;
+    Ok((meta, end_len == expected_len))
+}
+
+/// Read the per-thread summary sidecar for `card_id` in `dir`, validating its
+/// `jsonl_len` against the current `.jsonl` file metadata.
+///
+/// On a hit, returns in `O(1)` time without opening `<slug>.jsonl`.
+/// On a miss or length mismatch, falls back to streaming `<slug>.jsonl` and
+/// best-effort backfills `<slug>.meta.json` (ignoring write errors on read-only
+/// filesystems).
+pub fn read_thread_summary_from_dir(
+    dir: &std::path::Path,
+    card_id: &str,
+) -> Result<ThreadSummaryMeta> {
+    let safe_name = crate::util::slug::to_slug(card_id);
+    let jsonl_path = dir.join(format!("{}.jsonl", safe_name));
+    let jsonl_meta = match std::fs::metadata(&jsonl_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ThreadSummaryMeta::default());
+        }
+        Err(e) => {
+            return Err(e).with_context(|| format!("failed to stat {:?}", jsonl_path));
+        }
+    };
+    let current_len = jsonl_meta.len();
+    let meta_path = dir.join(format!("{}.meta.json", safe_name));
+
+    if let Ok(bytes) = std::fs::read(&meta_path) {
+        if let Ok(meta) = serde_json::from_slice::<ThreadSummaryMeta>(&bytes) {
+            if meta.jsonl_len == current_len {
+                return Ok(meta);
+            }
+        }
+    }
+
+    let (meta, stable) = scan_thread_summary_from_path(&jsonl_path, current_len)?;
+    if stable {
+        let _ = write_thread_summary_meta_atomic(dir, &safe_name, &meta);
+    }
+    Ok(meta)
+}
+
 /// Append under the thread file lock and return the event as persisted, with
-/// its assigned monotonic sequence number.
+/// its assigned monotonic sequence number. Also updates `<slug>.meta.json`
+/// atomically inside the same lock.
 pub fn append_event_to_dir_returning(
     dir: &std::path::Path,
     card_id: &str,
@@ -425,6 +594,7 @@ pub fn append_event_to_dir_returning(
     }
     let safe_name = crate::util::slug::to_slug(card_id);
     let path = dir.join(format!("{}.jsonl", safe_name));
+    let meta_path = dir.join(format!("{}.meta.json", safe_name));
     crate::util::lock::with_lock(&path, || {
         let mut event = event.clone();
         if event.thread_id.is_none() {
@@ -438,8 +608,55 @@ pub fn append_event_to_dir_returning(
             .append(true)
             .open(&path)
             .with_context(|| format!("failed to open thread file {:?}", path))?;
+        let prev_len = file.metadata().map(|m| m.len()).unwrap_or(0);
         let line = serde_json::to_string(&event).context("failed to serialize thread event")?;
         writeln!(file, "{}", line).context("failed to append thread event")?;
+        let new_len = file
+            .metadata()
+            .map(|m| m.len())
+            .unwrap_or(prev_len + line.len() as u64 + 1);
+
+        let updated_meta = if prev_len == 0 {
+            let mut meta = ThreadSummaryMeta {
+                event_count: 1,
+                last_event: Some(event.clone()),
+                project_root: None,
+                project_name: None,
+                workspace_strategy: None,
+                jsonl_len: new_len,
+            };
+            apply_event_project_metadata(
+                &event,
+                &mut meta.project_root,
+                &mut meta.project_name,
+                &mut meta.workspace_strategy,
+            );
+            Some(meta)
+        } else if let Some(mut existing) = std::fs::read(&meta_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<ThreadSummaryMeta>(&bytes).ok())
+            .filter(|m| m.jsonl_len == prev_len)
+        {
+            existing.event_count += 1;
+            apply_event_project_metadata(
+                &event,
+                &mut existing.project_root,
+                &mut existing.project_name,
+                &mut existing.workspace_strategy,
+            );
+            existing.last_event = Some(event.clone());
+            existing.jsonl_len = new_len;
+            Some(existing)
+        } else {
+            scan_thread_summary_from_path(&path, new_len)
+                .ok()
+                .map(|(meta, _)| meta)
+        };
+
+        if let Some(meta) = updated_meta {
+            let _ = write_thread_summary_meta_atomic(dir, &safe_name, &meta);
+        }
+
         Ok(event)
     })
 }
@@ -573,19 +790,18 @@ pub fn load_or_init_thread_at(
     Ok(events)
 }
 
-/// Thread classification with a pre-built liveness snapshot (preferred: one
-/// snapshot per board read instead of one per card).
-pub fn classify_status_group_with(
+/// Thread classification with pre-built liveness and autopilot snapshots
+/// (preferred: one snapshot of each per board read instead of one per card).
+pub fn classify_status_group_with_autopilot(
     card: &Card,
-    board_name: &str,
     live: &BoardLiveness,
+    autopilot: &crate::agent::autopilot::AutopilotState,
 ) -> String {
     let col = card.column.to_lowercase();
     if col == "done" {
         return "settled".to_string();
     }
-    let st = crate::agent::autopilot::AutopilotState::load(board_name);
-    if st.proposals.contains_key(&card.id) {
+    if autopilot.proposals.contains_key(&card.id) {
         return "needs_you".to_string();
     }
     if col == "doing" {
@@ -607,16 +823,35 @@ pub fn classify_status_group_with(
     "features".to_string()
 }
 
+/// Thread classification with a pre-built liveness snapshot (preferred: one
+/// snapshot per board read instead of one per card).
+pub fn classify_status_group_with(
+    card: &Card,
+    board_name: &str,
+    live: &BoardLiveness,
+) -> String {
+    if card.column.eq_ignore_ascii_case("done") {
+        return "settled".to_string();
+    }
+    let st = crate::agent::autopilot::AutopilotState::load(board_name);
+    classify_status_group_with_autopilot(card, live, &st)
+}
+
 /// Classify a single card (loads its own liveness snapshot).
 pub fn classify_status_group(card: &Card, board_name: &str) -> String {
     let live = BoardLiveness::load(board_name);
     classify_status_group_with(card, board_name, &live)
 }
 
-pub fn list_threads(board_name: &str) -> Result<Vec<ThreadSummary>> {
-    let board = read_board(board_name)?;
-    let live = BoardLiveness::load(board_name);
-    let default_root = crate::storage::board_dir::find_project_root().ok();
+fn list_threads_with_sources(
+    board: &crate::models::Board,
+    board_name: &str,
+    threads_dir: Option<&std::path::Path>,
+    default_root: Option<&std::path::Path>,
+    live: &BoardLiveness,
+    mut load_autopilot: impl FnMut(&str) -> crate::agent::autopilot::AutopilotState,
+) -> Vec<ThreadSummary> {
+    let autopilot = load_autopilot(board_name);
     let mut summaries = Vec::new();
     // `doctor` flags duplicate ids, but a malformed board must not leak two
     // rows with the same React key into the navigator.
@@ -625,18 +860,25 @@ pub fn list_threads(board_name: &str) -> Result<Vec<ThreadSummary>> {
         if !seen.insert(card.id.as_str()) {
             continue;
         }
-        let events = read_events(&card.id).unwrap_or_default();
-        let last_event = events.last().cloned();
-        let count = events.len();
-        let status_group = classify_status_group_with(card, board_name, &live);
+        let summary = threads_dir
+            .and_then(|d| read_thread_summary_from_dir(d, &card.id).ok())
+            .unwrap_or_default();
+        let last_event = summary.last_event;
+        let count = summary.event_count;
+        let status_group = classify_status_group_with_autopilot(card, live, &autopilot);
         let backend = card.assignee.clone().or_else(|| {
             card.labels
                 .iter()
                 .find(|l| l.starts_with("agent:"))
                 .map(|l| l.trim_start_matches("agent:").to_string())
         });
-        let (project_root, project_name, workspace_strategy) =
-            extract_thread_project_metadata(Some(card), &events, default_root.as_deref());
+        let (project_root, project_name, workspace_strategy) = resolve_thread_project_metadata(
+            Some(card),
+            summary.project_root,
+            summary.project_name,
+            summary.workspace_strategy,
+            default_root,
+        );
         summaries.push(ThreadSummary {
             id: card.id.clone(),
             title: card.title.clone(),
@@ -659,8 +901,22 @@ pub fn list_threads(board_name: &str) -> Result<Vec<ThreadSummary>> {
     }
 
     sort_thread_summaries(&mut summaries);
+    summaries
+}
 
-    Ok(summaries)
+pub fn list_threads(board_name: &str) -> Result<Vec<ThreadSummary>> {
+    let board = read_board(board_name)?;
+    let live = BoardLiveness::load(board_name);
+    let default_root = crate::storage::board_dir::find_project_root().ok();
+    let dir = threads_dir().ok();
+    Ok(list_threads_with_sources(
+        &board,
+        board_name,
+        dir.as_deref(),
+        default_root.as_deref(),
+        &live,
+        crate::agent::autopilot::AutopilotState::load,
+    ))
 }
 
 /// Sort thread summaries cleanly by pinned status, status priority, and updated_at.
@@ -713,9 +969,9 @@ pub fn list_threads_in_project(project_root: &std::path::Path) -> Result<Vec<Thr
             if !seen.insert(card.id.clone()) {
                 continue;
             }
-            let events = read_events_from_dir(&threads_dir, &card.id).unwrap_or_default();
-            let last_event = events.last().cloned();
-            let count = events.len();
+            let summary = read_thread_summary_from_dir(&threads_dir, &card.id).unwrap_or_default();
+            let last_event = summary.last_event;
+            let count = summary.event_count;
             let col = card.column.to_lowercase();
             let status_group = if col == "done" {
                 "settled".to_string()
@@ -736,7 +992,13 @@ pub fn list_threads_in_project(project_root: &std::path::Path) -> Result<Vec<Thr
                     .map(|l| l.trim_start_matches("agent:").to_string())
             });
             let (project_root_str, project_name, workspace_strategy) =
-                extract_thread_project_metadata(Some(card), &events, Some(project_root));
+                resolve_thread_project_metadata(
+                    Some(card),
+                    summary.project_root,
+                    summary.project_name,
+                    summary.workspace_strategy,
+                    Some(project_root),
+                );
             summaries.push(ThreadSummary {
                 id: card.id.clone(),
                 title: card.title.clone(),
@@ -758,6 +1020,36 @@ pub fn list_threads_in_project(project_root: &std::path::Path) -> Result<Vec<Thr
 
     sort_thread_summaries(&mut summaries);
     Ok(summaries)
+}
+
+/// Count unique thread cards across `.board` files inside `project_root` without
+/// opening any `.jsonl` transcript files or `.board/threads/` directory.
+pub fn count_threads_in_project(project_root: &std::path::Path) -> Result<usize> {
+    let mut board_paths = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(project_root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("board") {
+                board_paths.push(path);
+            }
+        }
+    }
+    board_paths.sort();
+
+    let mut seen = std::collections::HashSet::new();
+    for bp in board_paths {
+        let Ok(content) = std::fs::read_to_string(&bp) else {
+            continue;
+        };
+        let Ok(board) = serde_yaml::from_str::<crate::models::Board>(&content) else {
+            continue;
+        };
+        for card in &board.cards {
+            seen.insert(card.id.clone());
+        }
+    }
+
+    Ok(seen.len())
 }
 
 #[cfg(test)]
@@ -1068,5 +1360,330 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_written_on_append_and_matches_full_event_replay() {
+        let dir = std::env::temp_dir().join(format!("bark_test_sidecar_eq_{}", uuid::Uuid::new_v4()));
+        let card_id = "card-sidecar-eq";
+
+        let ev1 = ThreadEvent::new(
+            card_id,
+            ThreadEventKind::User,
+            "alice",
+            "first event",
+            Some(serde_json::json!({
+                "project_root": "/tmp/first-root",
+                "workspace_strategy": "worktree"
+            })),
+        );
+        let ev2 = ThreadEvent::new(
+            card_id,
+            ThreadEventKind::Assistant,
+            "agent",
+            "second event",
+            Some(serde_json::json!({
+                "project_root": "/tmp/second-root-ignored",
+                "project_name": "FirstNamedProject",
+                "workspace_strategy": "scratch"
+            })),
+        );
+        let ev3 = ThreadEvent::new(
+            card_id,
+            ThreadEventKind::RunCompleted,
+            "agent",
+            "done",
+            None,
+        );
+
+        append_event_to_dir_returning(&dir, card_id, &ev1).unwrap();
+        append_event_to_dir_returning(&dir, card_id, &ev2).unwrap();
+        let p3 = append_event_to_dir_returning(&dir, card_id, &ev3).unwrap();
+
+        let slug = crate::util::slug::to_slug(card_id);
+        let jsonl_path = dir.join(format!("{}.jsonl", slug));
+        let meta_path = dir.join(format!("{}.meta.json", slug));
+        assert!(meta_path.exists(), "sidecar .meta.json should be created on append");
+
+        let summary = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        let events = read_events_from_dir(&dir, card_id).unwrap();
+        assert_eq!(summary.event_count, events.len());
+        assert_eq!(summary.event_count, 3);
+        assert_eq!(summary.jsonl_len, std::fs::metadata(&jsonl_path).unwrap().len());
+        assert_eq!(summary.last_event.as_ref().unwrap().id, p3.id);
+        assert_eq!(summary.last_event.as_ref().unwrap().seq, 3);
+        assert_eq!(summary.project_root.as_deref(), Some("/tmp/first-root"));
+        assert_eq!(summary.project_name.as_deref(), Some("FirstNamedProject"));
+        assert_eq!(summary.workspace_strategy.as_deref(), Some("worktree"));
+
+        let mut card = Card::new(card_id, "Sidecar Test", "doing");
+        card.labels = vec!["project:LabelProject".into(), "workspace:root".into()];
+        let fallback = std::path::Path::new("/tmp/fallback");
+        assert_eq!(
+            resolve_thread_project_metadata(
+                Some(&card),
+                summary.project_root,
+                summary.project_name,
+                summary.workspace_strategy,
+                Some(fallback),
+            ),
+            extract_thread_project_metadata(Some(&card), &events, Some(fallback))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn warm_sidecar_read_does_not_open_jsonl() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("bark_test_sidecar_warm_{}", uuid::Uuid::new_v4()));
+        let threads_dir = root.join(".board").join("threads");
+        create_dir_all(&threads_dir).unwrap();
+
+        let card_id = "warm-card";
+        let mut board = crate::models::Board::new("Warm Board");
+        board.cards.push(Card::new(card_id, "Warm Card", "todo"));
+        std::fs::write(root.join("tasks.board"), serde_yaml::to_string(&board).unwrap()).unwrap();
+
+        let ev = ThreadEvent::new(card_id, ThreadEventKind::User, "alice", "hello warm", None);
+        let persisted = append_event_to_dir_returning(&threads_dir, card_id, &ev).unwrap();
+
+        let slug = crate::util::slug::to_slug(card_id);
+        let jsonl_path = threads_dir.join(format!("{}.jsonl", slug));
+
+        // Remove read permissions from .jsonl; stat() still works on parent dir,
+        // while File::open() would fail with PermissionDenied.
+        std::fs::set_permissions(&jsonl_path, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let summary = read_thread_summary_from_dir(&threads_dir, card_id).unwrap();
+        assert_eq!(summary.event_count, 1);
+        assert_eq!(summary.last_event.as_ref().unwrap().id, persisted.id);
+
+        let listed = list_threads_in_project(&root).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].event_count, 1);
+        assert_eq!(listed[0].last_event.as_ref().unwrap().id, persisted.id);
+
+        // Restore permissions so cleanup succeeds
+        std::fs::set_permissions(&jsonl_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sidecar_fallback_on_delete_corrupt_append_and_truncate() {
+        let dir = std::env::temp_dir().join(format!("bark_test_sidecar_rebuild_{}", uuid::Uuid::new_v4()));
+        let card_id = "rebuild-card";
+        let slug = crate::util::slug::to_slug(card_id);
+        let jsonl_path = dir.join(format!("{}.jsonl", slug));
+        let meta_path = dir.join(format!("{}.meta.json", slug));
+
+        let ev1 = ThreadEvent::new(
+            card_id,
+            ThreadEventKind::User,
+            "alice",
+            "line 1",
+            Some(serde_json::json!({ "project_name": "ProjA" })),
+        );
+        let ev2 = ThreadEvent::new(card_id, ThreadEventKind::Assistant, "bot", "line 2", None);
+        let p1 = append_event_to_dir_returning(&dir, card_id, &ev1).unwrap();
+        let p2 = append_event_to_dir_returning(&dir, card_id, &ev2).unwrap();
+
+        // 1. Delete .meta.json -> rebuilds on read
+        std::fs::remove_file(&meta_path).unwrap();
+        let s = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        assert_eq!(s.event_count, 2);
+        assert_eq!(s.last_event.as_ref().unwrap().id, p2.id);
+        assert_eq!(s.project_name.as_deref(), Some("ProjA"));
+        assert!(meta_path.exists(), "sidecar should be backfilled after miss");
+
+        // 2. Corrupt .meta.json -> rebuilds on read
+        std::fs::write(&meta_path, b"{not valid json").unwrap();
+        let s = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        assert_eq!(s.event_count, 2);
+        assert_eq!(s.last_event.as_ref().unwrap().id, p2.id);
+
+        // 3. External append to .jsonl -> jsonl_len mismatch triggers rebuild
+        let mut ev3 = ThreadEvent::new(card_id, ThreadEventKind::Log, "ext", "external line 3", None);
+        ev3.seq = 3;
+        {
+            let mut f = OpenOptions::new().append(true).open(&jsonl_path).unwrap();
+            writeln!(f, "{}", serde_json::to_string(&ev3).unwrap()).unwrap();
+        }
+        let s = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        assert_eq!(s.event_count, 3);
+        assert_eq!(s.last_event.as_ref().unwrap().id, ev3.id);
+        assert_eq!(s.jsonl_len, std::fs::metadata(&jsonl_path).unwrap().len());
+
+        // 4. External truncate of .jsonl to first line -> jsonl_len mismatch triggers rebuild
+        let first_line = format!("{}\n", serde_json::to_string(&p1).unwrap());
+        std::fs::write(&jsonl_path, &first_line).unwrap();
+        let s = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        assert_eq!(s.event_count, 1);
+        assert_eq!(s.last_event.as_ref().unwrap().id, p1.id);
+        assert_eq!(s.jsonl_len, first_line.len() as u64);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_backfill_tolerates_read_only_directory() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("bark_test_sidecar_ro_{}", uuid::Uuid::new_v4()));
+        create_dir_all(&dir).unwrap();
+        let card_id = "ro-card";
+        let slug = crate::util::slug::to_slug(card_id);
+        let jsonl_path = dir.join(format!("{}.jsonl", slug));
+        let meta_path = dir.join(format!("{}.meta.json", slug));
+
+        let ev = ThreadEvent::new(card_id, ThreadEventKind::User, "alice", "read-only test", None);
+        std::fs::write(&jsonl_path, format!("{}\n", serde_json::to_string(&ev).unwrap())).unwrap();
+
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let summary = read_thread_summary_from_dir(&dir, card_id).unwrap();
+        assert_eq!(summary.event_count, 1);
+        assert_eq!(summary.last_event.as_ref().unwrap().id, ev.id);
+        assert!(!meta_path.exists());
+
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_thread_file_at_removes_jsonl_lock_and_meta() {
+        let root = std::env::temp_dir().join(format!("bark_test_del_at_{}", uuid::Uuid::new_v4()));
+        let threads_dir = root.join(".board").join("threads");
+        let card_id = "delete-me";
+        let ev = ThreadEvent::new(card_id, ThreadEventKind::User, "alice", "bye", None);
+        append_event_to_dir_returning(&threads_dir, card_id, &ev).unwrap();
+
+        let slug = crate::util::slug::to_slug(card_id);
+        let jsonl = threads_dir.join(format!("{}.jsonl", slug));
+        let lock = threads_dir.join(format!("{}.jsonl.lock", slug));
+        let meta = threads_dir.join(format!("{}.meta.json", slug));
+        assert!(jsonl.exists());
+        assert!(lock.exists());
+        assert!(meta.exists());
+
+        assert!(delete_thread_file_at(&root, card_id).unwrap());
+        assert!(!jsonl.exists());
+        assert!(!lock.exists());
+        assert!(!meta.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn count_threads_in_project_counts_unique_cards_without_threads_dir() {
+        let root = std::env::temp_dir().join(format!("bark_test_count_proj_{}", uuid::Uuid::new_v4()));
+        create_dir_all(&root).unwrap();
+
+        let mut b1 = crate::models::Board::new("Board One");
+        b1.cards.push(Card::new("card-1", "One", "todo"));
+        b1.cards.push(Card::new("card-2", "Two", "doing"));
+        b1.cards.push(Card::new("card-2", "Two Dup", "doing"));
+        std::fs::write(root.join("alpha.board"), serde_yaml::to_string(&b1).unwrap()).unwrap();
+
+        let mut b2 = crate::models::Board::new("Board Two");
+        b2.cards.push(Card::new("card-2", "Two Cross-Board Dup", "todo"));
+        b2.cards.push(Card::new("card-3", "Three", "done"));
+        std::fs::write(root.join("beta.board"), serde_yaml::to_string(&b2).unwrap()).unwrap();
+
+        // Malformed board file should be skipped gracefully
+        std::fs::write(root.join("broken.board"), "not: [valid: yaml").unwrap();
+
+        assert!(!root.join(".board").join("threads").exists());
+        assert_eq!(count_threads_in_project(&root).unwrap(), 3);
+        assert_eq!(list_threads_in_project(&root).unwrap().len(), 3);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_threads_loads_autopilot_once_and_matches_full_replay() {
+        let root = std::env::temp_dir().join(format!("bark_test_list_ap_{}", uuid::Uuid::new_v4()));
+        let threads_dir = root.join(".board").join("threads");
+        create_dir_all(&threads_dir).unwrap();
+
+        let mut board = crate::models::Board::new("Tasks");
+        for i in 0..8 {
+            let cid = format!("card-{i}");
+            let col = if i % 3 == 0 { "done" } else { "todo" };
+            board.cards.push(Card::new(&cid, format!("Card {i}"), col));
+            let ev = ThreadEvent::new(
+                &cid,
+                ThreadEventKind::User,
+                "alice",
+                format!("msg {i}"),
+                Some(serde_json::json!({ "project_name": "BenchProj" })),
+            );
+            append_event_to_dir_returning(&threads_dir, &cid, &ev).unwrap();
+        }
+
+        let mut autopilot = crate::agent::autopilot::AutopilotState {
+            board_name: "tasks".to_string(),
+            ..Default::default()
+        };
+        autopilot.proposals.insert(
+            "card-1".to_string(),
+            crate::agent::autopilot::PlanProposal {
+                card_id: "card-1".to_string(),
+                card_title: "Card 1".to_string(),
+                proposed_at: Utc::now(),
+                proposed_by: "agent".to_string(),
+                requirements: Vec::new(),
+                children: Vec::new(),
+                estimated_total_effort: 1,
+                risk_level: "low".to_string(),
+                rationale: "test".to_string(),
+                summary: None,
+                research: Vec::new(),
+                risks: Vec::new(),
+                target_files: Vec::new(),
+            },
+        );
+
+        let live = BoardLiveness::default();
+        let mut load_calls = 0usize;
+        let summaries = list_threads_with_sources(
+            &board,
+            "tasks",
+            Some(&threads_dir),
+            Some(&root),
+            &live,
+            |_| {
+                load_calls += 1;
+                autopilot.clone()
+            },
+        );
+
+        assert_eq!(
+            load_calls, 1,
+            "list_threads must load AutopilotState once per board, not once per card"
+        );
+        assert_eq!(summaries.len(), 8);
+
+        let card1 = summaries.iter().find(|s| s.id == "card-1").unwrap();
+        assert_eq!(card1.status_group, "needs_you");
+
+        for s in &summaries {
+            let replayed = read_events_from_dir(&threads_dir, &s.id).unwrap();
+            let card = board.cards.iter().find(|c| c.id == s.id).unwrap();
+            let (exp_root, exp_name, exp_ws) =
+                extract_thread_project_metadata(Some(card), &replayed, Some(&root));
+            assert_eq!(s.event_count, replayed.len());
+            assert_eq!(
+                s.last_event.as_ref().map(|e| &e.id),
+                replayed.last().map(|e| &e.id)
+            );
+            assert_eq!(s.project_root, exp_root);
+            assert_eq!(s.project_name, exp_name);
+            assert_eq!(s.workspace_strategy, exp_ws);
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

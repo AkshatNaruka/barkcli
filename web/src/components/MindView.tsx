@@ -323,7 +323,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
 
         {/* Intent — one field, no heading, question as placeholder */}
         <div className="px-5 pb-3 shrink-0">
-          <div className="bg-card rounded-lg border border-border focus-within:border-accent/50 flex items-center gap-2 p-1.5 pl-3">
+          <div className="bg-card rounded-lg border border-border focus-within:border-accent/50 focus-within-ring flex items-center gap-2 p-1.5 pl-3">
             <input
               type="text"
               aria-label="Work intent"
@@ -331,7 +331,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
               onChange={e => setIntent(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submit(); }}
               placeholder="What should get done?"
-              className="flex-1 bg-transparent text-sm text-text placeholder:text-muted/70 focus:outline-none min-w-0"
+              className="flex-1 bg-transparent text-sm text-text placeholder:text-muted/70 min-w-0"
             />
             <QuietSelect
               aria-label="Work item type"

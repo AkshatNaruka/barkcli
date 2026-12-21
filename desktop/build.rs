@@ -14,6 +14,7 @@ fn main() {
             "remove_saved_project",
             "forget_project",
             "project_summaries",
+            "available_projects",
             "project_favicon",
             "reveal_project",
             "open_provider_login",

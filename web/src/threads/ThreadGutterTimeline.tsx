@@ -252,7 +252,7 @@ export function ThreadGutterTimeline({
       <div className="relative h-full w-full">
         <div
           ref={railRef}
-          className="pointer-events-auto absolute top-1/2 left-3 -translate-y-1/2 w-8 cursor-pointer focus-within:outline-none"
+          className="pointer-events-auto absolute top-1/2 left-3 -translate-y-1/2 w-8 cursor-pointer rounded focus-ring-inset"
           style={{
             height: resolveTimelineMinimapHeightStyle(turns.length),
           }}
