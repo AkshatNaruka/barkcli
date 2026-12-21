@@ -25,7 +25,8 @@ import { THEMES, ACCENT_IDS, accentLabel, accentColor, parseAppearance, shareUrl
 import { SURFACES } from "../lib/surfaces";
 import { navigate } from "../lib/hashnav";
 import { Icon, type IconName } from "./Icon";
-import { IconButton } from "./IconButton";
+import { AccessibleDialog } from "./AccessibleDialog";
+import { useIsNarrowViewport } from "../lib/useMediaQuery";
 import { ProviderIcon } from "./ProviderIcon";
 import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
 import { useProviderAuth } from "../lib/useProviderAuth";
@@ -192,10 +193,16 @@ export function SettingsView({
   initialSection?: SettingsSection;
   onClose?: () => void;
 }) {
+  const isNarrow = useIsNarrowViewport();
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [section, setSection] = useState<SettingsSection>(
     initialSection || (board ? "project" : "projects")
   );
   const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    if (!isNarrow) setNavDrawerOpen(false);
+  }, [isNarrow]);
 
   useEffect(() => {
     if (initialSection) setSection(initialSection);
@@ -737,150 +744,204 @@ export function SettingsView({
 
   const currentSection = SECTIONS.find((item) => item.id === section) || SECTIONS[0];
 
-  return (
-    <div className="settings-shell flex h-full w-full min-h-0 overflow-hidden bg-bg text-text">
-      {/* Left Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-border bg-[#141416]/95 flex flex-col h-full min-h-0 select-none">
-        {/* Sidebar Header */}
-        <div className="h-12 px-4 flex items-center justify-between border-b border-border shrink-0 bg-surface/30">
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-accent/15 text-accent-text flex items-center justify-center">
-              <Icon name="gear" size={14} />
-            </div>
-            <span className="text-[13px] font-semibold tracking-tight text-text">Settings</span>
+  const renderSidebarContent = (inDrawer: boolean) => (
+    <>
+      {/* Sidebar Header */}
+      <div className="h-12 px-4 flex items-center justify-between border-b border-border shrink-0 bg-surface/30">
+        <div className="flex items-center gap-2.5">
+          <div className="w-6 h-6 rounded-md bg-accent/15 text-accent-text flex items-center justify-center">
+            <Icon name="gear" size={14} />
           </div>
+          <span className="text-[13px] font-semibold tracking-tight text-text">Settings</span>
+        </div>
+        {inDrawer ? (
+          <button
+            type="button"
+            onClick={() => setNavDrawerOpen(false)}
+            className="bark-icon-button"
+            aria-label="Close settings sections"
+            title="Close (Esc)"
+          >
+            <Icon name="x" size={15} />
+          </button>
+        ) : (
           <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-border text-muted">
             ⌘,
           </kbd>
+        )}
+      </div>
+
+      {/* Live Search */}
+      <div className="p-3 border-b border-border/60 shrink-0">
+        <div className="relative">
+          <Icon
+            name="search"
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+          />
+          <input
+            type="text"
+            placeholder="Search settings..."
+            aria-label="Search settings"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-8 pr-7 py-1.5 text-xs bg-bg border border-border rounded-lg text-text placeholder:text-muted/60 focus:outline-none focus:border-border-strong focus:ring-1 focus:ring-accent/30 transition-all"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-text p-0.5"
+              title="Clear"
+              aria-label="Clear search"
+            >
+              <Icon name="x" size={12} />
+            </button>
+          ) : (
+            <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted/60 font-mono px-1 py-0.2 rounded border border-border/60">
+              /
+            </kbd>
+          )}
         </div>
+      </div>
 
-        {/* Live Search */}
-        <div className="p-3 border-b border-border/60">
-          <div className="relative">
-            <Icon
-              name="search"
-              size={13}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-            />
-            <input
-              type="text"
-              aria-label="Search settings"
-              placeholder="Search settings..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-7 py-1.5 text-xs bg-bg border border-border rounded-lg text-text placeholder:text-muted/60 focus:outline-none focus:border-border-strong focus:ring-1 focus:ring-accent/30 transition-all"
-            />
-            {searchQuery ? (
-              <IconButton
-                label="Clear settings search"
-                tooltip="Clear"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-text p-0.5"
-              >
-                <Icon name="x" size={12} />
-              </IconButton>
-            ) : (
-              <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted/60 font-mono px-1 py-0.2 rounded border border-border/60">
-                /
-              </kbd>
-            )}
-          </div>
-        </div>
+      {/* Navigation list */}
+      <nav
+        id={inDrawer ? "settings-sections-drawer" : undefined}
+        className="settings-nav flex-1 min-h-0 overflow-y-auto p-2 space-y-4"
+        aria-label="Settings sections"
+      >
+        {SECTION_GROUPS.map((group) => {
+          const groupItems = group.ids
+            .map((id) => SECTIONS.find((s) => s.id === id)!)
+            .filter(Boolean)
+            .filter((item) => (item.id === "project" ? Boolean(board) : true))
+            .filter((item) => {
+              if (!searchQuery.trim()) return true;
+              const q = searchQuery.toLowerCase();
+              return item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q);
+            });
 
-        {/* Navigation list */}
-        <nav
-          className="settings-nav flex-1 min-h-0 overflow-y-auto p-2 space-y-4"
-          aria-label="Settings sections"
-        >
-          {SECTION_GROUPS.map((group) => {
-            const groupItems = group.ids
-              .map((id) => SECTIONS.find((s) => s.id === id)!)
-              .filter(Boolean)
-              .filter((item) => (item.id === "project" ? Boolean(board) : true))
-              .filter((item) => {
-                if (!searchQuery.trim()) return true;
-                const q = searchQuery.toLowerCase();
-                return item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q);
-              });
+          if (groupItems.length === 0) return null;
 
-            if (groupItems.length === 0) return null;
-
-            return (
-              <div key={group.name} className="space-y-0.5">
-                <div className="px-2.5 py-1 text-[10px] font-semibold text-muted/70 uppercase tracking-wider">
-                  {group.name}
-                </div>
-                {groupItems.map((item) => {
-                  const active = section === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => setSection(item.id)}
-                      className={`group flex items-start gap-2.5 w-full px-2.5 py-2 rounded-lg text-left transition-colors ${
-                        active
-                          ? "bg-white/[0.08] text-text shadow-sm"
-                          : "text-muted hover:text-text hover:bg-white/[0.04]"
+          return (
+            <div key={group.name} className="space-y-0.5">
+              <div className="px-2.5 py-1 text-[10px] font-semibold text-muted/70 uppercase tracking-wider">
+                {group.name}
+              </div>
+              {groupItems.map((item) => {
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      setSection(item.id);
+                      if (inDrawer) setNavDrawerOpen(false);
+                    }}
+                    className={`group flex items-start gap-2.5 w-full px-2.5 py-2 rounded-lg text-left transition-colors ${
+                      active
+                        ? "bg-white/[0.08] text-text shadow-sm"
+                        : "text-muted hover:text-text hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 shrink-0 transition-colors ${
+                        active ? "text-accent-text" : "text-muted group-hover:text-text"
                       }`}
                     >
-                      <div
-                        className={`mt-0.5 shrink-0 transition-colors ${
-                          active ? "text-accent-text" : "text-muted group-hover:text-text"
+                      <Icon name={item.icon} size={15} />
+                    </div>
+                    <span className="min-w-0 flex-1">
+                      <strong
+                        className={`block text-[12.5px] leading-tight font-medium ${
+                          active ? "text-text" : "text-text/85"
                         }`}
                       >
-                        <Icon name={item.icon} size={15} />
-                      </div>
-                      <span className="min-w-0 flex-1">
-                        <strong
-                          className={`block text-[12.5px] leading-tight font-medium ${
-                            active ? "text-text" : "text-text/85"
-                          }`}
-                        >
-                          {item.label}
-                        </strong>
-                        <small className="block mt-0.5 text-[10.5px] leading-tight text-muted truncate">
-                          {item.hint}
-                        </small>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </nav>
+                        {item.label}
+                      </strong>
+                      <small className="block mt-0.5 text-[10.5px] leading-tight text-muted truncate">
+                        {item.hint}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </nav>
 
-        {/* Sidebar Footer */}
-        <div
-          className="h-10 px-3.5 border-t border-border flex items-center justify-between text-[11px] text-muted shrink-0 bg-surface/30 cursor-default"
-          title="Bark by Akshat Naruka (@probiex007) · MIT License"
+      {/* Sidebar Footer */}
+      <div
+        className="h-10 px-3.5 border-t border-border flex items-center justify-between text-[11px] text-muted shrink-0 bg-surface/30 cursor-default"
+        title="Bark by Akshat Naruka (@probiex007) · MIT License"
+      >
+        <span className="flex items-center gap-1.5 font-medium">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          v{serverVersion}
+        </span>
+        <span className="font-mono text-[10px] text-muted/60">
+          {serverBuild ? serverBuild.slice(0, 7) : "local build"}
+        </span>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="settings-shell flex h-full w-full min-h-0 overflow-hidden bg-bg text-text">
+      {/* Left Sidebar (desktop >= 768px) */}
+      {!isNarrow && (
+        <aside className="w-64 shrink-0 border-r border-border bg-[#141416]/95 flex flex-col h-full min-h-0 select-none">
+          {renderSidebarContent(false)}
+        </aside>
+      )}
+
+      {/* Slide-over drawer (narrow < 768px) */}
+      {isNarrow && navDrawerOpen && (
+        <AccessibleDialog
+          label="Settings sections"
+          onClose={() => setNavDrawerOpen(false)}
+          scrimClassName="bark-drawer-scrim"
+          className="bark-drawer-left"
         >
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            v{serverVersion}
-          </span>
-          <span className="font-mono text-[10px] text-muted/60">
-            {serverBuild ? serverBuild.slice(0, 7) : "local build"}
-          </span>
-        </div>
-      </aside>
+          <div className="flex flex-col h-full min-h-0 bg-[#141416] select-none">
+            {renderSidebarContent(true)}
+          </div>
+        </AccessibleDialog>
+      )}
 
       {/* Right Content Area */}
       <div className="flex-1 min-h-0 min-w-0 flex flex-col h-full bg-bg">
         {/* Top Header Bar */}
-        <header className="h-12 border-b border-border flex items-center justify-between px-6 shrink-0 bg-surface/30 backdrop-blur-sm pr-14">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs">
-            <span className="text-muted">Settings</span>
-            <span className="text-muted/40 font-mono">/</span>
-            <span className="text-text font-semibold">{currentSection?.label}</span>
-            {board && currentSection?.id === "project" && (
-              <>
-                <span className="text-muted/40 font-mono">/</span>
-                <span className="text-muted/80 truncate max-w-[160px]">{board.title}</span>
-              </>
+        <header className="min-h-12 border-b border-border flex flex-wrap items-center justify-between gap-2 px-3 md:px-6 py-2 shrink-0 bg-surface/30 backdrop-blur-sm pr-12 md:pr-14">
+          <div className="flex items-center gap-2 min-w-0">
+            {isNarrow && (
+              <button
+                type="button"
+                onClick={() => setNavDrawerOpen((open) => !open)}
+                aria-expanded={navDrawerOpen}
+                aria-controls="settings-sections-drawer"
+                aria-label="Settings sections"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-text hover:bg-card transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                <Icon name="menu" size={14} />
+                <span>Settings sections</span>
+              </button>
             )}
-          </nav>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 sm:gap-2 text-xs min-w-0">
+              <span className="hidden sm:inline text-muted">Settings</span>
+              <span className="hidden sm:inline text-muted/40 font-mono">/</span>
+              <span className="text-text font-semibold truncate">{currentSection?.label}</span>
+              {board && currentSection?.id === "project" && (
+                <>
+                  <span className="hidden sm:inline text-muted/40 font-mono">/</span>
+                  <span className="hidden sm:inline text-muted/80 truncate max-w-[160px]">{board.title}</span>
+                </>
+              )}
+            </nav>
+          </div>
           {savedMsg && (
             <div
               className="flex items-center gap-1.5 text-[11px] text-success font-medium bg-success-soft px-2.5 py-1 rounded-md"
@@ -893,7 +954,7 @@ export function SettingsView({
         </header>
 
         {/* Scrollable Content */}
-        <div className="settings-content flex-1 min-h-0 overflow-y-auto px-8 py-6">
+        <div className="settings-content flex-1 min-h-0 overflow-y-auto px-4 py-4 md:px-8 md:py-6">
           <div className="max-w-3xl w-full mx-auto pb-16">
             <div className="settings-content-head mb-6">
               <h2 className="text-xl font-bold tracking-tight text-text">
@@ -1534,7 +1595,6 @@ export function SettingsView({
                         checked={server.enabled}
                         onChange={() => toggleMcpServer(server.id)}
                         className="rounded border-border accent-accent h-4 w-4 cursor-pointer"
-                        aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
                         title={server.enabled ? "Disable server" : "Enable server"}
                       />
                       <div className="min-w-0">
@@ -1556,14 +1616,14 @@ export function SettingsView({
                     </div>
 
                     {!server.builtin && (
-                      <IconButton
-                        label={`Remove server ${server.name}`}
-                        tooltip="Remove server"
+                      <button
+                        type="button"
                         onClick={() => deleteMcpServer(server.id)}
                         className="text-muted hover:text-red-400 p-1.5 rounded hover:bg-white/[0.05]"
+                        title="Remove server"
                       >
                         <Icon name="trash" size={13} />
-                      </IconButton>
+                      </button>
                     )}
                   </div>
                 ))}
@@ -1675,20 +1735,19 @@ export function SettingsView({
                       <div className="flex items-center gap-2">
                         <input
                           type={visible ? "text" : "password"}
-                          aria-label={label}
                           value={val}
                           onChange={(e) => updateApiKey(id as any, e.target.value)}
                           placeholder={placeholder}
                           className="bark-input flex-1 font-mono text-xs"
                         />
-                        <IconButton
-                          label={visible ? `Hide ${label}` : `Reveal ${label}`}
-                          tooltip={visible ? "Hide key" : "Reveal key"}
+                        <button
+                          type="button"
                           onClick={() => setShowKey((prev) => ({ ...prev, [id]: !visible }))}
                           className="bark-button text-xs px-2.5 py-1.5"
+                          title={visible ? "Hide key" : "Reveal key"}
                         >
                           <Icon name={visible ? "eyeOff" : "eye"} size={13} />
-                        </IconButton>
+                        </button>
                       </div>
                     </div>
                   );
@@ -1702,10 +1761,9 @@ export function SettingsView({
             >
               <div className="p-3.5 rounded-xl border border-border bg-white/[0.02] space-y-3">
                 <div className="space-y-1 text-xs">
-                  <label htmlFor="ollama-base-endpoint" className="text-muted block">Ollama Base Endpoint</label>
+                  <span className="text-muted block">Ollama Base Endpoint</span>
                   <div className="flex items-center gap-2">
                     <input
-                      id="ollama-base-endpoint"
                       value={apiKeys.ollamaEndpoint}
                       onChange={(e) => updateApiKey("ollamaEndpoint", e.target.value)}
                       placeholder="http://127.0.0.1:11434"
@@ -1917,27 +1975,25 @@ export function SettingsView({
                       <span className="text-muted">=</span>
                       <span className="text-text">{env.value}</span>
                     </div>
-                    <IconButton
-                      label={`Remove variable ${env.key}`}
-                      tooltip="Remove variable"
+                    <button
+                      type="button"
                       onClick={() => removeEnvVar(env.key)}
                       className="text-muted hover:text-red-400 p-1"
+                      title="Remove variable"
                     >
                       <Icon name="x" size={13} />
-                    </IconButton>
+                    </button>
                   </div>
                 ))}
 
                 <div className="flex items-center gap-2 pt-1">
                   <input
-                    aria-label="Environment variable key"
                     value={newEnvKey}
                     onChange={(e) => setNewEnvKey(e.target.value)}
                     placeholder="KEY (e.g. RUST_LOG)"
                     className="bark-input flex-1 font-mono text-xs uppercase"
                   />
                   <input
-                    aria-label="Environment variable value"
                     value={newEnvVal}
                     onChange={(e) => setNewEnvVal(e.target.value)}
                     placeholder="VALUE"
@@ -2054,7 +2110,7 @@ export function SettingsView({
                 {/* Auto-sync Switch */}
                 <div className="pt-2 border-t border-border/40 flex items-center justify-between">
                   <div className="space-y-0.5">
-                    <span id="auto-sync-models-label" className="text-xs font-medium text-text block">Auto-Sync On Launch & Market Updates</span>
+                    <span className="text-xs font-medium text-text block">Auto-Sync On Launch & Market Updates</span>
                     <span className="text-[11px] text-muted block">
                       Background worker automatically checks for newly released models when Bark starts up.
                     </span>
@@ -2062,7 +2118,6 @@ export function SettingsView({
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
-                      aria-labelledby="auto-sync-models-label"
                       checked={modelSyncReport?.autoSync ?? true}
                       onChange={(e) => void handleToggleAutoSync(e.target.checked)}
                       className="sr-only peer"
@@ -2095,15 +2150,14 @@ export function SettingsView({
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-text">
                                 {p.count} models
                               </span>
-                              <IconButton
-                                label={isExpanded ? `Collapse ${p.name} models` : `Expand ${p.name} models`}
-                                tooltip={isExpanded ? "Collapse" : "Expand models"}
-                                aria-expanded={isExpanded}
+                              <button
+                                type="button"
                                 onClick={() => setExpandedProvider(isExpanded ? null : p.id)}
                                 className="text-muted hover:text-text p-1"
+                                title={isExpanded ? "Collapse" : "Expand models"}
                               >
                                 <Icon name={isExpanded ? "chevUp" : "chevDown"} size={12} />
-                              </IconButton>
+                              </button>
                             </div>
                           </div>
 
@@ -2143,14 +2197,14 @@ export function SettingsView({
                                         </span>
                                       )}
                                       {isCustom && (
-                                        <IconButton
-                                          label={`Remove custom model ${m}`}
-                                          tooltip="Remove custom model"
+                                        <button
+                                          type="button"
                                           onClick={() => void handleRemoveCustomModel(p.id, m)}
                                           className="text-muted hover:text-red-400 ml-0.5"
+                                          title="Remove custom model"
                                         >
                                           ×
-                                        </IconButton>
+                                        </button>
                                       )}
                                     </span>
                                   );
@@ -2161,7 +2215,6 @@ export function SettingsView({
                               <div className="flex items-center gap-1.5 pt-1">
                                 <input
                                   type="text"
-                                  aria-label={`Add model ID for ${p.name}`}
                                   placeholder={`Add model ID for ${p.name}…`}
                                   value={customModelInputs[p.id] ?? ""}
                                   onChange={(e) =>
@@ -2417,15 +2470,15 @@ export function SettingsView({
                         );
                       }}
                     />
-                    <IconButton
-                      label={`Remove column ${column.name}`}
-                      tooltip="Remove column"
+                    <button
+                      type="button"
                       className="bark-button is-destructive"
                       onClick={() => removeColumn(column.id)}
                       disabled={cols.length <= 1}
+                      title="Remove column"
                     >
                       <Icon name="trash" size={13} />
-                    </IconButton>
+                    </button>
                   </div>
                 ))}
               </div>

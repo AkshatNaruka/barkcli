@@ -797,8 +797,8 @@ export function SkillsView() {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="px-4 pt-4 pb-3 border-b border-border/70 shrink-0 space-y-3">
-        <div className="flex items-start justify-between gap-4">
+      <div className="px-3 md:px-4 pt-3 md:pt-4 pb-3 border-b border-border/70 shrink-0 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 md:gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <h2 className="text-[15px] font-medium text-text">Skills & Toolchain</h2>
@@ -818,9 +818,9 @@ export function SkillsView() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0 ml-auto">
+          <div className="flex items-center gap-2 flex-wrap min-w-0 max-w-full md:shrink-0 md:ml-auto">
             {viewTab !== "toolchain" && (
-              <div className="relative">
+              <div className="relative min-w-0 max-w-full flex-1 sm:flex-initial">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted/70 pointer-events-none">
                   <Icon name="search" size={12} />
                 </span>
@@ -829,7 +829,7 @@ export function SkillsView() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={viewTab === "skills_sh" ? "Search skills.sh…" : "Search skills…"}
-                  className="h-8 w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent/60"
+                  className="h-8 w-full sm:w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent/60"
                 />
               </div>
             )}
@@ -877,7 +877,7 @@ export function SkillsView() {
         </div>
 
         {/* Subsystem Tab Navigation: fixed left-aligned position */}
-        <div className="flex items-center gap-1 p-0.5 bg-card border border-border rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-0.5 bg-card border border-border rounded-lg w-fit max-w-full">
           <button
             type="button"
             onClick={() => setViewTab("installed")}

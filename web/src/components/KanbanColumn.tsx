@@ -28,7 +28,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, columns, 
 
   return (
     <div
-      className="flex flex-col bg-surface border border-border rounded-xl min-w-[250px] max-w-[340px] flex-1"
+      className="flex flex-col bg-surface border border-border rounded-xl w-full min-w-0 md:w-auto md:min-w-[250px] md:max-w-[340px] md:flex-1 shrink-0 md:shrink"
     >
       <div className="flex items-center justify-between px-4 pt-3.5 pb-2">
         <div className="flex items-center gap-2 min-w-0">
