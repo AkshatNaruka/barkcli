@@ -5,6 +5,7 @@ import { CheckChip } from "../components/CheckStatus";
 import { navigate, updateRouteState, useRouteState, type RouteState } from "../lib/hashnav";
 import type { PullRequestItem, QueueItem } from "../lib/types";
 import { Icon } from "../components/Icon";
+import { Tab, TabList } from "../components/TabList";
 import { PullRequestDetailView } from "./PullRequestDetailView";
 import { isDesktop, projectDisplayName, switchProject } from "../lib/desktop";
 
@@ -110,24 +111,20 @@ function PullRequestRow({
     <article
       className="review-pr-row"
       data-pr-number={item.number}
-      onClick={() => onSelect(item)}
-      role="button"
-      tabIndex={0}
-      aria-label={`Inspect pull request #${item.number}: ${item.title}`}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(item);
-        }
-      }}
     >
       <div className="review-pr-header">
         <div className="review-pr-title-wrap">
           <span className={`review-pr-badge ${stateCls}`}>{stateLabel}</span>
           <span className="review-pr-num">#{item.number}</span>
-          <span className="review-pr-title">{item.title}</span>
+          <button
+            type="button"
+            className="review-pr-title-btn review-pr-title"
+            onClick={() => onSelect(item)}
+          >
+            {item.title}
+          </button>
         </div>
-        <div className="review-pr-actions">
+        <div className="review-pr-actions relative z-10">
           <button
             type="button"
             className="bark-button is-primary"
@@ -401,60 +398,55 @@ export function ReviewSurface({
       </div>
 
       {/* Segmented Filter Pills */}
-      <div className="review-tabs" role="tablist" aria-label="Review filter tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "all"}
-          className={`review-tab-btn ${activeTab === "all" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("all")}
-        >
-          <span>All</span>
-          <span className="review-tab-badge">
-            {ready.length + plans.length + (prFilter === "pending" ? pendingPrs.length : prs.length)}
-          </span>
-        </button>
+      <div className="review-tabs">
+        <TabList label="Review filter tabs" className="review-tabs-list">
+          <Tab
+            selected={activeTab === "all"}
+            className={`review-tab-btn ${activeTab === "all" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("all")}
+          >
+            <span>All</span>
+            <span className="review-tab-badge">
+              {ready.length + plans.length + (prFilter === "pending" ? pendingPrs.length : prs.length)}
+            </span>
+          </Tab>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "prs"}
-          className={`review-tab-btn ${activeTab === "prs" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("prs")}
-        >
-          <Icon name="pr" size={13} />
-          <span>Merge Requests</span>
-          <span className="review-tab-badge">
-            {prFilter === "pending" ? pendingPrs.length : prs.length}
-          </span>
-        </button>
+          <Tab
+            selected={activeTab === "prs"}
+            className={`review-tab-btn ${activeTab === "prs" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("prs")}
+          >
+            <Icon name="pr" size={13} />
+            <span>Merge Requests</span>
+            <span className="review-tab-badge">
+              {prFilter === "pending" ? pendingPrs.length : prs.length}
+            </span>
+          </Tab>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "ready"}
-          className={`review-tab-btn ${activeTab === "ready" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("ready")}
-        >
-          <span>Ready to review</span>
-          <span className="review-tab-badge">{ready.length}</span>
-        </button>
+          <Tab
+            selected={activeTab === "ready"}
+            className={`review-tab-btn ${activeTab === "ready" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("ready")}
+          >
+            <span>Ready to review</span>
+            <span className="review-tab-badge">{ready.length}</span>
+          </Tab>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "plans"}
-          className={`review-tab-btn ${activeTab === "plans" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("plans")}
-        >
-          <span>Plan only</span>
-          <span className="review-tab-badge">{plans.length}</span>
-        </button>
+          <Tab
+            selected={activeTab === "plans"}
+            className={`review-tab-btn ${activeTab === "plans" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("plans")}
+          >
+            <span>Plan only</span>
+            <span className="review-tab-badge">{plans.length}</span>
+          </Tab>
+        </TabList>
 
         {prs.length > 0 && (activeTab === "all" || activeTab === "prs") && (
-          <div className="review-subfilter">
+          <div className="review-subfilter" role="group" aria-label="Merge request filter">
             <button
               type="button"
+              aria-pressed={prFilter === "pending"}
               className={`review-subfilter-btn ${prFilter === "pending" ? "is-active" : ""}`}
               onClick={() => setPrFilter("pending")}
             >
@@ -462,6 +454,7 @@ export function ReviewSurface({
             </button>
             <button
               type="button"
+              aria-pressed={prFilter === "all"}
               className={`review-subfilter-btn ${prFilter === "all" ? "is-active" : ""}`}
               onClick={() => setPrFilter("all")}
             >

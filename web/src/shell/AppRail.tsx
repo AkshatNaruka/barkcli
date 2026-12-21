@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { ActionMenu } from "../components/ActionMenu";
 import { SURFACES, isHouseSurface, railSequence, type Surface } from "../lib/surfaces";
 import { useTheme } from "../lib/theme";
 import {
@@ -55,7 +56,8 @@ export function AppRail({
   const labels = railStyle === "labels";
   const [projectOpen, setProjectOpen] = useState(false);
   const [recent, setRecent] = useState<DesktopProject[]>([]);
-  const popover = useRef<HTMLDivElement>(null);
+  const projectTriggerRef = useRef<HTMLButtonElement>(null);
+  const recentLabelId = useId();
 
   useEffect(() => {
     if (!projectOpen) return;
@@ -76,18 +78,6 @@ export function AppRail({
         );
       });
     }
-    const onPointer = (event: MouseEvent) => {
-      if (!popover.current?.contains(event.target as Node)) setProjectOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProjectOpen(false);
-    };
-    window.addEventListener("mousedown", onPointer);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
   }, [projectOpen]);
 
   const items = railSequence(railOrder, hidden)
@@ -159,6 +149,7 @@ export function AppRail({
     >
       <div className="app-rail-project">
         <button
+          ref={projectTriggerRef}
           type="button"
           className="app-rail-brand"
           aria-haspopup="menu"
@@ -177,24 +168,30 @@ export function AppRail({
         )}
 
         {projectOpen && (
-          <div ref={popover} className="app-rail-popover" role="menu" aria-label="Projects">
-            <header>
+          <ActionMenu
+            label="Projects"
+            className="app-rail-popover"
+            onClose={() => setProjectOpen(false)}
+            triggerRef={projectTriggerRef}
+          >
+            <header role="presentation">
               <img className="app-rail-appicon" src="./icon-192.png" alt="" draggable={false} />
               <div>
                 <strong>{projectName || "No project open"}</strong>
                 <small>{projectRoot || "Choose a code folder to begin"}</small>
               </div>
             </header>
-            <div className="app-rail-popover-actions">
-              <button type="button" role="menuitem" onClick={() => { setProjectOpen(false); onNew(); }}>
+            <div className="app-rail-popover-actions" role="none">
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setProjectOpen(false); onNew(); }}>
                 <Icon name="plus" size={14} /> New thread
               </button>
-              <button type="button" role="menuitem" onClick={() => { setProjectOpen(false); onAllProjects(); }}>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setProjectOpen(false); onAllProjects(); }}>
                 <Icon name="grid" size={14} /> All projects
               </button>
               <button
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 onClick={() => { setProjectOpen(false); onOpenProject(); }}
                 disabled={!isDesktop()}
                 title={isDesktop() ? "Open a code folder" : "Available in the Bark desktop app"}
@@ -203,13 +200,14 @@ export function AppRail({
               </button>
             </div>
             {recent.length > 0 && (
-              <section className="app-rail-recent">
-                <h3>Recent</h3>
+              <section className="app-rail-recent" role="group" aria-labelledby={recentLabelId}>
+                <h3 id={recentLabelId} role="presentation">Recent</h3>
                 {recent.slice(0, 6).map((project) => (
                   <button
                     key={project.path}
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className={project.path === projectRoot ? "is-current" : ""}
                     title={project.path}
                     onClick={() => void pickProject(project)}
@@ -223,7 +221,7 @@ export function AppRail({
                 ))}
               </section>
             )}
-          </div>
+          </ActionMenu>
         )}
       </div>
 
