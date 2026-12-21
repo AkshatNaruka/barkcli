@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ping, isVscode, type PingResponse } from "../lib/api";
-import { isDemoMode } from "../lib/demo";
+import { isDemoMode } from "../lib/demoMode";
 
 // ── Server liveness chip (GET /api/ping) ─────────────────────────────
 // One quiet line of chrome, like the git branch/commit chip beside it:

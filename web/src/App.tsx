@@ -29,42 +29,42 @@ import {
   type GitInfo,
 } from "./lib/api";
 import { isDesktop, isMac, onMenu, openExternalUrl, openProjectDialog, openTerminal, revealProject, switchProject } from "./lib/desktop";
-import { isDemoMode } from "./lib/demo";
+import { isDemoMode } from "./lib/demoMode";
 import { useRoute, useRouteState, navigate, updateRouteState, parseRouteState, type Route } from "./lib/hashnav";
 import { APP_COMMANDS, commandForKey } from "./lib/commands";
-import { ProjectsDashboard } from "./shell/ProjectsDashboard";
-import { ProjectHub } from "./shell/ProjectHub";
+const ProjectsDashboard = lazy(() => import("./shell/ProjectsDashboard").then((m) => ({ default: m.ProjectsDashboard })));
+const ProjectHub = lazy(() => import("./shell/ProjectHub").then((m) => ({ default: m.ProjectHub })));
 import { ProjectNavbar } from "./shell/ProjectNavbar";
 import { BoardFilters } from "./components/BoardFilters";
 import { Icon } from "./components/Icon";
-import { BoardView } from "./components/BoardView";
-import { TableView } from "./components/TableView";
-import { ListView } from "./components/ListView";
-import { SpecsView } from "./components/SpecsView";
+const BoardView = lazy(() => import("./components/BoardView").then((m) => ({ default: m.BoardView })));
+const TableView = lazy(() => import("./components/TableView").then((m) => ({ default: m.TableView })));
+const ListView = lazy(() => import("./components/ListView").then((m) => ({ default: m.ListView })));
+const SpecsView = lazy(() => import("./components/SpecsView").then((m) => ({ default: m.SpecsView })));
 import {
   ReviewQueueButton,
   ReviewQueuePanel,
 } from "./components/ReviewQueuePanel";
-import { CardForm } from "./components/CardForm";
-import { CommandPalette } from "./components/CommandPalette";
-import { QuickOpen } from "./components/QuickOpen";
-import { CommandRunner } from "./components/CommandRunner";
+const CardForm = lazy(() => import("./components/CardForm").then((m) => ({ default: m.CardForm })));
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const QuickOpen = lazy(() => import("./components/QuickOpen").then((m) => ({ default: m.QuickOpen })));
+const CommandRunner = lazy(() => import("./components/CommandRunner").then((m) => ({ default: m.CommandRunner })));
 import { ServerStatus } from "./components/ServerStatus";
 import { GlobalStatusBar } from "./components/GlobalStatusBar";
 const HistoryView = lazy(() => import("./components/HistoryView").then((m) => ({ default: m.HistoryView })));
 const SkillsView = lazy(() => import("./components/SkillsView").then((m) => ({ default: m.SkillsView })));
-import { ThreadsShell } from "./shell/ThreadsShell";
+const ThreadsShell = lazy(() => import("./shell/ThreadsShell").then((m) => ({ default: m.ThreadsShell })));
 import { AccessibleDialog } from "./components/AccessibleDialog";
 const ReviewSurface = lazy(() => import("./shell/ReviewSurface").then((module) => ({ default: module.ReviewSurface })));
 import { InspectorRail } from "./shell/InspectorRail";
 const OperationsView = lazy(() => import("./shell/OperationsView").then((m) => ({ default: m.OperationsView })));
-import { BrainSurface } from "./shell/BrainSurface";
-import { AgentsSurface } from "./shell/AgentsSurface";
+const BrainSurface = lazy(() => import("./shell/BrainSurface").then((m) => ({ default: m.BrainSurface })));
+const AgentsSurface = lazy(() => import("./shell/AgentsSurface").then((m) => ({ default: m.AgentsSurface })));
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { GlobalSettingsModal } from "./components/GlobalSettingsModal";
+const GlobalSettingsModal = lazy(() => import("./components/GlobalSettingsModal").then((m) => ({ default: m.GlobalSettingsModal })));
 import type { SettingsSection } from "./components/SettingsView";
-import { GlobalUsageModal } from "./components/GlobalUsageModal";
-import { GlobalDocsModal } from "./components/GlobalDocsModal";
+const GlobalUsageModal = lazy(() => import("./components/GlobalUsageModal").then((m) => ({ default: m.GlobalUsageModal })));
+const GlobalDocsModal = lazy(() => import("./components/GlobalDocsModal").then((m) => ({ default: m.GlobalDocsModal })));
 import { useTheme } from "./lib/theme";
 import { SURFACES, isGlobalSurface, railSequence } from "./lib/surfaces";
 import { AppRail } from "./shell/AppRail";
@@ -876,55 +876,61 @@ export function App() {
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-hidden min-w-0">
           <ErrorBoundary>
           {route === "projects" && (
-            <ProjectsDashboard
-              currentRoot={projectInfo?.root}
-              currentName={projectName || projectInfo?.name}
-              currentBoard={board}
-              currentBoardName={boardName}
-              currentBoards={boardList}
-              currentAgents={projectInfo?.counts.agents}
-              onOpenFolder={() => void handleOpenProject()}
-              onNotify={notify}
-            />
+            <Suspense fallback={<SurfaceEmpty label="Loading projects…" />}>
+              <ProjectsDashboard
+                currentRoot={projectInfo?.root}
+                currentName={projectName || projectInfo?.name}
+                currentBoard={board}
+                currentBoardName={boardName}
+                currentBoards={boardList}
+                currentAgents={projectInfo?.counts.agents}
+                onOpenFolder={() => void handleOpenProject()}
+                onNotify={notify}
+              />
+            </Suspense>
           )}
           {route === "chat" && (
-            <ThreadsShell
-              boardName={boardName}
-              projectRoot={projectInfo?.root || projectRoot || ""}
-              projectName={projectName || projectInfo?.name || null}
-              project={projectInfo}
-              projectReady={projectReady}
-              onOpenProject={() => void handleOpenProject()}
-              onConsumeSeed={() => setComposeSeed(null)}
-              boards={boardList}
-              onSwitchBoard={switchBoard}
-              onOpenPalette={() => setPaletteOpen(true)}
-              onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
-              seed={composeSeed}
-              onOpenCardForm={(card) => handleOpenForm({ card })}
-              surfacesOpen={inspectorOpen}
-              onToggleSurfaces={toggleInspector}
-              listOpen={sidebarOpen}
-              onCloseList={() => setSidebarOpen(false)}
-              listCollapsed={listCollapsed}
-            />
+            <Suspense fallback={<SurfaceEmpty label="Loading threads…" />}>
+              <ThreadsShell
+                boardName={boardName}
+                projectRoot={projectInfo?.root || projectRoot || ""}
+                projectName={projectName || projectInfo?.name || null}
+                project={projectInfo}
+                projectReady={projectReady}
+                onOpenProject={() => void handleOpenProject()}
+                onConsumeSeed={() => setComposeSeed(null)}
+                boards={boardList}
+                onSwitchBoard={switchBoard}
+                onOpenPalette={() => setPaletteOpen(true)}
+                onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
+                seed={composeSeed}
+                onOpenCardForm={(card) => handleOpenForm({ card })}
+                surfacesOpen={inspectorOpen}
+                onToggleSurfaces={toggleInspector}
+                listOpen={sidebarOpen}
+                onCloseList={() => setSidebarOpen(false)}
+                listCollapsed={listCollapsed}
+              />
+            </Suspense>
           )}
           {route === "hub" && (
-            <ProjectHub
-              projectName={projectName || projectInfo?.name || null}
-              projectRoot={projectInfo?.root || projectRoot}
-              boardName={boardName || boardList[0] || null}
-              project={projectInfo}
-              board={board}
-              boards={boardList}
-              hideHeader={true}
-              onSwitchBoard={switchBoard}
-              onOpenProject={() => void handleOpenProject()}
-              onNewThread={() => {
-                setComposeSeed({ text: "", nonce: Date.now() });
-                navigate("chat", { board: boardName || undefined });
-              }}
-            />
+            <Suspense fallback={<SurfaceEmpty label="Loading project hub…" />}>
+              <ProjectHub
+                projectName={projectName || projectInfo?.name || null}
+                projectRoot={projectInfo?.root || projectRoot}
+                boardName={boardName || boardList[0] || null}
+                project={projectInfo}
+                board={board}
+                boards={boardList}
+                hideHeader={true}
+                onSwitchBoard={switchBoard}
+                onOpenProject={() => void handleOpenProject()}
+                onNewThread={() => {
+                  setComposeSeed({ text: "", nonce: Date.now() });
+                  navigate("chat", { board: boardName || undefined });
+                }}
+              />
+            </Suspense>
           )}
 
           {route === "board" && board && (
@@ -956,18 +962,24 @@ export function App() {
           )}
 
           {route === "agents" && (
-            <AgentsSurface
-              boardName={boardName}
-              projectName={projectName || projectInfo?.name || null}
-              projectRoot={projectInfo?.root || projectRoot || ""}
-              board={board}
-              sprints={sprints}
-              onSprintChanged={() => fetchSprints(boardName || undefined).then(setSprints)}
-              onEditCard={(card) => handleOpenForm({ card })}
-            />
+            <Suspense fallback={<SurfaceEmpty label="Loading agents…" />}>
+              <AgentsSurface
+                boardName={boardName}
+                projectName={projectName || projectInfo?.name || null}
+                projectRoot={projectInfo?.root || projectRoot || ""}
+                board={board}
+                sprints={sprints}
+                onSprintChanged={() => fetchSprints(boardName || undefined).then(setSprints)}
+                onEditCard={(card) => handleOpenForm({ card })}
+              />
+            </Suspense>
           )}
 
-          {route === "brain" && <BrainSurface boardName={boardName} />}
+          {route === "brain" && (
+            <Suspense fallback={<SurfaceEmpty label="Loading brain…" />}>
+              <BrainSurface boardName={boardName} />
+            </Suspense>
+          )}
 
           {route === "skills" && (
             <div className="h-full overflow-y-auto">
@@ -1017,67 +1029,93 @@ export function App() {
       <GlobalStatusBar project={projectInfo} boardName={boardName} />
 
       {/* Modals */}
-      {form && board && (
-          <CardForm
-            card={form.card}
-            columns={board.columns}
-            defaultColumn={form.columnId}
-            defaultDueDate={form.dueDate}
-            authors={gitInfo?.authors || []}
-            allCards={board.cards}
-            context={form.card ? cardContexts[form.card.id] : null}
-            onOpenFile={(path) => openFileInEditor(path)}
-          onSave={(data) => {
-            if (form.card) {
-              handleUpdateCard(form.card.id, data);
-            } else if (form.columnId) {
-              handleAddCard(data, form.columnId);
-            }
-            setForm(null);
-          }}
-          onCancel={() => setForm(null)}
-          onDelete={form.card ? () => { handleDeleteCard(form.card!.id); setForm(null); } : undefined}
-        />
-      )}
-      {paletteOpen && (
-        <CommandPalette
-          board={board}
-          boardName={boardName}
-          onClose={() => setPaletteOpen(false)}
-          onNavigate={(colId, cardId) => { setRoute("board"); }}
-          onAddCard={(colId) => { setForm({ columnId: colId }); setPaletteOpen(false); }}
-          onEditCard={(card) => { setForm({ card }); setPaletteOpen(false); }}
-          onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
-          onCommand={executeCommand}
-          onQuickOpen={() => { setPaletteOpen(false); setQuickOpenOpen(true); }}
-          onCommandRunner={() => { setPaletteOpen(false); setCommandRunnerOpen(true); }}
-          onOpenProject={() => { setPaletteOpen(false); void handleOpenProject(); }}
-        />
-      )}
-      <QuickOpen
-        open={quickOpenOpen}
-        onClose={() => setQuickOpenOpen(false)}
-        onAskBark={handleAskFile}
-      />
-      <CommandRunner
-        open={commandRunnerOpen}
-        onClose={() => setCommandRunnerOpen(false)}
-      />
-      <GlobalSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        board={board}
-        onSaveBoard={doSave}
-        initialSection={settingsSection}
-      />
-      <GlobalUsageModal
-        open={usageOpen}
-        onClose={() => setUsageOpen(false)}
-      />
-      <GlobalDocsModal
-        open={docsOpen}
-        onClose={() => setDocsOpen(false)}
-      />
+      <ErrorBoundary>
+        {form && board && (
+          <Suspense fallback={null}>
+            <CardForm
+              card={form.card}
+              columns={board.columns}
+              defaultColumn={form.columnId}
+              defaultDueDate={form.dueDate}
+              authors={gitInfo?.authors || []}
+              allCards={board.cards}
+              context={form.card ? cardContexts[form.card.id] : null}
+              onOpenFile={(path) => openFileInEditor(path)}
+              onSave={(data) => {
+                if (form.card) {
+                  handleUpdateCard(form.card.id, data);
+                } else if (form.columnId) {
+                  handleAddCard(data, form.columnId);
+                }
+                setForm(null);
+              }}
+              onCancel={() => setForm(null)}
+              onDelete={form.card ? () => { handleDeleteCard(form.card!.id); setForm(null); } : undefined}
+            />
+          </Suspense>
+        )}
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              board={board}
+              boardName={boardName}
+              onClose={() => setPaletteOpen(false)}
+              onNavigate={(colId, cardId) => { setRoute("board"); }}
+              onAddCard={(colId) => { setForm({ columnId: colId }); setPaletteOpen(false); }}
+              onEditCard={(card) => { setForm({ card }); setPaletteOpen(false); }}
+              onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
+              onCommand={executeCommand}
+              onQuickOpen={() => { setPaletteOpen(false); setQuickOpenOpen(true); }}
+              onCommandRunner={() => { setPaletteOpen(false); setCommandRunnerOpen(true); }}
+              onOpenProject={() => { setPaletteOpen(false); void handleOpenProject(); }}
+            />
+          </Suspense>
+        )}
+        {quickOpenOpen && (
+          <Suspense fallback={null}>
+            <QuickOpen
+              open={quickOpenOpen}
+              onClose={() => setQuickOpenOpen(false)}
+              onAskBark={handleAskFile}
+            />
+          </Suspense>
+        )}
+        {commandRunnerOpen && (
+          <Suspense fallback={null}>
+            <CommandRunner
+              open={commandRunnerOpen}
+              onClose={() => setCommandRunnerOpen(false)}
+            />
+          </Suspense>
+        )}
+        {settingsOpen && (
+          <Suspense fallback={null}>
+            <GlobalSettingsModal
+              open={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+              board={board}
+              onSaveBoard={doSave}
+              initialSection={settingsSection}
+            />
+          </Suspense>
+        )}
+        {usageOpen && (
+          <Suspense fallback={null}>
+            <GlobalUsageModal
+              open={usageOpen}
+              onClose={() => setUsageOpen(false)}
+            />
+          </Suspense>
+        )}
+        {docsOpen && (
+          <Suspense fallback={null}>
+            <GlobalDocsModal
+              open={docsOpen}
+              onClose={() => setDocsOpen(false)}
+            />
+          </Suspense>
+        )}
+      </ErrorBoundary>
 
       {/* Toasts */}
       {toast && (
@@ -1197,43 +1235,45 @@ function BoardPage({
         <BoardFilters chips={chips} onToggle={toggleChip} onClear={() => setChips([])} hidden={hidden} />
       </div>
       <div className="flex-1 overflow-hidden">
-        {view === "board" && (
-          <BoardView
-            board={visible}
-            onMoveCard={onMoveCard}
-            onTogglePin={onTogglePin}
-            onAddCard={onAddCard}
-            onAddToColumn={onAddToColumn}
-            onEditCard={onEditCard}
-            onDeleteCard={onDeleteCard}
-            onShowHistory={onShowHistory}
-            onShowActivity={onShowActivity}
-            onCopyCommitMsg={onCopyCommitMsg}
-            onPlanCard={onPlanCard}
-            onAskAgent={onAskAgent}
-          />
-        )}
-        {view === "table" && (
-          <TableView
-            board={visible}
-            onEditCard={onEditCard}
-            onDeleteCard={onDeleteCard}
-            onMoveCard={onMoveCard}
-          />
-        )}
-        {view === "list" && (
-          <ListView
-            board={visible}
-            onEditCard={onEditCard}
-            onDeleteCard={onDeleteCard}
-            onMoveCard={onMoveCard}
-          />
-        )}
-        {view === "specs" && (
-          <div className="h-full overflow-y-auto p-4 bg-bg">
-            <SpecsView boardName={boardName ?? null} />
-          </div>
-        )}
+        <Suspense fallback={<SurfaceEmpty label="Loading view…" />}>
+          {view === "board" && (
+            <BoardView
+              board={visible}
+              onMoveCard={onMoveCard}
+              onTogglePin={onTogglePin}
+              onAddCard={onAddCard}
+              onAddToColumn={onAddToColumn}
+              onEditCard={onEditCard}
+              onDeleteCard={onDeleteCard}
+              onShowHistory={onShowHistory}
+              onShowActivity={onShowActivity}
+              onCopyCommitMsg={onCopyCommitMsg}
+              onPlanCard={onPlanCard}
+              onAskAgent={onAskAgent}
+            />
+          )}
+          {view === "table" && (
+            <TableView
+              board={visible}
+              onEditCard={onEditCard}
+              onDeleteCard={onDeleteCard}
+              onMoveCard={onMoveCard}
+            />
+          )}
+          {view === "list" && (
+            <ListView
+              board={visible}
+              onEditCard={onEditCard}
+              onDeleteCard={onDeleteCard}
+              onMoveCard={onMoveCard}
+            />
+          )}
+          {view === "specs" && (
+            <div className="h-full overflow-y-auto p-4 bg-bg">
+              <SpecsView boardName={boardName ?? null} />
+            </div>
+          )}
+        </Suspense>
       </div>
       <ReviewQueuePanel
         open={queueOpen}
