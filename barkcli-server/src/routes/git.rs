@@ -251,6 +251,8 @@ pub(crate) struct GitAssignResponse {
     status: String,
 }
 
+const MAX_CONTEXT_BYTES: usize = 200_000;
+
 pub(crate) async fn git_assign_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<GitAssignRequest>,
@@ -261,12 +263,29 @@ pub(crate) async fn git_assign_handler(
         return Err(ServerError::bad("Task title is required"));
     }
 
+    let root = barkcli_core::repo::project_root()
+        .map_err(|e| ServerError::internal(e.to_string()))?;
+
+    let files = req.files_context.clone().unwrap_or_default();
+    let mut context_files: Vec<barkcli_core::agent::queue::FileContext> =
+        Vec::with_capacity(files.len());
+    for path in &files {
+        let file = barkcli_core::repo::read_file(&root, path, MAX_CONTEXT_BYTES)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        context_files.push(barkcli_core::agent::queue::FileContext {
+            content: (!file.binary).then_some(file.content),
+            symbols: Vec::new(),
+            call_graph: None,
+            test_coverage: None,
+            path: file.path,
+        });
+    }
+
     let mut created_card_id = String::new();
     let target_col = req.column.clone();
     let card_desc = req.description.clone();
     let card_prio = req.priority.clone();
     let acc_criteria = req.acceptance_criteria.clone().unwrap_or_default();
-    let files = req.files_context.clone().unwrap_or_default();
     let commit_sha_opt = req.commit_sha.clone();
     let assigned_agent_req = req.agent_id.clone().filter(|s| !s.trim().is_empty());
 
@@ -310,17 +329,6 @@ pub(crate) async fn git_assign_handler(
     } else {
         TaskQueue::new()
     };
-
-    let context_files: Vec<barkcli_core::agent::queue::FileContext> = files
-        .into_iter()
-        .map(|path| barkcli_core::agent::queue::FileContext {
-            content: std::fs::read_to_string(&path).ok(),
-            symbols: Vec::new(),
-            call_graph: None,
-            test_coverage: None,
-            path,
-        })
-        .collect();
 
     let task = barkcli_core::agent::queue::create_task(
         &created_card_id,

@@ -3046,3 +3046,125 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+fn git_assign_test_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/git/assign", post(git_assign_handler))
+        .route("/api/tasks/{id}", get(get_task_handler))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .with_state(state)
+}
+
+#[tokio::test]
+async fn git_assign_rejects_outside_paths_without_mutating_board_or_tasks() {
+    let proj = with_temp_project();
+    let root = proj.root();
+    write_test_review_board(root, "main", &[]);
+
+    let outside_dir = std::env::temp_dir().join(format!(
+        "bark_git_assign_outside_{}_{}",
+        std::process::id(),
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    let canary_file = outside_dir.join("canary.txt");
+    std::fs::write(&canary_file, "CANARY_OUTSIDE_ROOT_MARKER_GIT_ASSIGN").unwrap();
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&canary_file, root.join("escaping_symlink.txt")).unwrap();
+
+    let state = test_state(None);
+    let app = git_assign_test_router(state);
+
+    let relative_traversal = format!(
+        "../{}/canary.txt",
+        outside_dir.file_name().unwrap().to_string_lossy()
+    );
+
+    let mut invalid_cases: Vec<(&str, String)> = vec![
+        ("absolute path", canary_file.to_string_lossy().to_string()),
+        ("parent traversal", relative_traversal),
+        ("nonexistent workspace path", "src/does_not_exist.rs".to_string()),
+    ];
+    #[cfg(unix)]
+    invalid_cases.push(("escaping symlink", "escaping_symlink.txt".to_string()));
+
+    for (label, bad_path) in invalid_cases {
+        let res = app
+            .clone()
+            .oneshot(post_json_request(
+                "/api/git/assign",
+                serde_json::json!({
+                    "board_name": "main",
+                    "title": format!("Reject {label}"),
+                    "files_context": ["README.md", bad_path],
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected HTTP 400 for {label}"
+        );
+    }
+
+    // Rejecting invalid files_context before update_board must leave board and task queue untouched.
+    let board = read_board("main").unwrap();
+    assert!(
+        board.cards.is_empty(),
+        "no orphaned cards should be created on rejected git/assign requests"
+    );
+    let tasks_path = root.join(".board").join("tasks").join("main.json");
+    assert!(
+        !tasks_path.exists(),
+        "no task queue file should be created on rejected git/assign requests"
+    );
+
+    let _ = std::fs::remove_dir_all(&outside_dir);
+}
+
+#[tokio::test]
+async fn git_assign_accepts_valid_workspace_relative_files_and_normalizes_paths() {
+    let proj = with_temp_project();
+    let root = proj.root();
+    write_test_review_board(root, "main", &[]);
+
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/hello.rs"), "pub fn hello() -> &'static str { \"hi\" }\n")
+        .unwrap();
+
+    let state = test_state(None);
+    let app = git_assign_test_router(state);
+
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/git/assign",
+            serde_json::json!({
+                "board_name": "main",
+                "title": "Valid context file",
+                "files_context": ["./src/hello.rs"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let assign_body = json_body(res).await;
+    let task_id = assign_body["task_id"].as_str().unwrap();
+
+    let task_res = app
+        .oneshot(get_request(&format!("/api/tasks/{task_id}")))
+        .await
+        .unwrap();
+    assert_eq!(task_res.status(), StatusCode::OK);
+    let task_body = json_body(task_res).await;
+    let context_files = task_body["context_files"].as_array().unwrap();
+    assert_eq!(context_files.len(), 1);
+    assert_eq!(context_files[0]["path"], "src/hello.rs");
+    assert_eq!(
+        context_files[0]["content"],
+        "pub fn hello() -> &'static str { \"hi\" }\n"
+    );
+}
+

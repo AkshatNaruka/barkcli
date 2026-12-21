@@ -531,6 +531,35 @@ impl TaskQueue {
     }
 }
 
+const MAX_CONTEXT_BYTES: usize = 200_000;
+
+fn populate_context_files_for_card(
+    card_ctx: &crate::models::context::CardContext,
+    root: &Path,
+) -> Vec<FileContext> {
+    card_ctx
+        .files
+        .iter()
+        .filter_map(|f| {
+            crate::repo::safe_join(root, &f.path, false).ok()?;
+            let normalized = crate::repo::normalize_relative(&f.path).ok()?;
+            let content = crate::repo::read_file(root, &normalized, MAX_CONTEXT_BYTES)
+                .ok()
+                .and_then(|file| (!file.binary).then_some(file.content));
+            Some(FileContext {
+                path: normalized,
+                content,
+                symbols: f.symbols.clone(),
+                call_graph: None,
+                test_coverage: card_ctx
+                    .test_coverage
+                    .as_ref()
+                    .map(|tc| serde_json::to_string(tc).unwrap_or_default()),
+            })
+        })
+        .collect()
+}
+
 /// Populate FileContext entries from the board's code context for a given card.
 pub fn populate_context_files(card_id: &str, board_name: &str) -> Vec<FileContext> {
     let ctx = match crate::storage::context::read_context(board_name) {
@@ -543,22 +572,11 @@ pub fn populate_context_files(card_id: &str, board_name: &str) -> Vec<FileContex
         None => return Vec::new(),
     };
 
-    card_ctx
-        .files
-        .iter()
-        .map(|f| FileContext {
-            path: f.path.clone(),
-            content: std::fs::read_to_string(&f.path).ok(),
-            symbols: f.symbols.clone(),
-            call_graph: None,
-            test_coverage: card_ctx
-                .test_coverage
-                .as_ref()
-                .map(|tc| {
-                    serde_json::to_string(tc).unwrap_or_default()
-                }),
-        })
-        .collect()
+    let Ok(root) = crate::repo::project_root() else {
+        return Vec::new();
+    };
+
+    populate_context_files_for_card(card_ctx, &root)
 }
 
 /// Create a new task request
@@ -715,5 +733,59 @@ mod tests {
             queue.get(&task_id).unwrap().status,
             TaskStatus::NeedsInput
         );
+    }
+
+    #[test]
+    fn populate_context_files_confines_paths_to_workspace_root() {
+        let base = std::env::temp_dir().join(format!(
+            "bark_queue_ctx_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let root = base.join("workspace");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let valid_file = root.join("src/main.rs");
+        std::fs::write(&valid_file, "fn main() {}\n").unwrap();
+        let canary_file = outside.join("canary.txt");
+        std::fs::write(&canary_file, "OUTSIDE_SECRET_CANARY").unwrap();
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&canary_file, root.join("escape_link.txt")).unwrap();
+
+        let mut card_ctx = crate::models::context::CardContext::default();
+        card_ctx.files.push(crate::models::context::FileRef::new(
+            canary_file.to_string_lossy().to_string(),
+        ));
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("../outside/canary.txt"));
+        #[cfg(unix)]
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("escape_link.txt"));
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("./src/main.rs"));
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("src/missing.rs"));
+
+        let populated = populate_context_files_for_card(&card_ctx, &root);
+        assert_eq!(populated.len(), 2);
+        assert_eq!(populated[0].path, "src/main.rs");
+        assert_eq!(populated[0].content.as_deref(), Some("fn main() {}\n"));
+        assert_eq!(populated[1].path, "src/missing.rs");
+        assert!(populated[1].content.is_none());
+
+        for entry in &populated {
+            if let Some(content) = &entry.content {
+                assert!(!content.contains("OUTSIDE_SECRET_CANARY"));
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
