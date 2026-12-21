@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = generatePageMetadata({
@@ -68,9 +69,13 @@ export default function InterfacesPage() {
               {iface.title}
             </h2>
             <p className="mb-4 text-sm text-white/50">{iface.description}</p>
-            <pre className="overflow-x-auto rounded border border-white/10 bg-black/50 p-3 text-xs text-white/70">
+            <ScrollRegion
+              as="pre"
+              label={`${iface.title} launch command`}
+              className="rounded border border-white/10 bg-black/50 p-3 text-xs text-white/70"
+            >
               <code>{iface.command}</code>
-            </pre>
+            </ScrollRegion>
           </Link>
         ))}
       </div>
