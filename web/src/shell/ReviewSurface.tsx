@@ -261,9 +261,11 @@ export function ReviewSurface({
       }
     };
     void load();
-    const cleanup = connectWs(() => void load());
+    let timer: number | null = null;
+    const cleanup = connectWs(() => { if (timer != null) window.clearTimeout(timer); timer = window.setTimeout(() => { timer = null; void load(); }, 150); });
     return () => {
       cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
       cleanup();
     };
   }, [boardName, revision]);

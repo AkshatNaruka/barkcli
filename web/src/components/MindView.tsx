@@ -147,12 +147,19 @@ export function MindView({ boardName, board }: { boardName: string | null; board
     setLoading(true);
     void load(checkCancelled);
     // Live reload via WebSocket (mind sync triggers ws reload)
+    let timer: number | null = null;
     const clean = connectWs(() => {
       if (cancelled) return;
-      void load(checkCancelled);
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (cancelled) return;
+        void load(checkCancelled);
+      }, 150);
     });
     return () => {
       cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
       clean();
     };
   }, [load]);
