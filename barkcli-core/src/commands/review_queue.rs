@@ -200,7 +200,7 @@ pub fn build_queue(
             let base = default_base_branch(&local_branches, &branch);
             let fast_scope = DiffScope::Range(format!("{base}...{branch}"));
             let diff = diff_for_scope(root, &fast_scope).or_else(|_| {
-                let fallback = branch_scope_with_branches(root, &branch, &local_branches);
+                let fallback = branch_scope_with_branches(root, &branch, &local_branches)?;
                 diff_for_scope(root, &fallback)
             });
             if let Ok(diff) = diff {
@@ -856,7 +856,7 @@ mod tests {
                 checks: latest.map(QueueChecks::from_receipt),
             };
             if let Some(branch) = branch {
-                let scope = crate::guard::branch_scope(&dir, &branch);
+                let scope = crate::guard::branch_scope(&dir, &branch).unwrap();
                 // Baseline `has_head` + `git diff` + per-file `git show`
                 let _ = crate::util::git::git_command()
                     .arg("-C")
