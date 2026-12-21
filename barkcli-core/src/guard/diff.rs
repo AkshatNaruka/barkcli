@@ -750,4 +750,23 @@ diff --git a/a.txt b/a.txt
         assert!(set.content("aaa_huge.txt").is_none());
         fs::remove_dir_all(dir).ok();
     }
+
+    #[test]
+    fn diff_for_scope_rejects_leading_hyphen_ranges() {
+        let dir = temp_repo("reject_flags");
+        fs::write(dir.join("a.txt"), "one\n").unwrap();
+        commit_all(&dir, "init");
+
+        for bad in ["--help", "--all", "--no-index", "HEAD..--help"] {
+            let err = diff_for_scope(&dir, &DiffScope::Range(bad.into()))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                !err.starts_with("git diff failed"),
+                "expected validation error before spawning git for {bad:?}, got: {err}"
+            );
+        }
+
+        fs::remove_dir_all(dir).ok();
+    }
 }

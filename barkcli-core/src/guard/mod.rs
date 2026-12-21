@@ -360,11 +360,11 @@ pub fn branch_scope_with_branches(
         if candidate == branch || !branches.contains(candidate) {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
+        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
             return DiffScope::Range(format!("{base}..{branch}"));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
+    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
         return DiffScope::Range(format!("{base}..{branch}"));
     }
     DiffScope::Range(format!("{branch}~1..{branch}"))
