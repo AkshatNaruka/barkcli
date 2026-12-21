@@ -152,7 +152,7 @@ where
         token,
         tx: tx.clone(),
         thread_tx: thread_tx.clone(),
-        code_cache: Arc::new(Mutex::new(None)),
+        code_cache: Arc::new(CodeCacheState::new()),
         review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
@@ -474,7 +474,7 @@ where
 
     let watch_tx = tx.clone();
     let watch_board_name = board_name.map(|s| s.to_string());
-    tokio::spawn(async move {
+    let watch_handle = tokio::spawn(async move {
         watch_board_files(watch_tx, watch_board_name).await;
     });
 
@@ -530,10 +530,13 @@ where
         }
     }
 
-    axum::serve(listener, app)
+    let serve_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
-        .await
-        .context("server error")?;
+        .await;
+
+    watch_handle.abort();
+
+    serve_result.context("server error")?;
 
     Ok(())
 }

@@ -86,34 +86,41 @@ pub(crate) async fn list_threads_handler(
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let explicit_board = params.name.is_some();
     let board_name = resolve_board_name(&state, params.name)?;
-    let current_root = project_root_or_cwd();
-    // The global thread stream must include every board in the open project,
-    // not only its default board. Otherwise threads living in a secondary
-    // board vanish from the list and appear to "disappear" when clicked.
-    let mut summaries = if explicit_board {
-        barkcli_core::threads::list_threads(&board_name)
-            .map_err(|e| ServerError::internal(e.to_string()))?
-    } else {
-        barkcli_core::threads::list_threads_in_project(&current_root).unwrap_or_default()
-    };
+    let summaries = tokio::task::spawn_blocking(move || -> Result<Vec<barkcli_core::threads::ThreadSummary>, String> {
+        let current_root = project_root_or_cwd();
+        // The global thread stream must include every board in the open project,
+        // not only its default board. Otherwise threads living in a secondary
+        // board vanish from the list and appear to "disappear" when clicked.
+        let mut summaries = if explicit_board {
+            barkcli_core::threads::list_threads(&board_name)
+                .map_err(|e| e.to_string())?
+        } else {
+            barkcli_core::threads::list_threads_in_project(&current_root).unwrap_or_default()
+        };
 
-    if !explicit_board {
-        let mut seen: std::collections::HashSet<String> =
-            summaries.iter().map(|s| s.id.clone()).collect();
-        for recent_root in read_desktop_recent_project_roots() {
-            if recent_root == current_root {
-                continue;
-            }
-            if let Ok(other_threads) = barkcli_core::threads::list_threads_in_project(&recent_root) {
-                for ts in other_threads {
-                    if seen.insert(ts.id.clone()) {
-                        summaries.push(ts);
+        if !explicit_board {
+            let mut seen: std::collections::HashSet<String> =
+                summaries.iter().map(|s| s.id.clone()).collect();
+            for recent_root in read_desktop_recent_project_roots() {
+                if recent_root == current_root {
+                    continue;
+                }
+                if let Ok(other_threads) = barkcli_core::threads::list_threads_in_project(&recent_root) {
+                    for ts in other_threads {
+                        if seen.insert(ts.id.clone()) {
+                            summaries.push(ts);
+                        }
                     }
                 }
             }
+            barkcli_core::threads::sort_thread_summaries(&mut summaries);
         }
-        barkcli_core::threads::sort_thread_summaries(&mut summaries);
-    }
+
+        Ok(summaries)
+    })
+    .await
+    .map_err(|e| ServerError::internal(e.to_string()))?
+    .map_err(ServerError::internal)?;
 
     Ok(Json(serde_json::to_value(&summaries).unwrap_or(serde_json::json!([]))))
 }
@@ -150,9 +157,17 @@ pub(crate) async fn get_thread_handler(
         );
     let runs = match project_root.as_deref() {
         Some(root) => {
-            barkcli_core::runtime::RuntimeStore::from_project_root(std::path::Path::new(root))
-                .and_then(|store| store.list_runs(Some(&card_id)))
-                .unwrap_or_default()
+            let active_root = fallback_root
+                .clone()
+                .unwrap_or_else(project_root_or_cwd);
+            match validate_allowed_project_root(root, &active_root) {
+                Ok(validated) => {
+                    barkcli_core::runtime::RuntimeStore::from_project_root(&validated)
+                        .and_then(|store| store.list_runs(Some(&card_id)))
+                        .unwrap_or_default()
+                }
+                Err(_) => Vec::new(),
+            }
         }
         None => Vec::new(),
     };
@@ -418,15 +433,11 @@ pub(crate) async fn start_thread_run_handler(
         Some(&root),
     );
     let service = if let Some(ref project_root) = project_root {
-        let path = std::path::Path::new(project_root);
-        if path.is_dir() {
-            barkcli_core::runtime::RunService::from_project_root(&board_name, path)
-                .or_else(|_| barkcli_core::runtime::RunService::from_project_root(&board_name, &root))
-                .map_err(|e| ServerError::internal(e.to_string()))?
-        } else {
-            barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
-                .map_err(|e| ServerError::internal(e.to_string()))?
-        }
+        let validated = validate_allowed_project_root(project_root, &root)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        barkcli_core::runtime::RunService::from_project_root(&board_name, &validated)
+            .or_else(|_| barkcli_core::runtime::RunService::from_project_root(&board_name, &root))
+            .map_err(|e| ServerError::internal(e.to_string()))?
     } else {
         barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
             .map_err(|e| ServerError::internal(e.to_string()))?
@@ -633,15 +644,19 @@ pub(crate) async fn create_thread_handler(
     let default_root = project_root_or_cwd();
     let resolved_project_root = if workspace_strategy == "scratch" && req.project_root.is_none() {
         None
+    } else if let Some(raw_root) = req
+        .project_root
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        let validated = validate_allowed_project_root(raw_root, &default_root)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        Some(validated.display().to_string())
     } else {
-        Some(
-            req.project_root
-                .as_deref()
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| default_root.display().to_string()),
-        )
+        let canon_default =
+            std::fs::canonicalize(&default_root).unwrap_or_else(|_| default_root.clone());
+        Some(canon_default.display().to_string())
     };
     let resolved_project_name = req
         .project_name

@@ -64,8 +64,14 @@ pub(crate) struct GateCheckRequest {
 pub(crate) async fn gate_check_handler(
     Json(req): Json<GateCheckRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let path = req.path.map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    let verdict = barkcli_core::agent::gate::check_worktree(&path, req.command.as_deref()).map_err(|e| ServerError::internal(e.to_string()))?;
+    let root = project_root_or_cwd();
+    let path = match req.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(candidate) => barkcli_core::repo::validate_workspace_dir(&root, candidate)
+            .map_err(|e| ServerError::bad(e.to_string()))?,
+        None => std::fs::canonicalize(&root).unwrap_or(root),
+    };
+    let verdict = barkcli_core::agent::gate::check_worktree(&path, req.command.as_deref())
+        .map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::to_value(&verdict).unwrap_or(serde_json::json!({}))))
 }
 

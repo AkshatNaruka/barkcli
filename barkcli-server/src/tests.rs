@@ -68,7 +68,7 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
         token: token.map(str::to_string),
         tx,
         thread_tx,
-        code_cache: Arc::new(Mutex::new(None)),
+        code_cache: Arc::new(CodeCacheState::new()),
         review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
@@ -1826,6 +1826,703 @@ async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
     );
 }
 
+// ── Async board watcher & worktree exclusion tests ──
+
+#[test]
+fn is_under_excluded_board_dir_uses_path_components() {
+    use std::path::Path;
+
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/worktrees/wt-1/foo.json")));
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/worktrees/wt-1/.board/config.json")));
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/locks/dev.board.lock")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/.board/specs/worktrees.json")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/.board/specs/locks.yaml")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/project.board")));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn watch_board_files_does_not_block_current_thread_runtime() {
+    let base = std::env::temp_dir().join(format!("bark-watch-ct-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+
+    let (tx, _rx) = broadcast::channel::<String>(16);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    // Yield so watch_board_files_at initializes its watcher and awaits watch_rx.recv().await.
+    tokio::task::yield_now().await;
+
+    let concurrent = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        let mut handles = Vec::new();
+        for i in 0..8usize {
+            handles.push(tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                i * 2
+            }));
+        }
+        let mut sum = 0;
+        for h in handles {
+            sum += h.await.unwrap();
+        }
+        sum
+    })
+    .await
+    .expect("concurrent tasks starved on current_thread runtime while board watcher awaited events");
+
+    assert_eq!(concurrent, 56);
+    assert!(!watch_handle.is_finished(), "watcher should still be awaiting events");
+
+    watch_handle.abort();
+    let err = watch_handle.await.unwrap_err();
+    assert!(err.is_cancelled());
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_reloads_board_and_metadata_and_skips_excluded_dirs() {
+    let base = std::env::temp_dir().join(format!("bark-watch-events-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    std::fs::create_dir_all(base.join(".board/worktrees/wt-1/nested")).unwrap();
+    std::fs::create_dir_all(base.join(".board/locks/active")).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 1. Root .board file write increments RELOAD_VERSION and broadcasts reload.
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(base.join("project.board"), "title: Test\ncolumns: []\ncards: []\n").unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for .board reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 2. Existing .board/specs/*.json write increments RELOAD_VERSION and broadcasts reload.
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(base.join(".board/specs/spec-1.json"), r#"{"id":"spec-1"}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for .board/specs/*.json reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 3. Newly created .board/<subdir> dynamically registers recursive watch and emits reload.
+    let dynamic_dir = base.join(".board/dynamic_meta");
+    std::fs::create_dir_all(&dynamic_dir).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    while rx.try_recv().is_ok() {}
+
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(dynamic_dir.join("item.json"), r#"{"ok":true}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for dynamically created .board subdir reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 4. Writes under .board/worktrees and .board/locks must not emit reloads.
+    std::fs::write(base.join(".board/worktrees/wt-1/nested/state.json"), r#"{"wt":1}"#).unwrap();
+    std::fs::write(base.join(".board/locks/active/lock.json"), r#"{"lock":1}"#).unwrap();
+    let unexpected = tokio::time::timeout(std::time::Duration::from_millis(300), rx.recv()).await;
+    assert!(
+        unexpected.is_err(),
+        "excluded .board/worktrees or .board/locks write unexpectedly triggered reload: {:?}",
+        unexpected
+    );
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_handles_board_dir_created_after_startup() {
+    let base = std::env::temp_dir().join(format!("bark-watch-late-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&base).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    // Create .board/specs after the watcher is already running.
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    while rx.try_recv().is_ok() {}
+
+    std::fs::write(base.join(".board/specs/late.json"), r#"{"late":true}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for reload after late .board/ creation")
+        .unwrap();
+    assert_eq!(msg, "reload");
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_respects_board_name_filter() {
+    let base = std::env::temp_dir().join(format!("bark-watch-filter-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board")).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(
+        base.clone(),
+        tx,
+        Some("alpha".to_string()),
+    ));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    std::fs::write(base.join("beta.board"), "title: Beta\n").unwrap();
+    let unexpected = tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv()).await;
+    assert!(unexpected.is_err(), "beta.board should be filtered out when watching alpha");
+
+    std::fs::write(base.join("alpha.board"), "title: Alpha\n").unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for alpha.board reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn watch_board_files_skips_os_watches_for_worktrees_and_locks() {
+    use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
+
+    fn count_inotify_watches() -> usize {
+        let Ok(entries) = std::fs::read_dir("/proc/self/fdinfo") else {
+            return 0;
+        };
+        let mut total = 0usize;
+        for entry in entries.flatten() {
+            if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                total += text.lines().filter(|l| l.starts_with("inotify wd:")).count();
+            }
+        }
+        total
+    }
+
+    let base = std::env::temp_dir().join(format!("bark-watch-wd-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    for wt in 0..8 {
+        for sub in 0..10 {
+            std::fs::create_dir_all(base.join(format!(".board/worktrees/wt-{wt}/pkg-{sub}"))).unwrap();
+        }
+    }
+    for l in 0..5 {
+        std::fs::create_dir_all(base.join(format!(".board/locks/lock-{l}"))).unwrap();
+    }
+
+    // Measure old recursive watch cost on .board/
+    let before_recursive = count_inotify_watches();
+    let mut recursive_watcher = RecommendedWatcher::new(|_| {}, Config::default()).unwrap();
+    recursive_watcher.watch(&base.join(".board"), RecursiveMode::Recursive).unwrap();
+    let recursive_added = count_inotify_watches().saturating_sub(before_recursive);
+    drop(recursive_watcher);
+
+    // Measure new selective watch cost via watch_board_files_at
+    let before_selective = count_inotify_watches();
+    let (tx, _rx) = broadcast::channel::<String>(16);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let selective_added = count_inotify_watches().saturating_sub(before_selective);
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+
+    assert!(
+        recursive_added >= 90,
+        "expected recursive watch to register >= 90 watches across worktrees/locks, got {recursive_added}"
+    );
+    assert!(
+        selective_added < 15,
+        "expected selective watch to skip worktrees/locks (< 15 watches), got {selective_added} (vs {recursive_added} recursive)"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_concurrent_requests_do_not_block_sibling_tokio_tasks() {
+    use std::sync::atomic::AtomicUsize;
+
+    // 1. Deterministic single-thread Tokio worker responsiveness check:
+    //    a blocking rebuild (120 ms) must run on the blocking pool so a sibling
+    //    Tokio task on the sole worker thread keeps ticking with low latency.
+    let cache = Arc::new(CodeCacheState::new());
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let max_jitter_ms = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let ticks_bg = ticks.clone();
+    let max_jitter_bg = max_jitter_ms.clone();
+    let done_bg = done.clone();
+    let sibling = tokio::spawn(async move {
+        let mut last = Instant::now();
+        while !done_bg.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let elapsed_ms = last.elapsed().as_millis() as u64;
+            let _ = max_jitter_bg.fetch_max(elapsed_ms, Ordering::Relaxed);
+            ticks_bg.fetch_add(1, Ordering::Relaxed);
+            last = Instant::now();
+        }
+    });
+
+    let c1 = cache.clone();
+    let c2 = cache.clone();
+    let (r1, r2) = tokio::join!(
+        async move {
+            c1.get_or_rebuild_with("/tmp/project-a", |_| {
+                std::thread::sleep(Duration::from_millis(120));
+                SymbolIndex::default()
+            })
+            .await
+        },
+        async move {
+            c2.get_or_rebuild_with("/tmp/project-a", |_| {
+                std::thread::sleep(Duration::from_millis(120));
+                SymbolIndex::default()
+            })
+            .await
+        }
+    );
+    done.store(true, Ordering::Relaxed);
+    sibling.await.unwrap();
+
+    assert!(r1.is_ok());
+    assert!(r2.is_ok());
+    assert!(
+        ticks.load(Ordering::Relaxed) >= 5,
+        "sibling Tokio task should have ticked multiple times during blocking rebuild, got {}",
+        ticks.load(Ordering::Relaxed)
+    );
+    assert!(
+        max_jitter_ms.load(Ordering::Relaxed) < 100,
+        "Tokio worker was stalled for {} ms during a 120 ms rebuild",
+        max_jitter_ms.load(Ordering::Relaxed)
+    );
+
+    // 2. End-to-end concurrent `GET /api/code` requests against a temp project.
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("demo.board"),
+        "title: demo\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let src_dir = project.root().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    for i in 0..120 {
+        std::fs::write(
+            src_dir.join(format!("mod_{i}.rs")),
+            format!("pub fn unique_symbol_{i}() -> usize {{ {i} }}\n"),
+        )
+        .unwrap();
+    }
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/code", get(code_handler))
+        .with_state(state);
+
+    let (res1, res2, res3) = tokio::join!(
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_42")),
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_99")),
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_1")),
+    );
+
+    for (res, expected_path) in [
+        (res1.unwrap(), "src/mod_42.rs"),
+        (res2.unwrap(), "src/mod_99.rs"),
+        (res3.unwrap(), "src/mod_1.rs"),
+    ] {
+        let status = res.status();
+        let body = json_body(res).await;
+        assert_eq!(status, StatusCode::OK, "unexpected response body: {body}");
+        let results = body["results"].as_array().expect("results array");
+        assert!(
+            results
+                .iter()
+                .any(|hit| hit["path"].as_str() == Some(expected_path)),
+            "expected {expected_path} in {body}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_benchmark_tokio_worker_latency_before_and_after() {
+    let project = with_temp_project();
+    let src_dir = project.root().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    // Match the 840-file scale from the cold-handler benchmark.
+    for i in 0..840 {
+        std::fs::write(
+            src_dir.join(format!("bench_mod_{i}.rs")),
+            format!(
+                "pub struct BenchItem{i} {{ pub id: usize }}\n\
+                 pub fn bench_fn_{i}(x: usize) -> usize {{ x + {i} }}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let root = project.root().to_string_lossy().into_owned();
+
+    // Measure sibling Tokio task wakeup latency under the old synchronous pattern
+    // (blocking `SymbolIndex::build` directly on the Tokio worker thread).
+    let before_max_stall_ms = {
+        let max_stall = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let max_stall_bg = max_stall.clone();
+        let done_bg = done.clone();
+        let probe = tokio::spawn(async move {
+            let mut last = Instant::now();
+            while !done_bg.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                let _ = max_stall_bg.fetch_max(last.elapsed().as_millis() as u64, Ordering::Relaxed);
+                last = Instant::now();
+            }
+        });
+        // Yield once so the probe arms its timer before the synchronous build starts.
+        tokio::task::yield_now().await;
+        let _idx = SymbolIndex::build(std::path::Path::new(&root));
+        done.store(true, Ordering::Relaxed);
+        probe.await.unwrap();
+        max_stall.load(Ordering::Relaxed)
+    };
+
+    // Measure sibling Tokio task wakeup latency with `CodeCacheState::get_or_rebuild`
+    // (offloaded to `spawn_blocking` with single-flight locking).
+    let after_max_stall_ms = {
+        let cache = Arc::new(CodeCacheState::new());
+        let max_stall = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let max_stall_bg = max_stall.clone();
+        let done_bg = done.clone();
+        let probe = tokio::spawn(async move {
+            let mut last = Instant::now();
+            while !done_bg.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                let _ = max_stall_bg.fetch_max(last.elapsed().as_millis() as u64, Ordering::Relaxed);
+                last = Instant::now();
+            }
+        });
+        tokio::task::yield_now().await;
+        let _idx = cache.get_or_rebuild(&root).await.unwrap();
+        done.store(true, Ordering::Relaxed);
+        probe.await.unwrap();
+        max_stall.load(Ordering::Relaxed)
+    };
+
+    eprintln!(
+        "[code_cache benchmark] 840 files max Tokio worker wakeup latency: before={before_max_stall_ms}ms, after={after_max_stall_ms}ms"
+    );
+    assert!(
+        after_max_stall_ms < before_max_stall_ms || after_max_stall_ms <= 25,
+        "offloaded rebuild should reduce Tokio worker stall (before={before_max_stall_ms}ms, after={after_max_stall_ms}ms)"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_concurrent_expired_requests_share_one_rebuild() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(CodeCacheState::new());
+    let root = "/tmp/expired-project";
+
+    // Seed an expired cache entry (> CODE_CACHE_TTL_SECS old).
+    if let Some(expired_at) = Instant::now().checked_sub(Duration::from_secs(CODE_CACHE_TTL_SECS + 2)) {
+        let mut guard = cache.cache.lock().unwrap();
+        *guard = Some(CodeCache {
+            root: root.to_string(),
+            built_at: expired_at,
+            index: Arc::new(SymbolIndex::default()),
+        });
+    }
+
+    let builds = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = cache.clone();
+        let builds = builds.clone();
+        handles.push(tokio::spawn(async move {
+            cache
+                .get_or_rebuild_with(root, move |_| {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(60));
+                    SymbolIndex::default()
+                })
+                .await
+                .unwrap()
+        }));
+    }
+
+    let mut indices = Vec::with_capacity(handles.len());
+    for h in handles {
+        indices.push(h.await.unwrap());
+    }
+
+    assert_eq!(
+        builds.load(Ordering::SeqCst),
+        1,
+        "concurrent expired requests must share a single rebuild"
+    );
+    for idx in &indices[1..] {
+        assert!(
+            Arc::ptr_eq(&indices[0], idx),
+            "all concurrent callers should receive the same rebuilt Arc<SymbolIndex>"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_fresh_reads_do_not_wait_for_rebuild_lock() {
+    let cache = Arc::new(CodeCacheState::new());
+    let root = "/tmp/fresh-project";
+    let expected = Arc::new(SymbolIndex::default());
+    {
+        let mut guard = cache.cache.lock().unwrap();
+        *guard = Some(CodeCache {
+            root: root.to_string(),
+            built_at: Instant::now(),
+            index: expected.clone(),
+        });
+    }
+
+    // Hold the async rebuild mutex; a fresh reader must still succeed immediately
+    // without touching rebuild_lock.
+    let _held = cache.rebuild_lock.lock().await;
+    let got = tokio::time::timeout(
+        Duration::from_millis(100),
+        cache.get_or_rebuild_with(root, |_| panic!("should not rebuild fresh cache")),
+    )
+    .await
+    .expect("fresh cache read must not block on rebuild_lock")
+    .unwrap();
+    assert!(Arc::ptr_eq(&expected, &got));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_handles_root_change_join_error_and_poisoned_mutex() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(CodeCacheState::new());
+    let builds = Arc::new(AtomicUsize::new(0));
+
+    // Initial build for root A.
+    let b1 = builds.clone();
+    let idx_a = cache
+        .get_or_rebuild_with("/tmp/root-a", move |_| {
+            b1.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+
+    // Switching to root B within TTL must rebuild.
+    let b2 = builds.clone();
+    let idx_b = cache
+        .get_or_rebuild_with("/tmp/root-b", move |_| {
+            b2.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 2);
+    assert!(!Arc::ptr_eq(&idx_a, &idx_b));
+
+    // A panic in spawn_blocking must map to ServerError::internal (500),
+    // release rebuild_lock, and allow subsequent rebuilds to succeed.
+    let err = cache
+        .get_or_rebuild_with("/tmp/root-c", |_| -> SymbolIndex {
+            panic!("simulated index panic");
+        })
+        .await
+        .expect_err("panicking builder must return ServerError");
+    assert_eq!(err.into_response().status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let b3 = builds.clone();
+    cache
+        .get_or_rebuild_with("/tmp/root-c", move |_| {
+            b3.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    // Poison the StdMutex intentionally and verify recovery.
+    let cache_for_poison = cache.clone();
+    let _ = std::thread::spawn(move || {
+        let _guard = cache_for_poison.cache.lock().unwrap();
+        panic!("poison code_cache StdMutex");
+    })
+    .join();
+    assert!(cache.cache.is_poisoned());
+
+    // Subsequent fresh read and rebuild must recover from poisoning.
+    assert!(cache.get_fresh("/tmp/root-c").is_some());
+    let b4 = builds.clone();
+    cache
+        .get_or_rebuild_with("/tmp/root-d", move |_| {
+            b4.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn workspace_path_confinement_rejects_external_paths_across_http_routes() {
+    let proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("dev");
+    barkcli_core::storage::board_file::write_board("dev", &board).unwrap();
+
+    let outside = std::env::temp_dir().join(format!(
+        "bark_server_ext_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&outside).unwrap();
+    let outside_md = outside.join("sample.md");
+    std::fs::write(&outside_md, "# Sample\nSAMPLE_MARKER_TEXT\n").unwrap();
+
+    // Also create a valid in-workspace skill directory to verify normal local install still works.
+    let inside_skills = proj.root().join("local_skills");
+    std::fs::create_dir_all(&inside_skills).unwrap();
+    std::fs::write(
+        inside_skills.join("inside_skill.md"),
+        "---\nname: Inside Skill\n---\nAllowed local skill.\n",
+    )
+    .unwrap();
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/skills/install", post(install_skills_handler))
+        .route("/api/open", post(open_file_handler))
+        .route("/api/threads", post(create_thread_handler))
+        .route("/api/gate/check", post(gate_check_handler))
+        .route("/api/tasks/{task_id}/complete", post(complete_task_handler))
+        .with_state(state);
+
+    // 1. POST /api/skills/install rejects external source and writes nothing to .board/skills/
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+    assert!(!proj.root().join(".board/skills/sample.md").exists());
+
+    // 1b. POST /api/skills/install rejects dir traversal
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": "local_skills", "dir": "../../etc" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 1c. POST /api/skills/install allows valid in-workspace local source
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": "local_skills" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(proj.root().join(".board/skills/inside_skill.md").exists());
+
+    // 2. POST /api/open rejects external absolute path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/open",
+            serde_json::json!({ "path": outside_md.to_string_lossy(), "editor": "finder" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    // 3. POST /api/threads rejects unregistered external project_root and creates no .board/threads/ there
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/threads",
+            serde_json::json!({
+                "text": "Investigate external dir",
+                "mode": "plan_first",
+                "project_root": outside.to_string_lossy()
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+    assert!(!outside.join(".board").exists());
+
+    // 4. POST /api/gate/check rejects external path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/gate/check",
+            serde_json::json!({ "path": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    // 5. POST /api/tasks/{task_id}/complete rejects external path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/tasks/task-1/complete",
+            serde_json::json!({ "path": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    let _ = std::fs::remove_dir_all(outside);
+}
+
 #[tokio::test]
 async fn git_commits_and_diff_handlers_return_bounded_commits_and_stats() {
     let project = with_temp_project();
@@ -2349,4 +3046,3 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
-

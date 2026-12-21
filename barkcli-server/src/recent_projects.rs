@@ -93,6 +93,17 @@ pub(crate) fn read_desktop_recent_project_roots() -> Vec<std::path::PathBuf> {
     roots
 }
 
+/// Validate that `candidate` is the active project root or a canonical path
+/// explicitly registered in the workspace project registry.
+pub(crate) fn validate_allowed_project_root(
+    candidate: &str,
+    active_root: &std::path::Path,
+) -> anyhow::Result<std::path::PathBuf> {
+    let mut allowed = vec![active_root.to_path_buf()];
+    allowed.extend(read_desktop_recent_project_roots());
+    barkcli_core::repo::validate_registered_root(candidate, &allowed)
+}
+
 pub(crate) fn project_display_name(root: &std::path::Path) -> String {
     if root
         .file_name()

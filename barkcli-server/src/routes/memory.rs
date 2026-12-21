@@ -263,18 +263,7 @@ pub(crate) async fn code_handler(
         .map_err(|e| ServerError::internal(e.to_string()))?
         .to_string_lossy()
         .into_owned();
-    let index = {
-        let mut guard = state.code_cache.lock().await;
-        let stale = guard
-            .as_ref()
-            .map(|c| c.root != root || c.built_at.elapsed().as_secs() > 5)
-            .unwrap_or(true);
-        if stale {
-            let index = Arc::new(SymbolIndex::build(std::path::Path::new(&root)));
-            *guard = Some(CodeCache { root: root.clone(), built_at: Instant::now(), index });
-        }
-        guard.as_ref().unwrap().index.clone()
-    };
+    let index = state.code_cache.get_or_rebuild(&root).await?;
 
     let hits = index.search(&query.q.unwrap_or_default(), query.top.unwrap_or(10));
     let ctx = read_context(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;

@@ -1003,7 +1003,7 @@ export function SkillsView() {
                 return (
                   <div
                     key={s.id}
-                    className={`group relative text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all focus-within:ring-1 focus-within:ring-accent ${
+                    className={`group relative text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all focus-within:ring-2 focus-within:ring-accent ${
                       s.enabled
                         ? "bg-card border-border hover:border-border-strong"
                         : "bg-card/40 border-border/60 opacity-60 hover:opacity-80"
@@ -1022,7 +1022,7 @@ export function SkillsView() {
                           <button
                             type="button"
                             onClick={() => setSelectedId(s.id)}
-                            className="text-left text-[12.5px] font-medium text-text truncate focus:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-lg"
+                            className="text-left text-[12.5px] font-medium text-text truncate rounded focus-ring after:content-[''] after:absolute after:inset-0 after:rounded-lg"
                           >
                             {s.name}
                           </button>

@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleDialog } from "./AccessibleDialog";
 import type { RepoEntry, RepoFile } from "../lib/types";
-import ReactMarkdown from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
+import { LazyMarkdown } from "./LazyMarkdown";
 import { fetchRepoFile, fetchRepoTree, openInEditor } from "../lib/api";
 
 const EXT_LANG: Record<string, string> = {
@@ -133,7 +132,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
     <AccessibleDialog label="Quick open" onClose={onClose} className="quick-open-dialog">
       <div className="quick-open-body flex h-[min(720px,86vh)] w-full max-w-[1080px] overflow-hidden bg-bg">
         <div className="flex w-[360px] shrink-0 flex-col border-r border-border/80">
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-3 focus-within-ring">
             <Icon name="search" size={14} className="text-muted" />
             <input
               ref={inputRef}
@@ -157,7 +156,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               }}
               placeholder="Open file by name or path…"
               aria-label="Search files"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted/60 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted/60"
             />
             <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted">
               esc
@@ -265,9 +264,9 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                     {lines.slice(0, 800).map((_, i) => i + 1).join("\n")}
                   </div>
                   <div data-testid="quick-open-code" className="code-preview min-w-0 flex-1 px-3 text-muted-strong">
-                    <ReactMarkdown rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}>
+                    <LazyMarkdown highlightOptions={{ detect: true, ignoreMissing: true }}>
                       {fenced(lines.slice(0, 800).join("\n"), selected)}
-                    </ReactMarkdown>
+                    </LazyMarkdown>
                   </div>
                 </div>
                 {(longFile || file.truncated) && (

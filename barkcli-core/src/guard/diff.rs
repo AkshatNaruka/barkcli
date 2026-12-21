@@ -349,6 +349,9 @@ fn load_contents_from_rev(
     files: &[ChangedFile],
 ) -> HashMap<String, String> {
     let mut contents = HashMap::new();
+    if crate::util::git::validate_git_ref(rev).is_err() {
+        return contents;
+    }
     let eligible: Vec<&str> = files
         .iter()
         .filter(|file| file.status != FileStatus::Deleted && file.status != FileStatus::Binary)
