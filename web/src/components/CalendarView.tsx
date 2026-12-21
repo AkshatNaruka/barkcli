@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { Board as BoardType, Card, Sprint } from "../lib/types";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 
 interface Props {
   board: BoardType;
@@ -303,7 +304,7 @@ export function CalendarView({ board, sprints, onEditCard, onAddCard }: Props) {
           <div className="bg-card rounded-xl shadow-[var(--shadow)] w-full max-w-md mx-4 max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-4 py-3 border-b border-border">
               <h3 className="font-semibold text-text">{dayModal}</h3>
-              <button onClick={() => setDayModal(null)} className="text-muted hover:text-text" title="Close"><Icon name="x" size={13} /></button>
+              <IconButton label="Close" onClick={() => setDayModal(null)} className="text-muted hover:text-text"><Icon name="x" size={13} /></IconButton>
             </div>
             <div className="p-4 space-y-2">
               {modalCards.length === 0 ? (

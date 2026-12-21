@@ -452,6 +452,7 @@ function NewContributionDialog({
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-muted">Kind</span>
               <QuietSelect
+                aria-label="Kind"
                 value={kind}
                 onChange={(event) => setKind(event.target.value as ContributionKind)}
                 className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-[12px] text-text"
@@ -466,6 +467,7 @@ function NewContributionDialog({
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-muted">Builds on</span>
               <QuietSelect
+                aria-label="Builds on"
                 value={parent}
                 onChange={(event) => setParent(event.target.value)}
                 className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-[12px] text-text"

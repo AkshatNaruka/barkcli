@@ -549,12 +549,10 @@ pub fn git_commit(root: &Path, message: &str, paths: &[String]) -> Result<GitCom
 pub fn git_push(root: &Path, remote: &str, branch: &str, dry_run: bool) -> Result<String> {
     let remote = remote.trim();
     let branch = branch.trim();
-    if remote.is_empty() || branch.is_empty() {
-        return Err(anyhow!("remote and branch are required"));
-    }
-    if remote.starts_with('-') || branch.starts_with('-') {
-        return Err(anyhow!("remote and branch cannot start with '-'"));
-    }
+    crate::util::git::validate_git_ref(remote)
+        .map_err(|_| anyhow!("remote and branch must be valid git refs and cannot start with '-'"))?;
+    crate::util::git::validate_git_ref(branch)
+        .map_err(|_| anyhow!("remote and branch must be valid git refs and cannot start with '-'"))?;
     let mut args = vec!["push"];
     if dry_run {
         args.push("--dry-run");
@@ -566,9 +564,8 @@ pub fn git_push(root: &Path, remote: &str, branch: &str, dry_run: bool) -> Resul
 
 pub fn git_merge(root: &Path, branch: &str, message: Option<&str>) -> Result<String> {
     let branch = branch.trim();
-    if branch.is_empty() || branch.starts_with('-') {
-        return Err(anyhow!("a valid branch is required"));
-    }
+    crate::util::git::validate_git_ref(branch)
+        .map_err(|_| anyhow!("a valid branch is required"))?;
     let mut args = vec!["merge", "--no-ff", "--no-edit"];
     if let Some(message) = message.filter(|message| !message.trim().is_empty()) {
         args.push("-m");

@@ -157,7 +157,7 @@ fn run_create(args: &[String]) -> Result<()> {
         Some(branch) => branch,
         None => current_branch(&root)?,
     };
-    let scope = guard::branch_scope(&root, &branch);
+    let scope = guard::branch_scope(&root, &branch)?;
     let diff = diff_for_scope(&root, &scope)?;
 
     let config = read_config(&root.join(".board")).unwrap_or_default();

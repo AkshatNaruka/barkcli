@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { AccessibleDialog } from "./AccessibleDialog";
 import { ProviderIcon } from "./ProviderIcon";
 import type {
@@ -274,13 +275,14 @@ export function TeamView({ boardName }: { boardName: string | null }) {
                       <span className={statusClass(profile.status)}>{profile.status}</span>
                     </div>
                   </div>
-                  <button
+                  <IconButton
+                    label={`Edit profile ${profile.name}`}
+                    tooltip="Edit profile"
                     onClick={() => setEditing({ ...profile, skills: [...profile.skills] })}
                     className="opacity-0 group-hover:opacity-100 rounded p-1 text-muted hover:text-text hover:bg-white/[0.05]"
-                    title="Edit profile"
                   >
                     <Icon name="pencil" size={12} />
-                  </button>
+                  </IconButton>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between text-[10.5px]">
@@ -454,12 +456,13 @@ export function TeamView({ boardName }: { boardName: string | null }) {
                   Profiles are stored as Markdown in <span className="font-mono">.board/agents</span>.
                 </p>
               </div>
-              <button
+              <IconButton
+                label="Close"
                 onClick={() => setEditing(null)}
                 className="rounded p-1 text-muted hover:text-text hover:bg-white/[0.05]"
               >
                 <Icon name="x" size={14} />
-              </button>
+              </IconButton>
             </div>
             <div className="max-h-[70vh] overflow-y-auto px-4 py-3">
               <div className="grid gap-3 sm:grid-cols-2">

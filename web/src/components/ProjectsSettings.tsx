@@ -226,6 +226,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
               <span>Applying settings for</span>
               <div className="relative inline-block">
                 <select
+                  aria-label="Project scope"
                   value={projectScope}
                   onChange={(e) => setProjectScope(e.target.value)}
                   className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus:outline-none"
@@ -240,6 +241,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
               <span>across</span>
               <div className="relative inline-block">
                 <select
+                  aria-label="Environment scope"
                   value={envScope}
                   onChange={(e) => setEnvScope(e.target.value)}
                   className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus:outline-none"
