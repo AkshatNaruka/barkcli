@@ -25,6 +25,17 @@ function optionsFrom(children: React.ReactNode): SelectOption[] {
   return options;
 }
 
+export type QuietSelectLabelProps =
+  | { "aria-label": string; "aria-labelledby"?: string }
+  | { "aria-labelledby": string; "aria-label"?: string };
+
+export type QuietSelectProps = Omit<
+  React.SelectHTMLAttributes<HTMLSelectElement>,
+  "aria-label" | "aria-labelledby"
+> & {
+  chevronClass?: string;
+} & QuietSelectLabelProps;
+
 /**
  * Backwards-compatible quiet select used across the app. It now renders the
  * shared SelectMenu, so every call site gets the same Mac-style menu, keyboard
@@ -38,16 +49,23 @@ export function QuietSelect({
   onChange,
   disabled,
   title,
-  ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { chevronClass?: string }) {
+  id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+}: QuietSelectProps) {
   const options = optionsFrom(children);
   const selected = value === undefined ? "" : String(value);
+  const labelProps =
+    ariaLabel !== undefined
+      ? { "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy }
+      : { "aria-labelledby": ariaLabelledBy as string };
+
   return (
     <SelectMenu
-      id={props.id}
+      id={id}
       value={selected}
       options={options}
-      ariaLabel={props["aria-label"] || title || "Select"}
+      {...labelProps}
       className={className}
       disabled={disabled}
       title={title}

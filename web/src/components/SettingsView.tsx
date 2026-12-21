@@ -25,6 +25,7 @@ import { THEMES, ACCENT_IDS, accentLabel, accentColor, parseAppearance, shareUrl
 import { SURFACES } from "../lib/surfaces";
 import { navigate } from "../lib/hashnav";
 import { Icon, type IconName } from "./Icon";
+import { IconButton } from "./IconButton";
 import { ProviderIcon } from "./ProviderIcon";
 import { isWorkingProvider, providerBlockReason } from "../lib/providerStatus";
 import { useProviderAuth } from "../lib/useProviderAuth";
@@ -763,20 +764,21 @@ export function SettingsView({
             />
             <input
               type="text"
+              aria-label="Search settings"
               placeholder="Search settings..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-7 py-1.5 text-xs bg-bg border border-border rounded-lg text-text placeholder:text-muted/60 focus:outline-none focus:border-border-strong focus:ring-1 focus:ring-accent/30 transition-all"
             />
             {searchQuery ? (
-              <button
-                type="button"
+              <IconButton
+                label="Clear settings search"
+                tooltip="Clear"
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-text p-0.5"
-                title="Clear"
               >
                 <Icon name="x" size={12} />
-              </button>
+              </IconButton>
             ) : (
               <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted/60 font-mono px-1 py-0.2 rounded border border-border/60">
                 /
@@ -1532,6 +1534,7 @@ export function SettingsView({
                         checked={server.enabled}
                         onChange={() => toggleMcpServer(server.id)}
                         className="rounded border-border accent-accent h-4 w-4 cursor-pointer"
+                        aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
                         title={server.enabled ? "Disable server" : "Enable server"}
                       />
                       <div className="min-w-0">
@@ -1553,14 +1556,14 @@ export function SettingsView({
                     </div>
 
                     {!server.builtin && (
-                      <button
-                        type="button"
+                      <IconButton
+                        label={`Remove server ${server.name}`}
+                        tooltip="Remove server"
                         onClick={() => deleteMcpServer(server.id)}
                         className="text-muted hover:text-red-400 p-1.5 rounded hover:bg-white/[0.05]"
-                        title="Remove server"
                       >
                         <Icon name="trash" size={13} />
-                      </button>
+                      </IconButton>
                     )}
                   </div>
                 ))}
@@ -1672,19 +1675,20 @@ export function SettingsView({
                       <div className="flex items-center gap-2">
                         <input
                           type={visible ? "text" : "password"}
+                          aria-label={label}
                           value={val}
                           onChange={(e) => updateApiKey(id as any, e.target.value)}
                           placeholder={placeholder}
                           className="bark-input flex-1 font-mono text-xs"
                         />
-                        <button
-                          type="button"
+                        <IconButton
+                          label={visible ? `Hide ${label}` : `Reveal ${label}`}
+                          tooltip={visible ? "Hide key" : "Reveal key"}
                           onClick={() => setShowKey((prev) => ({ ...prev, [id]: !visible }))}
                           className="bark-button text-xs px-2.5 py-1.5"
-                          title={visible ? "Hide key" : "Reveal key"}
                         >
                           <Icon name={visible ? "eyeOff" : "eye"} size={13} />
-                        </button>
+                        </IconButton>
                       </div>
                     </div>
                   );
@@ -1698,9 +1702,10 @@ export function SettingsView({
             >
               <div className="p-3.5 rounded-xl border border-border bg-white/[0.02] space-y-3">
                 <div className="space-y-1 text-xs">
-                  <span className="text-muted block">Ollama Base Endpoint</span>
+                  <label htmlFor="ollama-base-endpoint" className="text-muted block">Ollama Base Endpoint</label>
                   <div className="flex items-center gap-2">
                     <input
+                      id="ollama-base-endpoint"
                       value={apiKeys.ollamaEndpoint}
                       onChange={(e) => updateApiKey("ollamaEndpoint", e.target.value)}
                       placeholder="http://127.0.0.1:11434"
@@ -1912,25 +1917,27 @@ export function SettingsView({
                       <span className="text-muted">=</span>
                       <span className="text-text">{env.value}</span>
                     </div>
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Remove variable ${env.key}`}
+                      tooltip="Remove variable"
                       onClick={() => removeEnvVar(env.key)}
                       className="text-muted hover:text-red-400 p-1"
-                      title="Remove variable"
                     >
                       <Icon name="x" size={13} />
-                    </button>
+                    </IconButton>
                   </div>
                 ))}
 
                 <div className="flex items-center gap-2 pt-1">
                   <input
+                    aria-label="Environment variable key"
                     value={newEnvKey}
                     onChange={(e) => setNewEnvKey(e.target.value)}
                     placeholder="KEY (e.g. RUST_LOG)"
                     className="bark-input flex-1 font-mono text-xs uppercase"
                   />
                   <input
+                    aria-label="Environment variable value"
                     value={newEnvVal}
                     onChange={(e) => setNewEnvVal(e.target.value)}
                     placeholder="VALUE"
@@ -2047,7 +2054,7 @@ export function SettingsView({
                 {/* Auto-sync Switch */}
                 <div className="pt-2 border-t border-border/40 flex items-center justify-between">
                   <div className="space-y-0.5">
-                    <span className="text-xs font-medium text-text block">Auto-Sync On Launch & Market Updates</span>
+                    <span id="auto-sync-models-label" className="text-xs font-medium text-text block">Auto-Sync On Launch & Market Updates</span>
                     <span className="text-[11px] text-muted block">
                       Background worker automatically checks for newly released models when Bark starts up.
                     </span>
@@ -2055,6 +2062,7 @@ export function SettingsView({
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-labelledby="auto-sync-models-label"
                       checked={modelSyncReport?.autoSync ?? true}
                       onChange={(e) => void handleToggleAutoSync(e.target.checked)}
                       className="sr-only peer"
@@ -2087,14 +2095,15 @@ export function SettingsView({
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-text">
                                 {p.count} models
                               </span>
-                              <button
-                                type="button"
+                              <IconButton
+                                label={isExpanded ? `Collapse ${p.name} models` : `Expand ${p.name} models`}
+                                tooltip={isExpanded ? "Collapse" : "Expand models"}
+                                aria-expanded={isExpanded}
                                 onClick={() => setExpandedProvider(isExpanded ? null : p.id)}
                                 className="text-muted hover:text-text p-1"
-                                title={isExpanded ? "Collapse" : "Expand models"}
                               >
                                 <Icon name={isExpanded ? "chevUp" : "chevDown"} size={12} />
-                              </button>
+                              </IconButton>
                             </div>
                           </div>
 
@@ -2134,14 +2143,14 @@ export function SettingsView({
                                         </span>
                                       )}
                                       {isCustom && (
-                                        <button
-                                          type="button"
+                                        <IconButton
+                                          label={`Remove custom model ${m}`}
+                                          tooltip="Remove custom model"
                                           onClick={() => void handleRemoveCustomModel(p.id, m)}
                                           className="text-muted hover:text-red-400 ml-0.5"
-                                          title="Remove custom model"
                                         >
                                           ×
-                                        </button>
+                                        </IconButton>
                                       )}
                                     </span>
                                   );
@@ -2152,6 +2161,7 @@ export function SettingsView({
                               <div className="flex items-center gap-1.5 pt-1">
                                 <input
                                   type="text"
+                                  aria-label={`Add model ID for ${p.name}`}
                                   placeholder={`Add model ID for ${p.name}…`}
                                   value={customModelInputs[p.id] ?? ""}
                                   onChange={(e) =>
@@ -2407,15 +2417,15 @@ export function SettingsView({
                         );
                       }}
                     />
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Remove column ${column.name}`}
+                      tooltip="Remove column"
                       className="bark-button is-destructive"
                       onClick={() => removeColumn(column.id)}
                       disabled={cols.length <= 1}
-                      title="Remove column"
                     >
                       <Icon name="trash" size={13} />
-                    </button>
+                    </IconButton>
                   </div>
                 ))}
               </div>

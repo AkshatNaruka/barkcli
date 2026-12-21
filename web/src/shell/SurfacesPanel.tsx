@@ -3,7 +3,7 @@ import { BrowserStartPage } from "../components/BrowserStartPage";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
-import { ActionMenu } from "../components/ActionMenu";
+import { IconButton } from "../components/IconButton";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
 import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEditor, runProjectCommand } from "../lib/api";
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
@@ -180,7 +180,30 @@ export function SurfacesPanel({
 }: SurfacesPanelProps) {
   const [dockView, setDockView] = useState<DockView>("launcher");
   const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
-  const surfaceMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const surfaceMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!surfaceMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        surfaceMenuRef.current &&
+        !surfaceMenuRef.current.contains(e.target as Node)
+      ) {
+        setSurfaceMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSurfaceMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [surfaceMenuOpen]);
 
   // Embedded Browser Surface state
   const [browserInput, setBrowserInput] = useState("");
@@ -690,14 +713,12 @@ export function SurfacesPanel({
 
           </div>
 
-          <div className="relative flex items-center shrink-0">
+          <div ref={surfaceMenuRef} className="relative flex items-center shrink-0">
             <button
-              ref={surfaceMenuTriggerRef}
               type="button"
               onClick={() => setSurfaceMenuOpen((prev) => !prev)}
               title="Open a surface"
               aria-label="Open a surface"
-              aria-haspopup="menu"
               aria-expanded={surfaceMenuOpen}
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer ${
                 surfaceMenuOpen
@@ -709,19 +730,12 @@ export function SurfacesPanel({
             </button>
 
             {surfaceMenuOpen && (
-              <ActionMenu
-                label="Surfaces menu"
-                onClose={() => setSurfaceMenuOpen(false)}
-                triggerRef={surfaceMenuTriggerRef}
-                className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
-              >
-                <div className="flex flex-col gap-0.5" role="none">
+              <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+                <div className="flex flex-col gap-0.5">
                   {surfaceLauncherItems.map((item) => (
                     <button
                       key={item.id}
                       type="button"
-                      role="menuitem"
-                      tabIndex={-1}
                       onClick={() => {
                         setSurfaceMenuOpen(false);
                         item.action();
@@ -741,7 +755,7 @@ export function SurfacesPanel({
                     </button>
                   ))}
                 </div>
-              </ActionMenu>
+              </div>
             )}
           </div>
         </div>
@@ -822,14 +836,13 @@ export function SurfacesPanel({
             >
               <Icon name="chevR" size={13} />
             </button>
-            <button
-              type="button"
+            <IconButton
+              label="Reload preview"
               onClick={browser.reload}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text"
-              title="Reload preview"
             >
               <Icon name="refresh" size={12} />
-            </button>
+            </IconButton>
 
             <form onSubmit={handleBrowserNavigate} className="min-w-0 flex-1">
               <input
@@ -842,8 +855,8 @@ export function SurfacesPanel({
               />
             </form>
 
-            <button
-              type="button"
+            <IconButton
+              label={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
               disabled={!browserUrl}
               onClick={() => {
                 if (!browserUrl) return;
@@ -852,10 +865,9 @@ export function SurfacesPanel({
                 setTimeout(() => setCopiedBrowserUrl(false), 1500);
               }}
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-text cursor-pointer"
-              title={copiedBrowserUrl ? "Copied URL!" : "Copy URL"}
             >
               <Icon name={copiedBrowserUrl ? "check" : "copy"} size={12} />
-            </button>
+            </IconButton>
           </div>
 
           {browserUrl ? (
@@ -880,8 +892,8 @@ export function SurfacesPanel({
         >
           {/* Floating Top-Right Pill Toolbar */}
           <div className="absolute right-3 top-2.5 z-10 flex items-center gap-0.5 rounded-lg border border-border/60 bg-surface/90 p-0.5 shadow-sm backdrop-blur-md select-none">
-            <button
-              type="button"
+            <IconButton
+              label="New terminal tab"
               onClick={(e) => {
                 e.stopPropagation();
                 const nextId = (terminalTabs[terminalTabs.length - 1]?.id || 1) + 1;
@@ -889,34 +901,31 @@ export function SurfacesPanel({
                 setActiveTermTab(nextId);
                 setTimeout(() => termInputRef.current?.focus(), 20);
               }}
-              title="New terminal tab"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text"
             >
               <Icon name="plus" size={12} />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              label="Open native macOS Terminal"
               onClick={(e) => {
                 e.stopPropagation();
                 window.dispatchEvent(new CustomEvent("bark-command", { detail: "open-terminal" }));
               }}
-              title="Open native macOS Terminal"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text"
             >
               <Icon name="terminal" size={12} />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              label="Clear terminal output"
               onClick={(e) => {
                 e.stopPropagation();
                 setTermEntriesByTab((prev) => ({ ...prev, [activeTermTab]: [] }));
                 setTimeout(() => termInputRef.current?.focus(), 20);
               }}
-              title="Clear terminal output"
               className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-danger"
             >
               <Icon name="trash" size={12} />
-            </button>
+            </IconButton>
           </div>
 
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">

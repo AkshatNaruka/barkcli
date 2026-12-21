@@ -120,6 +120,7 @@ export function DocsView() {
           <div className="relative">
             <input
               type="text"
+              aria-label="Search docs"
               placeholder="Search docs..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -127,6 +128,9 @@ export function DocsView() {
             />
             {searchQuery && (
               <button
+                type="button"
+                aria-label="Clear search"
+                title="Clear search"
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-text text-xs"
               >

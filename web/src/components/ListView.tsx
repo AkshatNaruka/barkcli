@@ -4,6 +4,7 @@ import { Avatar } from "./Avatar";
 import { PriorityBadge } from "./PriorityBadge";
 import { LabelChip } from "./LabelChip";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { QuietSelect } from "./QuietSelect";
 
 interface Props {
@@ -42,6 +43,7 @@ export function ListView({ board, onEditCard, onDeleteCard, onMoveCard }: Props)
             </div>
           </div>
           <QuietSelect
+            aria-label={`Move card column for ${card.title}`}
             value={card.column}
             onChange={(e) => onMoveCard(card.id, e.target.value)}
             className="bg-card text-text text-xs rounded px-2 py-1 border border-border hover:border-border-strong focus:outline-none focus:ring-1 focus:ring-accent"
@@ -51,9 +53,14 @@ export function ListView({ board, onEditCard, onDeleteCard, onMoveCard }: Props)
             ))}
           </QuietSelect>
           {card.assignee && <Avatar name={card.assignee} />}
-          <button onClick={() => onDeleteCard(card.id)} className="text-muted hover:text-danger transition-colors">
+          <IconButton
+            label={`Delete card ${card.title}`}
+            tooltip="Delete card"
+            onClick={() => onDeleteCard(card.id)}
+            className="text-muted hover:text-danger transition-colors"
+          >
             <Icon name="trash" size={14} />
-          </button>
+          </IconButton>
         </div>
       ))}
     </div>

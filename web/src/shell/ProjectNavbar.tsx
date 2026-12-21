@@ -526,6 +526,7 @@ export function ProjectNavbar({
                       )}
                       <input
                         type="text"
+                        aria-label="Commit message"
                         value={commitMessage}
                         onChange={(e) => setCommitMessage(e.target.value)}
                         placeholder="Commit message..."
