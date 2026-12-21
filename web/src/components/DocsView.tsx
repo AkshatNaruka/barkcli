@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
+import { LazyMarkdown } from "./LazyMarkdown";
 import { fetchDocs, fetchDoc, type DocEntry } from "../lib/api";
 import { openInbuiltBrowser } from "../lib/inbuiltBrowser";
 
@@ -176,9 +174,8 @@ export function DocsView() {
               </div>
             ) : (
               <article className="docs-content">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  rehypePlugins={[rehypeHighlight]}
+                <LazyMarkdown
+                  gfm
                   components={{
                     h1: ({ children }) => (
                       <h1 className="text-2xl font-bold text-text mb-4 pb-2 border-b border-border">
@@ -282,7 +279,7 @@ export function DocsView() {
                   }}
                 >
                   {content}
-                </ReactMarkdown>
+                </LazyMarkdown>
               </article>
             )}
           </div>

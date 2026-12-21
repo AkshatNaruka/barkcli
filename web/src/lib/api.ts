@@ -62,8 +62,16 @@ import type {
 } from "./types";
 import type { StoredSettings } from "./appSettings";
 import { loadGeneralSettings } from "./appSettings";
-import { load as yamlParse, dump as yamlDump } from "js-yaml";
-import { isDemoMode, getDemoCardHistory, onDemoChange } from "./demo";
+import { isDemoMode } from "./demoMode";
+
+type JsYamlModule = typeof import("js-yaml");
+let jsYamlPromise: Promise<JsYamlModule> | null = null;
+function loadJsYaml(): Promise<JsYamlModule> {
+  if (!jsYamlPromise) {
+    jsYamlPromise = import("js-yaml");
+  }
+  return jsYamlPromise;
+}
 
 // js-yaml parses ISO timestamps (due_date, created_at, ...) into Date objects.
 // Convert them back to ISO strings so the UI can treat them as strings.
@@ -77,7 +85,8 @@ function reviveDates(obj: any): any {
   return obj;
 }
 
-function parseBoardYaml(yaml: string): Board {
+async function parseBoardYaml(yaml: string): Promise<Board> {
+  const { load: yamlParse } = await loadJsYaml();
   const board = reviveDates(yamlParse(yaml)) as Board;
   // Normalize fields that older board files don't carry.
   if (board.cards) {
@@ -721,7 +730,16 @@ export function connectWs(onReload: (version: number) => void): () => void {
   if (isDemoMode()) {
     // Demo mode (GitHub Pages / static hosting): no server to watch;
     // reloads come from the in-browser demo store instead.
-    return onDemoChange(onReload);
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+    void import("./demo").then(({ onDemoChange }) => {
+      if (disposed) return;
+      cleanup = onDemoChange(onReload);
+    });
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   }
   // Browser mode: reference-counted shared WebSocket
   const listener: ReloadListener = (version) => onReload(version);
@@ -749,7 +767,7 @@ async function fetchBoardHttp(name?: string): Promise<Board | null> {
     const res = await fetch(withToken(`/api/board${qs}`));
     if (!res.ok) throw new Error("Failed to load board");
     const data = await res.json();
-    return parseBoardYaml(data.yaml);
+    return await parseBoardYaml(data.yaml);
   } catch (e) {
     console.error("barkcli: fetchBoard failed", e);
     return null;
@@ -758,6 +776,7 @@ async function fetchBoardHttp(name?: string): Promise<Board | null> {
 
 async function saveBoardHttp(board: Board, name?: string): Promise<void> {
   try {
+    const { dump: yamlDump } = await loadJsYaml();
     const yaml = yamlDump(board, { indent: 2, lineWidth: -1 });
     await fetch(withToken("/api/board"), {
       method: "PUT",
@@ -772,6 +791,8 @@ async function saveBoardHttp(board: Board, name?: string): Promise<void> {
 // ── VS Code API (postMessage bridge) ──
 
 let pendingBoardVsCode: Board | null = null;
+let pendingBoardLoadPromise: Promise<Board | null> | null = null;
+let vscodeLoadSeq = 0;
 let initialLoadDone = false;
 
 // Single global listener: handles ALL 'load' messages from the extension.
@@ -780,8 +801,18 @@ let initialLoadDone = false;
 window.addEventListener("message", (event) => {
   const msg = event.data;
   if (msg?.type === "load") {
-    try { pendingBoardVsCode = parseBoardYaml(msg.yaml); } catch {}
-    if (initialLoadDone && vscodeReloadListeners.size > 0) {
+    const seq = ++vscodeLoadSeq;
+    const wasInitialDone = initialLoadDone;
+    initialLoadDone = true;
+    pendingBoardLoadPromise = parseBoardYaml(msg.yaml)
+      .then((parsed) => {
+        if (seq === vscodeLoadSeq) {
+          pendingBoardVsCode = parsed;
+        }
+        return pendingBoardVsCode;
+      })
+      .catch(() => pendingBoardVsCode);
+    if (wasInitialDone && vscodeReloadListeners.size > 0) {
       const version = Date.now();
       for (const listener of Array.from(vscodeReloadListeners)) {
         if (!vscodeReloadListeners.has(listener)) continue;
@@ -790,7 +821,6 @@ window.addEventListener("message", (event) => {
         } catch {}
       }
     }
-    initialLoadDone = true;
   }
   if (msg?.type === "gitInfo" && gitInfoResolve) {
     gitInfoResolve({ branch: msg.branch, lastCommit: msg.lastCommit, authors: msg.authors });
@@ -825,6 +855,11 @@ window.addEventListener("message", (event) => {
 });
 
 async function fetchBoardVsCode(): Promise<Board | null> {
+  // If an async YAML parse is already in flight, await it so initial board state is never dropped.
+  if (pendingBoardLoadPromise) {
+    const loaded = await pendingBoardLoadPromise;
+    if (loaded) return loaded;
+  }
   // If we already loaded (e.g. via external change), return cached
   if (pendingBoardVsCode && initialLoadDone) return pendingBoardVsCode;
 
@@ -832,20 +867,34 @@ async function fetchBoardVsCode(): Promise<Board | null> {
   vscodeApi?.postMessage({ type: "ready" });
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (board: Board | null) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(interval);
+      clearTimeout(timeout);
+      resolve(board);
+    };
     const check = () => {
       if (pendingBoardVsCode) {
-        resolve(pendingBoardVsCode);
+        finish(pendingBoardVsCode);
         return true;
+      }
+      if (pendingBoardLoadPromise) {
+        void pendingBoardLoadPromise.then((board) => {
+          if (board) finish(board);
+        });
       }
       return false;
     };
-    if (check()) return;
-    const interval = setInterval(() => { if (check()) clearInterval(interval); }, 100);
-    setTimeout(() => { clearInterval(interval); if (!pendingBoardVsCode) resolve(null); }, 5000);
+    const interval = setInterval(() => { check(); }, 100);
+    const timeout = setTimeout(() => { finish(pendingBoardVsCode); }, 5000);
+    check();
   });
 }
 
 async function saveBoardVsCode(board: Board): Promise<void> {
+  const { dump: yamlDump } = await loadJsYaml();
   const yaml = yamlDump(board, { indent: 2, lineWidth: -1 });
   vscodeApi?.postMessage({ type: "save", yaml });
 }
@@ -868,7 +917,9 @@ export function getGitInfo(): Promise<GitInfo> {
 }
 
 export function getCardHistory(cardId: string): Promise<any[]> {
-  if (isDemoMode()) return Promise.resolve(getDemoCardHistory(cardId));
+  if (isDemoMode()) {
+    return import("./demo").then(({ getDemoCardHistory }) => getDemoCardHistory(cardId));
+  }
   if (isVscode && vscodeApi) {
     requestCardHistory(cardId);
     return new Promise((resolve) => {

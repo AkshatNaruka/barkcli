@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
+import { LazyMarkdown } from "../components/LazyMarkdown";
 import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, ProjectSnapshot } from "../lib/types";
 
 const threadDetailCache = new Map<string, ThreadDetail>();
@@ -61,7 +59,7 @@ import { notify as desktopNotify, revealProject } from "../lib/desktop";
 import { activeChatTurn, useComposerMode } from "../lib/composer";
 import { Icon } from "../components/Icon";
 import { relativeTime, formatElapsed } from "../lib/threads";
-import { isDemoMode } from "../lib/demo";
+import { isDemoMode } from "../lib/demoMode";
 import { navigate, updateRouteState } from "../lib/hashnav";
 import { ThreadComposer } from "./ThreadComposer";
 import {
@@ -137,9 +135,8 @@ function formatErrorMessage(text: string): React.ReactNode {
 function Prose({ text, onRunCommand }: { text: string; onRunCommand?: (cmd: string) => void }) {
   return (
     <div className="chat-prose">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
+      <LazyMarkdown
+        gfm
         skipHtml
         disallowedElements={["img"]}
         components={{
@@ -181,7 +178,7 @@ function Prose({ text, onRunCommand }: { text: string; onRunCommand?: (cmd: stri
         }}
       >
         {text}
-      </ReactMarkdown>
+      </LazyMarkdown>
     </div>
   );
 }
