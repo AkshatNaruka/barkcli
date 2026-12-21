@@ -20,8 +20,26 @@ pub const REDIRECTED_GIT_ENV: &[&str] = &[
     "GIT_PREFIX",
 ];
 
+#[cfg(test)]
+thread_local! {
+    static GIT_SPAWN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn reset_git_spawn_count() {
+    GIT_SPAWN_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub fn git_spawn_count() -> usize {
+    GIT_SPAWN_COUNT.with(|c| c.get())
+}
+
 /// Build a git command with repo-redirecting environment variables removed.
 pub fn git_command() -> Command {
+    #[cfg(test)]
+    GIT_SPAWN_COUNT.with(|c| c.set(c.get() + 1));
+
     let mut command = Command::new("git");
     for key in REDIRECTED_GIT_ENV {
         command.env_remove(key);
