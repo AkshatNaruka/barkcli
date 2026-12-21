@@ -188,7 +188,7 @@ export function InboxPane({
           </div>
         </div>
 
-        <div className="group relative flex h-8 items-center rounded-md border border-border/80 bg-surface/40 transition-colors focus-within:border-border-strong">
+        <div className="group relative flex h-8 items-center rounded-md border border-border/80 bg-surface/40 transition-colors focus-within:border-border-strong focus-within-ring">
           <Icon name="search" size={12} className="ml-2.5 shrink-0 text-muted/70" />
           <input
             ref={searchRef}
@@ -204,7 +204,7 @@ export function InboxPane({
             placeholder="Search threads"
             aria-label="Search threads"
             data-testid="thread-search"
-            className="min-w-0 flex-1 bg-transparent px-2 text-[11.5px] text-text placeholder:text-muted/70 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent px-2 text-[11.5px] text-text placeholder:text-muted/70"
           />
           {search ? (
             <button

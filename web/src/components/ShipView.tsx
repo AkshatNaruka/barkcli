@@ -262,7 +262,7 @@ export function ShipView({
               <QuietSelect
                 value={editorId}
                 onChange={(event) => setEditorId(event.target.value)}
-                className="rounded border border-border bg-card px-1.5 py-1 text-[10px] text-text outline-none"
+                className="rounded border border-border bg-card px-1.5 py-1 text-[10px] text-text focus-ring"
                 aria-label="Preferred editor"
               >
                 <option value="">Auto editor</option>

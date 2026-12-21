@@ -276,7 +276,7 @@ export function CardForm({
             aria-label="Card title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full bg-transparent text-base font-medium text-text placeholder:text-muted/60 focus:outline-none"
+            className="w-full rounded-md bg-transparent text-base font-medium text-text placeholder:text-muted/60 focus-ring"
             placeholder={card ? "Title" : "Card title"}
           />
           <textarea

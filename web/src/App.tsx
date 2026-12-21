@@ -1190,7 +1190,7 @@ function BoardPage({
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter cards…"
           aria-label="Filter cards"
-          className="min-w-[120px] flex-1 max-w-xs bg-surface border border-border rounded-md px-2.5 py-1 text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent"
+          className="min-w-[120px] flex-1 max-w-xs bg-surface border border-border rounded-md px-2.5 py-1 text-xs text-text placeholder:text-muted focus:border-accent focus-ring"
         />
         <BoardFilters chips={chips} onToggle={toggleChip} onClear={() => setChips([])} hidden={hidden} />
       </div>

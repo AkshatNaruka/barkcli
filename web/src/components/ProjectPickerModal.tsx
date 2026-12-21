@@ -223,10 +223,10 @@ export function ProjectPickerModal({
   return (
     <AccessibleDialog label={title} onClose={onClose} className="bark-dialog-frameless">
       <div
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c0e]/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 focus:outline-none flex flex-col"
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c0e]/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 flex flex-col"
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-4 py-3">
+        <div className="flex items-center gap-2.5 rounded-t-2xl border-b border-white/[0.08] px-4 py-3 focus-within-ring">
           {onBack ? (
             <button
               type="button"
@@ -247,7 +247,7 @@ export function ProjectPickerModal({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search..."
             aria-label="Search projects"
-            className="flex-1 border-0 bg-transparent text-[13.5px] text-text placeholder:text-muted-dim focus:outline-none"
+            className="flex-1 border-0 bg-transparent text-[13.5px] text-text placeholder:text-muted-dim"
           />
           <kbd className="hidden sm:inline-block text-[10px] font-mono text-muted-dim/60 bg-white/[0.04] border border-white/5 px-1.5 py-0.5 rounded">
             Esc

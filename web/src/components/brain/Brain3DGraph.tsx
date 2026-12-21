@@ -419,7 +419,7 @@ export function Brain3DGraph({
     <div className="relative w-full h-full flex overflow-hidden bg-bg/80 select-none">
       {/* 3D Force Graph Stage */}
       <div className="relative flex-1 h-full min-h-0 overflow-hidden">
-        <div ref={containerRef} className="w-full h-full outline-none" />
+        <div ref={containerRef} className="w-full h-full focus-ring-inset" />
 
         {/* Floating Screen-Space Pulsing Ring on Selected Node */}
         {ringPos.visible && (
