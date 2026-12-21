@@ -34,6 +34,15 @@ pub(crate) struct AppState {
     pub(crate) started_at: Instant,
 }
 
+impl AppState {
+    /// Evict cached review queue snapshots for the active project and schedule
+    /// an immediate background refresh.
+    pub(crate) fn invalidate_review_queue_current_project(&self) {
+        let root = project_root_or_cwd();
+        self.review_queue_cache.invalidate_project(&root);
+    }
+}
+
 pub(crate) const CODE_CACHE_TTL_SECS: u64 = 5;
 
 pub(crate) struct CodeCacheState {
@@ -94,15 +103,6 @@ impl CodeCacheState {
             index: index.clone(),
         });
         Ok(index)
-    }
-}
-
-impl AppState {
-    /// Evict cached review queue snapshots for the active project and schedule
-    /// an immediate background refresh.
-    pub(crate) fn invalidate_review_queue_current_project(&self) {
-        let root = project_root_or_cwd();
-        self.review_queue_cache.invalidate_project(&root);
     }
 }
 
