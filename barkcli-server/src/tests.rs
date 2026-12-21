@@ -2523,6 +2523,84 @@ async fn workspace_path_confinement_rejects_external_paths_across_http_routes() 
     let _ = std::fs::remove_dir_all(outside);
 }
 
+#[tokio::test]
+async fn git_commits_and_diff_handlers_return_bounded_commits_and_stats() {
+    let project = with_temp_project();
+    let dir = &project.dir;
+
+    for (file, body, msg) in [
+        ("one.rs", "pub fn one() {}\n", "feat: one"),
+        ("two.rs", "pub fn two() {}\npub fn two_b() {}\n", "feat: two"),
+        ("three.rs", "pub fn three() {}\n", "fix: three"),
+    ] {
+        std::fs::write(dir.join(file), body).unwrap();
+        assert!(barkcli_core::util::git::git_command()
+            .current_dir(dir)
+            .args(["add", file])
+            .output()
+            .unwrap()
+            .status
+            .success());
+        assert!(barkcli_core::util::git::git_command()
+            .current_dir(dir)
+            .args(["commit", "-q", "-m", msg])
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/git/commits", get(git_commits_handler))
+        .route("/api/git/diff/{sha}", get(git_diff_handler))
+        .with_state(state);
+
+    // GET /api/git/commits?limit=2 returns newest 2 commits
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/git/commits?limit=2"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let commits = json["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0]["subject"], "fix: three");
+    assert_eq!(commits[1]["subject"], "feat: two");
+
+    // GET /api/git/diff/{sha} returns message, diff, files_changed, additions, deletions
+    let sha = commits[1]["sha"].as_str().unwrap();
+    let diff_res = app
+        .clone()
+        .oneshot(get_request(&format!("/api/git/diff/{sha}")))
+        .await
+        .unwrap();
+    assert_eq!(diff_res.status(), StatusCode::OK);
+    let diff_body = axum::body::to_bytes(diff_res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let diff_json: serde_json::Value = serde_json::from_slice(&diff_body).unwrap();
+    assert_eq!(diff_json["sha"], sha);
+    assert_eq!(diff_json["files_changed"], serde_json::json!(["two.rs"]));
+    assert_eq!(diff_json["additions"], 2);
+    assert_eq!(diff_json["deletions"], 0);
+    assert!(diff_json["message"].as_str().unwrap().contains("feat: two"));
+    assert!(diff_json["diff"].as_str().unwrap().contains("pub fn two()"));
+
+    // Missing SHA returns 400
+    let missing = app
+        .oneshot(get_request(
+            "/api/git/diff/deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+}
+
 fn write_test_review_board(root: &std::path::Path, board_name: &str, cards: &[(&str, &str, &str)]) {
     let mut card_yaml = String::new();
     for (id, title, column) in cards {

@@ -204,22 +204,31 @@ pub fn refine_candidates(
 /// Build per-commit summaries for LLM input.
 fn build_commit_summaries(
     root: &std::path::Path,
-    _branch: &str,
+    branch: &str,
     candidates: &[CandidateGroup],
 ) -> Result<Vec<Vec<CommitSummaryInput>>> {
-    let mut all_summaries = Vec::new();
+    if candidates.iter().all(|g| g.commits.is_empty()) {
+        return Ok(candidates.iter().map(|_| Vec::new()).collect());
+    }
+
+    let commits = git::read_commits_with_options(
+        root,
+        branch,
+        None,
+        git::DEFAULT_MAX_COMMITS,
+        git::ReadCommitsOptions {
+            include_patch_id: false,
+        },
+    )?;
+    let commits_by_sha: std::collections::HashMap<&str, &git::RawCommit> =
+        commits.iter().map(|c| (c.sha.as_str(), c)).collect();
+
+    let mut all_summaries = Vec::with_capacity(candidates.len());
 
     for group in candidates {
-        let mut group_summaries = Vec::new();
+        let mut group_summaries = Vec::with_capacity(group.commits.len());
         for commit in &group.commits {
-            // Read commit details from git
-            let commits = git::read_commits(
-                root,
-                _branch,
-                None,
-                git::DEFAULT_MAX_COMMITS,
-            )?;
-            if let Some(c) = commits.iter().find(|c| c.sha == commit.sha) {
+            if let Some(c) = commits_by_sha.get(commit.sha.as_str()) {
                 group_summaries.push(CommitSummaryInput {
                     sha: commit.sha.clone(),
                     subject: c.subject.clone(),
@@ -333,5 +342,103 @@ mod tests {
         assert!(!redacted.contains("hunter2"));
         assert!(!redacted.contains("sk-aaaa"));
         assert!(redacted.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn build_commit_summaries_hoists_git_scan_out_of_loop() {
+        use crate::models::bundle::{BundleKind, CommitRef};
+        use chrono::Utc;
+
+        let dir = std::env::temp_dir().join(format!(
+            "bark_hist_llm_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = crate::util::git::git_command()
+            .args(["init", "-q", "--initial-branch=main"])
+            .current_dir(&dir)
+            .output();
+        let _ = crate::util::git::git_command()
+            .args(["branch", "-m", "main"])
+            .current_dir(&dir)
+            .output();
+        let _ = crate::util::git::git_command()
+            .args(["config", "user.email", "test@test.com"])
+            .current_dir(&dir)
+            .output();
+        let _ = crate::util::git::git_command()
+            .args(["config", "user.name", "Test"])
+            .current_dir(&dir)
+            .output();
+
+        let mut shas = Vec::new();
+        for i in 0..4 {
+            let name = format!("f{i}.rs");
+            std::fs::write(dir.join(&name), format!("fn f{i}() {{}}\n")).unwrap();
+            let _ = crate::util::git::git_command()
+                .args(["add", &name])
+                .current_dir(&dir)
+                .output();
+            let _ = crate::util::git::git_command()
+                .args(["commit", "-q", "-m", &format!("feat: commit {i}")])
+                .current_dir(&dir)
+                .output();
+            let sha_out = crate::util::git::git_command()
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            shas.push(String::from_utf8_lossy(&sha_out.stdout).trim().to_string());
+        }
+
+        let make_ref = |sha: &str, subj: &str| CommitRef {
+            sha: sha.to_string(),
+            patch_id: None,
+            subject: subj.to_string(),
+            author: "Fallback".to_string(),
+            date: Utc::now(),
+        };
+
+        let candidates = vec![
+            CandidateGroup {
+                commits: vec![
+                    make_ref(&shas[0], "feat: commit 0"),
+                    make_ref(&shas[1], "feat: commit 1"),
+                ],
+                kind: BundleKind::Feat,
+                confidence: 0.9,
+                card_id: None,
+                branch_name: "main".into(),
+                commit_types: vec!["feat".into()],
+            },
+            CandidateGroup {
+                commits: vec![
+                    make_ref(&shas[2], "feat: commit 2"),
+                    make_ref("0000000000000000000000000000000000000000", "missing"),
+                ],
+                kind: BundleKind::Fix,
+                confidence: 0.8,
+                card_id: None,
+                branch_name: "main".into(),
+                commit_types: vec!["fix".into()],
+            },
+        ];
+
+        crate::util::git::reset_git_spawn_count();
+        let summaries = build_commit_summaries(&dir, "main", &candidates).unwrap();
+        let spawns = crate::util::git::git_spawn_count();
+
+        assert_eq!(spawns, 1, "build_commit_summaries should run exactly 1 git subprocess");
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].len(), 2);
+        assert_eq!(summaries[0][0].files_changed, vec!["f0.rs".to_string()]);
+        assert_eq!(summaries[0][0].additions, 1);
+        assert_eq!(summaries[0][1].files_changed, vec!["f1.rs".to_string()]);
+        assert_eq!(summaries[1][0].files_changed, vec!["f2.rs".to_string()]);
+        assert_eq!(summaries[1][1].subject, "missing");
+        assert!(summaries[1][1].files_changed.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

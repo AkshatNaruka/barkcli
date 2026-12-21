@@ -137,36 +137,50 @@ pub(crate) async fn git_commits_handler(
     State(_state): State<Arc<AppState>>,
     Query(query): Query<GitCommitsQuery>,
 ) -> Result<Json<GitCommitsResponse>, ServerError> {
-    let root = barkcli_core::storage::board_dir::find_project_root()
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let branches = barkcli_core::history::git::list_branches(&root);
-    let current = barkcli_core::history::git::current_branch(&root);
-    let branch = query.branch.unwrap_or_else(|| {
-        if current.is_empty() {
-            "HEAD".to_string()
-        } else {
-            current
-        }
-    });
-    barkcli_core::util::git::validate_git_ref(&branch)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
+    if let Some(ref branch) = query.branch {
+        barkcli_core::util::git::validate_git_ref(branch)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+    }
     if let Some(since) = query.since.as_deref() {
         barkcli_core::util::git::validate_git_sha(since)
             .map_err(|e| ServerError::bad(e.to_string()))?;
     }
     let limit = query.limit.unwrap_or(60).clamp(1, 300);
-    let commits = barkcli_core::history::git::read_commits(
-        &root,
-        &branch,
-        query.since.as_deref(),
-        limit,
-    ).unwrap_or_default();
+    let requested_branch = query.branch;
+    let since = query.since;
 
-    Ok(Json(GitCommitsResponse {
-        branch,
-        branches,
-        commits,
-    }))
+    let response = tokio::task::spawn_blocking(move || -> Result<GitCommitsResponse, ServerError> {
+        let root = barkcli_core::storage::board_dir::find_project_root()
+            .unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let branches = barkcli_core::history::git::list_branches(&root);
+        let current = barkcli_core::history::git::current_branch(&root);
+        let branch = requested_branch.unwrap_or_else(|| {
+            if current.is_empty() {
+                "HEAD".to_string()
+            } else {
+                current
+            }
+        });
+        barkcli_core::util::git::validate_git_ref(&branch)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        let commits = barkcli_core::history::git::read_commits(
+            &root,
+            &branch,
+            since.as_deref(),
+            limit,
+        )
+        .unwrap_or_default();
+
+        Ok(GitCommitsResponse {
+            branch,
+            branches,
+            commits,
+        })
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git commits task failed: {e}")))??;
+
+    Ok(Json(response))
 }
 
 #[derive(Serialize)]
@@ -185,36 +199,33 @@ pub(crate) async fn git_diff_handler(
 ) -> Result<Json<GitDiffResponse>, ServerError> {
     barkcli_core::util::git::validate_git_sha(&sha)
         .map_err(|e| ServerError::bad(e.to_string()))?;
-    let root = barkcli_core::storage::board_dir::find_project_root()
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    if !barkcli_core::history::git::commit_exists(&root, &sha) {
-        return Err(ServerError::bad(format!("commit '{}' not found", sha)));
-    }
-    let message = barkcli_core::history::git::commit_message(&root, &sha)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
-    let diff = barkcli_core::history::git::commit_diff(&root, &sha)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
 
-    let mut files_changed = Vec::new();
-    let mut additions = 0u64;
-    let mut deletions = 0u64;
-
-    if let Ok(commits) = barkcli_core::history::git::read_commits(&root, &sha, None, 1) {
-        if let Some(c) = commits.into_iter().next() {
-            files_changed = c.files_changed;
-            additions = c.additions;
-            deletions = c.deletions;
+    let response = tokio::task::spawn_blocking(move || -> Result<GitDiffResponse, ServerError> {
+        let root = barkcli_core::storage::board_dir::find_project_root()
+            .unwrap_or_else(|_| std::path::PathBuf::from("."));
+        if !barkcli_core::history::git::commit_exists(&root, &sha) {
+            return Err(ServerError::bad(format!("commit '{}' not found", sha)));
         }
-    }
+        let message = barkcli_core::history::git::commit_message(&root, &sha)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        let diff = barkcli_core::history::git::commit_diff(&root, &sha)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        let (files_changed, additions, deletions) =
+            barkcli_core::history::git::commit_stats(&root, &sha).unwrap_or_default();
 
-    Ok(Json(GitDiffResponse {
-        sha,
-        message,
-        diff,
-        files_changed,
-        additions,
-        deletions,
-    }))
+        Ok(GitDiffResponse {
+            sha,
+            message,
+            diff,
+            files_changed,
+            additions,
+            deletions,
+        })
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git diff task failed: {e}")))??;
+
+    Ok(Json(response))
 }
 
 #[derive(Deserialize)]

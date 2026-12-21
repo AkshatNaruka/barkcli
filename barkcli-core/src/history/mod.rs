@@ -86,7 +86,17 @@ pub fn scan(root: &Path, config: &ScanConfig) -> Result<ScanResult> {
 
     if raw_commits.is_empty() {
         // Update cursor even if no new commits
-        if let Some(latest) = git::read_commits(root, branch, None, 1)?.first() {
+        if let Some(latest) = git::read_commits_with_options(
+            root,
+            branch,
+            None,
+            1,
+            git::ReadCommitsOptions {
+                include_patch_id: false,
+            },
+        )?
+        .first()
+        {
             update_cursor(branch, &latest.sha)?;
         }
         return Ok(ScanResult {
