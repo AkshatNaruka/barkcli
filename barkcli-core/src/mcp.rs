@@ -3716,8 +3716,9 @@ impl McpServer {
         Ok(serde_json::to_value(&train).unwrap_or(serde_json::json!({})))
     }
     fn tool_gate_check(&self, args: Value) -> Result<Value> {
+        let root = crate::storage::board_dir::find_project_root()?;
         let path_s = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-        let path = std::path::PathBuf::from(path_s);
+        let path = crate::repo::validate_workspace_dir(&root, path_s)?;
         let cmd = args.get("command").and_then(|v| v.as_str());
         let verdict = crate::agent::gate::check_worktree(&path, cmd)?;
         Ok(serde_json::to_value(&verdict).unwrap_or(serde_json::json!({})))
@@ -4439,5 +4440,22 @@ mod tests {
             "id_or_card": "rcpt_does_not_exist"
         }));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn tool_gate_check_rejects_external_and_traversal_paths() {
+        let server = McpServer::new();
+        let outside = std::env::temp_dir().join(format!(
+            "bark_mcp_gate_ext_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&outside).unwrap();
+
+        for bad in [outside.to_string_lossy().to_string(), "..".to_string(), "../etc".to_string()] {
+            let result = server.tool_gate_check(serde_json::json!({ "path": bad }));
+            assert!(result.is_err(), "MCP gate_check should reject {bad}");
+        }
+
+        let _ = std::fs::remove_dir_all(outside);
     }
 }

@@ -1826,6 +1826,130 @@ async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
     );
 }
 
+#[tokio::test]
+async fn workspace_path_confinement_rejects_external_paths_across_http_routes() {
+    let proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("dev");
+    barkcli_core::storage::board_file::write_board("dev", &board).unwrap();
+
+    let outside = std::env::temp_dir().join(format!(
+        "bark_server_ext_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&outside).unwrap();
+    let outside_md = outside.join("sample.md");
+    std::fs::write(&outside_md, "# Sample\nSAMPLE_MARKER_TEXT\n").unwrap();
+
+    // Also create a valid in-workspace skill directory to verify normal local install still works.
+    let inside_skills = proj.root().join("local_skills");
+    std::fs::create_dir_all(&inside_skills).unwrap();
+    std::fs::write(
+        inside_skills.join("inside_skill.md"),
+        "---\nname: Inside Skill\n---\nAllowed local skill.\n",
+    )
+    .unwrap();
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/skills/install", post(install_skills_handler))
+        .route("/api/open", post(open_file_handler))
+        .route("/api/threads", post(create_thread_handler))
+        .route("/api/gate/check", post(gate_check_handler))
+        .route("/api/tasks/{task_id}/complete", post(complete_task_handler))
+        .with_state(state);
+
+    // 1. POST /api/skills/install rejects external source and writes nothing to .board/skills/
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+    assert!(!proj.root().join(".board/skills/sample.md").exists());
+
+    // 1b. POST /api/skills/install rejects dir traversal
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": "local_skills", "dir": "../../etc" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // 1c. POST /api/skills/install allows valid in-workspace local source
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/skills/install",
+            serde_json::json!({ "source": "local_skills" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(proj.root().join(".board/skills/inside_skill.md").exists());
+
+    // 2. POST /api/open rejects external absolute path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/open",
+            serde_json::json!({ "path": outside_md.to_string_lossy(), "editor": "finder" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    // 3. POST /api/threads rejects unregistered external project_root and creates no .board/threads/ there
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/threads",
+            serde_json::json!({
+                "text": "Investigate external dir",
+                "mode": "plan_first",
+                "project_root": outside.to_string_lossy()
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+    assert!(!outside.join(".board").exists());
+
+    // 4. POST /api/gate/check rejects external path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/gate/check",
+            serde_json::json!({ "path": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    // 5. POST /api/tasks/{task_id}/complete rejects external path
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/tasks/task-1/complete",
+            serde_json::json!({ "path": outside.to_string_lossy() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(res).await["error"].as_str().unwrap_or("").contains("outside the allowed workspace"));
+
+    let _ = std::fs::remove_dir_all(outside);
+}
+
 fn write_test_review_board(root: &std::path::Path, board_name: &str, cards: &[(&str, &str, &str)]) {
     let mut card_yaml = String::new();
     for (id, title, column) in cards {

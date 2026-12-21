@@ -362,11 +362,11 @@ pub(crate) async fn chat_thread_handler(
         &existing_events,
         Some(&default_root),
     );
-    let chat_root = thread_project_root
-        .as_deref()
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_dir())
-        .unwrap_or(default_root);
+    let chat_root = match thread_project_root.as_deref() {
+        Some(pr) => validate_allowed_project_root(pr, &default_root)
+            .map_err(|e| ServerError::bad(e.to_string()))?,
+        None => default_root,
+    };
 
     let prepared = barkcli_core::runtime::chat::prepare_chat_in_root(
         &chat_root,

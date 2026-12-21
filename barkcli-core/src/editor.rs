@@ -11,7 +11,7 @@ use std::process::Command;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::repo::{project_root, safe_join};
+use crate::repo::{confine_path_in_root, project_root};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditorInfo {
@@ -162,23 +162,10 @@ pub fn open_file_in_root(
     preferred: Option<&str>,
 ) -> Result<EditorInfo> {
     let trimmed = relative.trim();
-    let file = if trimmed.is_empty() || trimmed == "." {
-        root.to_path_buf()
-    } else {
-        let p = Path::new(trimmed);
-        if p.is_absolute() {
-            if p.exists() {
-                p.to_path_buf()
-            } else {
-                return Err(anyhow!("'{}' does not exist", relative));
-            }
-        } else {
-            safe_join(root, trimmed, true)?
-        }
-    };
+    let file = confine_path_in_root(root, trimmed, true)?;
 
     if !file.exists() {
-        return Err(anyhow!("'{}' does not exist", relative));
+        return Err(anyhow!("path does not exist"));
     }
 
     let editor = resolve_editor(preferred)?;
@@ -386,5 +373,34 @@ mod tests {
         assert_eq!(finder.id, "finder");
         let term = resolve_editor(Some("terminal")).unwrap();
         assert_eq!(term.id, "terminal");
+    }
+
+    #[test]
+    fn open_file_in_root_rejects_external_absolute_and_traversal_paths() {
+        let root = std::env::temp_dir().join(format!("bark_ed_root_{}", uuid::Uuid::new_v4().simple()));
+        let outside = std::env::temp_dir().join(format!("bark_ed_out_{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let outside_file = outside.join("secret.txt");
+        fs::write(&outside_file, "secret").unwrap();
+
+        let err = open_file_in_root(&root, outside_file.to_str().unwrap(), None, Some("finder"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("outside the allowed workspace"),
+            "expected workspace boundary error, got: {err}"
+        );
+
+        assert!(open_file_in_root(&root, "../secret.txt", None, Some("finder")).is_err());
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside_file, root.join("leak.txt")).unwrap();
+            assert!(open_file_in_root(&root, "leak.txt", None, Some("finder")).is_err());
+        }
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
     }
 }
