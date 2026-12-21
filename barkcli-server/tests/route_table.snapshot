@@ -7,6 +7,7 @@
 "/api/agents/profiles/{profile_id}/status", post(profile_status_handler),
 "/api/agents/{agent_id}", get(get_agent_handler).delete(delete_agent_handler),
 "/api/agents/{agent_id}/status", get(agent_status_handler)
+"/api/auth/session", get(auth_session_handler)
 "/api/autopilot/approve", post(autopilot_approve_handler)
 "/api/autopilot/propose", post(autopilot_propose_handler)
 "/api/autopilot/reject", post(autopilot_reject_handler)

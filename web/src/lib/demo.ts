@@ -511,7 +511,7 @@ const DEMO_COMMITS: GitCommit[] = [
     sha: "3a2b1c0d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b",
     parents: ["1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"],
     subject: "feat(memory): multi-tier memory store with BM25 and TF-IDF hybrid search",
-    body: "Local offline semantic retrieval and time-decay consolidation loop.",
+    body: "Local offline lexical retrieval (BM25 + TF-IDF) and time-decay consolidation loop.",
     author: "Agent Architect",
     author_email: "agent@barkcli.internal",
     date: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),

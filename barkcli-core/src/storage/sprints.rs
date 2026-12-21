@@ -20,8 +20,7 @@ pub fn read_sprints(board_name: &str) -> Result<Vec<Sprint>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(&path).context("failed to read sprints")?;
-    let sprints: Vec<Sprint> = serde_json::from_str(&content).unwrap_or_default();
+    let sprints: Vec<Sprint> = crate::storage::json_state::read_json(&path)?;
     Ok(sprints)
 }
 

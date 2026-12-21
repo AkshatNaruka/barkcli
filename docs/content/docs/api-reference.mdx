@@ -17,22 +17,26 @@ http://localhost:4321
 
 ## Authentication
 
-When using `--token`, pass the token via:
+Every server bind requires a token (explicit `--token`, or generated and stored
+in `.board/server-token`, mode 0600). API clients pass it via:
 
-<Tabs items={["Query Parameter", "Authorization Header"]}>
-  <Tab value="Query Parameter">
-    ```
-    http://localhost:4321/api/boards?token=mysecret
-    ```
-  </Tab>
+<Tabs items={["Authorization Header", "Browser Session Cookie"]}>
   <Tab value="Authorization Header">
     ```
-    Authorization: Bearer mysecret
+    Authorization: Bearer <token>
     ```
+  </Tab>
+  <Tab value="Browser Session Cookie">
+    ```
+    http://localhost:4321/?token=<token>
+    ```
+    Exchanges the token once for an HttpOnly `SameSite=Strict` cookie and redirects to the clean URL.
   </Tab>
 </Tabs>
 
-Static assets are always public.
+Query-string tokens on `/api/*` are rejected with `401`. Exec-scope routes require
+`Authorization: Bearer` (cookie-only requests get `403`). Static assets are always
+public.
 
 ## OpenAPI Specification
 

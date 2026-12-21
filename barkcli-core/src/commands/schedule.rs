@@ -37,9 +37,7 @@ pub fn read_schedules_at(board_dir: &std::path::Path) -> Result<Vec<ScheduleEntr
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
-    Ok(serde_json::from_str(&content).unwrap_or_default())
+    crate::storage::json_state::read_json(&path)
 }
 
 pub fn write_schedules(entries: &[ScheduleEntry]) -> Result<()> {

@@ -104,8 +104,15 @@ impl BrainGraph {
             let _ = g.save(board);
             return Ok(g);
         }
-        let content = std::fs::read_to_string(&path).context("failed to read brain graph")?;
-        let graph: Self = serde_json::from_str(&content).unwrap_or_default();
+        let graph: Self = match crate::storage::json_state::read_json(&path) {
+            Ok(graph) => graph,
+            Err(err) => {
+                // The graph is derived from repo files: quarantine the corrupt
+                // copy (read_json already moved it aside) and rebuild loudly.
+                eprintln!("warning: {err}; rebuilding brain graph");
+                Self::default()
+            }
+        };
         // Rebuild when the graph is v1 (legacy session-flooded), lacks
         // architectural nodes, or was discovered at a different commit.
         let root = find_board_dir().ok().and_then(|d| d.parent().map(|p| p.to_path_buf()));
@@ -123,8 +130,16 @@ impl BrainGraph {
     /// the one the process CWD resolves to.
     pub fn load_at(board_dir: &std::path::Path, board: &str) -> Option<Self> {
         let path = board_dir.join("memory").join(format!("{board}.graph.json"));
-        let content = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&content).ok()
+        if !path.exists() {
+            return None;
+        }
+        match crate::storage::json_state::read_json(&path) {
+            Ok(graph) => Some(graph),
+            Err(err) => {
+                eprintln!("warning: {err}");
+                None
+            }
+        }
     }
 
     pub fn save(&self, board: &str) -> Result<()> {
@@ -382,7 +397,7 @@ impl BrainGraph {
             }
         }
 
-        // 4. Build semantic relations between memories, facts, and architecture
+        // 4. Build lexical/tag relations between memories, facts, and architecture
         relations::build_edges_with_term_freqs(
             &mut graph,
             &store.memory,

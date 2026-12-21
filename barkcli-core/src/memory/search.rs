@@ -4,11 +4,13 @@ use super::embeddings::EmbeddingEngine;
 use super::store::MemoryEntry;
 use super::tiers::TierManager;
 
-/// Hybrid search combining BM25 keyword matching + TF-IDF semantic similarity.
+/// Hybrid lexical search combining BM25 keyword matching + TF-IDF cosine
+/// similarity. There is no neural/embedding model here: similarity is purely
+/// token-overlap based on the query's terms.
 ///
 /// Strategy:
 /// 1. BM25 catches exact keyword matches (fast, precise)
-/// 2. TF-IDF cosine similarity catches semantic relatedness (broader recall)
+/// 2. TF-IDF cosine similarity adds lexical term-weight overlap
 /// 3. Results are combined with configurable weights
 /// 4. Tier and recency boost applied as final ranking
 pub fn search_memories<'a>(
@@ -53,12 +55,12 @@ pub fn search_memories_scored<'a>(
             // BM25 score (keyword matching)
             let bm25 = bm25_score(&tokens, &query_tokens, &idf, avg_dl);
 
-            // TF-IDF cosine similarity (semantic matching)
+            // TF-IDF cosine similarity (lexical token overlap)
             let entry_embedding = engine.embed(&entry.content);
-            let semantic = query_embedding.cosine_similarity(&entry_embedding);
+            let lexical = query_embedding.cosine_similarity(&entry_embedding);
 
-            // Hybrid score: 60% BM25 + 40% semantic
-            let hybrid = 0.6 * bm25 + 0.4 * semantic;
+            // Hybrid score: 60% BM25 + 40% TF-IDF lexical cosine
+            let hybrid = 0.6 * bm25 + 0.4 * lexical;
 
             // Apply tier and recency boosts
             let tier_boost = TierManager::tier_weight(entry.tier);
@@ -104,8 +106,8 @@ pub fn bm25_search<'a>(entries: &'a [MemoryEntry], query: &str, top: usize) -> V
     scored.into_iter().take(top).map(|(e, _)| e).collect()
 }
 
-/// Pure semantic search (for when you want concept matching).
-pub fn semantic_search<'a>(entries: &'a [MemoryEntry], query: &str, top: usize) -> Vec<&'a MemoryEntry> {
+/// Pure lexical TF-IDF cosine search (shared-token similarity only).
+pub fn lexical_search<'a>(entries: &'a [MemoryEntry], query: &str, top: usize) -> Vec<&'a MemoryEntry> {
     if query.is_empty() || entries.is_empty() {
         return Vec::new();
     }
@@ -356,17 +358,17 @@ mod tests {
     }
 
     #[test]
-    fn test_semantic_search() {
+    fn test_lexical_search() {
         let entries = vec![
             make_entry("The cat sat on the mat"),
-            make_entry("Feline rested on the rug"),
             make_entry("Rust is a programming language"),
         ];
 
-        let results = semantic_search(&entries, "cat", 2);
+        let results = lexical_search(&entries, "cat", 2);
         assert!(!results.is_empty());
-        // "cat" should match "feline" semantically
-        assert!(results[0].content.contains("cat") || results[0].content.contains("feline"));
+        assert!(results[0].content.contains("cat"));
+        // Lexical only: "cat" must not match an unrelated entry.
+        assert!(!results.iter().any(|e| e.content.contains("Rust")));
     }
 
     #[test]

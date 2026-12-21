@@ -158,6 +158,25 @@ impl OsSandbox {
         &self.policy
     }
 
+    /// Short identifier for the enforcement mechanism (`seatbelt`, `bwrap`
+    /// or `none`), suitable for logs, API payloads and UI badges.
+    pub fn label(&self) -> &'static str {
+        match self.kind {
+            Kind::Seatbelt => "seatbelt",
+            Kind::Bwrap(_) => "bwrap",
+            Kind::None => "none",
+        }
+    }
+
+    /// Human-readable badge shown by the native agent.
+    pub fn badge(&self) -> String {
+        match self.kind {
+            Kind::Seatbelt => "sandboxed · macOS seatbelt".to_string(),
+            Kind::Bwrap(_) => "sandboxed · Linux bubblewrap".to_string(),
+            Kind::None => "unsandboxed".to_string(),
+        }
+    }
+
     /// Wrap a command line so it runs inside the sandbox.
     pub fn wrap(&self, argv: &[String]) -> Vec<String> {
         match &self.kind {

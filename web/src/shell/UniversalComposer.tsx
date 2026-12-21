@@ -312,10 +312,6 @@ function DraftComposer({
             <span>{projectBranch}</span>
           </span>
         ) : null}
-        <span className="composer-scope-meta">
-          <Icon name="key" size={10} />
-          <span>Local</span>
-        </span>
         {switching && (
           <span className="composer-scope-meta composer-scope-switching" role="status">
             Switching project…

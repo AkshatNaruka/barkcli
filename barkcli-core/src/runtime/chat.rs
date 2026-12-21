@@ -318,19 +318,14 @@ pub fn read_session_at(board_dir: &Path, card_id: &str) -> Result<Option<ChatSes
     if !path.exists() {
         return Ok(None);
     }
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
-    let sessions: HashMap<String, ChatSession> = serde_json::from_str(&content).unwrap_or_default();
+    let sessions: HashMap<String, ChatSession> = crate::storage::json_state::read_json(&path)?;
     Ok(sessions.get(card_id).cloned())
 }
 
 pub fn write_session_at(board_dir: &Path, card_id: &str, session: &ChatSession) -> Result<()> {
     let path = session_path(board_dir);
     let mut sessions: HashMap<String, ChatSession> = if path.exists() {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_default()
+        crate::storage::json_state::read_json(&path)?
     } else {
         HashMap::new()
     };

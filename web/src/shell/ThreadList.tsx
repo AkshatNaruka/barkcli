@@ -477,16 +477,6 @@ export function ThreadList({
           >
             <Icon name="folder" size={14} />
           </button>
-          <button
-            type="button"
-            onClick={() => navigate("chat", { draft: "1", board: boardName || undefined })}
-            className="thread-list-new"
-            title="New thread (⌘N)"
-            aria-label="New thread"
-          >
-            <Icon name="plus" size={12} />
-            <span>New</span>
-          </button>
         </div>
       </header>
 

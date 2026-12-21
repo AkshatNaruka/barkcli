@@ -1,7 +1,14 @@
 # AuthZ Matrix — Sensitive Route Scope Registry (B5.2, design)
 
 **Date:** 2026-11-07  
-**Status:** design/inventory for B5 centralized enforcement. Current server enforces a coarse check (`auth_layer`: token when configured + Origin check on protected routes; `/api/ping` public). **No granular RBAC scopes are implemented yet.**
+**Status:** enforced increment (2026-12-21). `auth_layer` now:
+- always has a server token (explicit `--token` or generated per start, loopback included; persisted 0600 at `.board/server-token`, never printed);
+- accepts `Authorization: Bearer <token>` or the HttpOnly `SameSite=Strict` `barkcli_session` cookie minted by the one-time `GET /?token=…` bootstrap redirect (which strips the query string);
+- rejects `?token=` on every protected route (401);
+- enforces the route-scope registry: `exec` scope (`/api/exec`, `/api/open`, git commit/push/merge/pr/assign, project init-git, hooks install) requires the **bearer token itself** — a cookie-only request gets 403;
+- keeps `/api/ping` as the only public exact route and applies the Origin check on protected routes.
+
+Per-action checks inside WS/stream handlers and multi-user remote RBAC remain future work (below).
 
 ## Proposed scopes (least privilege)
 | Scope | Intent | Typical examples |
@@ -34,16 +41,16 @@
 | Review/receipt/guard/contributions | mutations/verify/link | `operate`/`maintain` | med | preserve evidence integrity. |
 
 ## Enforcement plan (B5 increments)
-1. **B5.2 (this):** matrix/registry design + N7 transitional test.
-2. **B5.3:** implement central route-scope registry (method+path pattern → scope) and middleware hook that *logs/annotates* decisions (shadow mode) or enforces only for explicitly high-risk routes (`/api/exec`, git mutate, repo file) behind compatible behavior.
-3. **B5.4:** add per-action authz checks inside handlers for WS messages and privileged operations (merge/approve/exec).
-4. **B5.5:** introduce token scopes/roles (read/operator/maintainer/exec) once config/UI supports them; keep single-token backward compat.
-5. **B5.6:** complete N8–N13 + cross-project negative tests; remote defaults.
+1. **B5.2 (done):** matrix/registry design.
+2. **B5.3 (done):** central route-scope registry enforced in middleware for `exec` scope (bearer-only) and public route restriction; token always configured.
+3. **B5.4 (partial):** browser bootstrap cookie exchange, no query tokens on APIs, token file 0600, no token in logs. Per-action checks inside WS/stream handlers remain to do.
+4. **B5.5 (future):** per-session scopes/roles for remote/multi-user access; the single local token currently grants read/operate/maintain and, when sent as Bearer, exec.
+5. **B5.6 (partial):** N5–N10 covered; remaining cross-project/WS message tests tracked in THREAT_MODEL.
 
 ## Backward compatibility
-- No token configured: preserve current local behavior but **never** recommend on non-loopback; document.
-- Existing single token: map to full legacy scope or `maintain`+`exec` only for trusted local setups? (decide in ADR; default safe).
-- `?token=` query: transitional; emit deprecation warning path later; prefer `Authorization: Bearer`.
+- Tokenless mode is gone in production binaries: `run()`/`run_with_shutdown` generate a token for every bind (tests may still construct `AppState { token: None }` to exercise the DNS-rebinding Host check).
+- Existing single token maps to full local scope when sent as `Authorization: Bearer`; cookie-only browser sessions cannot call exec-scope routes.
+- `?token=` on protected APIs is rejected; browsers exchange `GET /?token=…` once for an HttpOnly `SameSite=Strict` cookie, API clients send `Authorization: Bearer`.
 
 ## Test hooks
 - Extend `test_router` to cover `/api/exec`, `/api/repo/file`, `/api/git/*` mock/guarded handlers and WS upgrade auth cases.

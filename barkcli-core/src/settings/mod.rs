@@ -9,6 +9,8 @@
 //! Settings live outside any repository so they never leak into a worktree or
 //! a commit: `$BARKCLI_HOME/settings.json`, or `~/.bark/settings.json`.
 
+pub mod keychain;
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -437,9 +439,82 @@ pub fn load_from(path: &std::path::Path) -> StoredSettings {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return StoredSettings::default();
     };
-    let mut settings: StoredSettings = serde_json::from_str(&raw).unwrap_or_default();
+    let canonical = settings_path().as_deref() == Some(path);
+    let mut settings: StoredSettings = match serde_json::from_str(&raw) {
+        Ok(settings) => settings,
+        Err(err) => {
+            // Preserve the unreadable file instead of overwriting keys on the
+            // next save, and say so loudly.
+            let backup = crate::storage::json_state::quarantine(path).ok();
+            match backup {
+                Some(backup) => eprintln!(
+                    "warning: corrupt settings file {} ({}); preserved at {}",
+                    path.display(),
+                    err,
+                    backup.display()
+                ),
+                None => eprintln!("warning: corrupt settings file {} ({})", path.display(), err),
+            }
+            StoredSettings::default()
+        }
+    };
     settings.sanitize();
+    if canonical && keychain::available() {
+        hydrate_provider_secrets(&mut settings, path);
+    }
     settings
+}
+
+/// Move plaintext provider keys out of the settings file into the OS keychain
+/// (migrating existing files on first load) and read them back for in-memory
+/// use. Returns true when the file was rewritten without secrets.
+fn hydrate_provider_secrets(settings: &mut StoredSettings, path: &std::path::Path) {
+    let mut migrated = false;
+    let fields: [(&str, &mut String); 4] = [
+        ("ANTHROPIC_API_KEY", &mut settings.api_keys.anthropic_key),
+        ("OPENAI_API_KEY", &mut settings.api_keys.openai_key),
+        ("GEMINI_API_KEY", &mut settings.api_keys.gemini_key),
+        ("OPENROUTER_API_KEY", &mut settings.api_keys.openrouter_key),
+    ];
+    for (env_key, field) in fields {
+        let in_file = field.trim().to_string();
+        if !in_file.is_empty() {
+            // Migrate legacy plaintext key into the keychain, then blank it.
+            match keychain::store(env_key, &in_file) {
+                Ok(()) => {
+                    *field = in_file;
+                    migrated = true;
+                }
+                Err(err) => {
+                    eprintln!("warning: could not move {env_key} to keychain: {err}");
+                }
+            }
+        } else if let Some(secret) = keychain::load(env_key) {
+            *field = secret;
+        }
+    }
+    if migrated {
+        // Rewrite the file with provider keys removed; keep mode 0600.
+        if let Ok(body) = serde_json::to_string_pretty(&redacted_for_disk(settings)) {
+            if std::fs::write(path, body).is_ok() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
+    }
+}
+
+/// Copy of settings with provider keys removed for on-disk persistence.
+fn redacted_for_disk(settings: &StoredSettings) -> StoredSettings {
+    let mut copy = settings.clone();
+    copy.api_keys.anthropic_key.clear();
+    copy.api_keys.openai_key.clear();
+    copy.api_keys.gemini_key.clear();
+    copy.api_keys.openrouter_key.clear();
+    copy
 }
 
 pub fn save(settings: &StoredSettings) -> Result<StoredSettings> {
@@ -450,11 +525,39 @@ pub fn save(settings: &StoredSettings) -> Result<StoredSettings> {
 pub fn save_to(path: &std::path::Path, settings: &StoredSettings) -> Result<StoredSettings> {
     let mut settings = settings.clone();
     settings.sanitize();
+    let canonical = settings_path().as_deref() == Some(path);
+    let use_keychain = canonical && keychain::available();
+    let mut on_disk = settings.clone();
+    if use_keychain {
+        let fields: [(&str, String); 4] = [
+            ("ANTHROPIC_API_KEY", settings.api_keys.anthropic_key.clone()),
+            ("OPENAI_API_KEY", settings.api_keys.openai_key.clone()),
+            ("GEMINI_API_KEY", settings.api_keys.gemini_key.clone()),
+            ("OPENROUTER_API_KEY", settings.api_keys.openrouter_key.clone()),
+        ];
+        let mut all_stored = true;
+        for (env_key, value) in fields {
+            let result = if value.trim().is_empty() {
+                keychain::delete(env_key)
+            } else {
+                keychain::store(env_key, value.trim())
+            };
+            if let Err(err) = result {
+                eprintln!(
+                    "warning: could not update macOS Keychain for {env_key}: {err}; keeping provider keys in the 0600 settings file"
+                );
+                all_stored = false;
+            }
+        }
+        if all_stored {
+            on_disk = redacted_for_disk(&settings);
+        }
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
-    let body = serde_json::to_string_pretty(&settings)?;
+    let body = serde_json::to_string_pretty(&on_disk)?;
     std::fs::write(path, body).with_context(|| format!("failed to write {}", path.display()))?;
     #[cfg(unix)]
     {

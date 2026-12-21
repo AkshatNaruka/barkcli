@@ -146,8 +146,7 @@ impl MemoryStore {
     pub fn open_at(board_name: &str, board_dir: &std::path::Path) -> Result<Self> {
         let path = memory_path_at(board_name, board_dir);
         let memory = if path.exists() {
-            let content = std::fs::read_to_string(&path).context("failed to read memory")?;
-            serde_json::from_str(&content).unwrap_or_default()
+            crate::storage::json_state::read_json(&path)?
         } else {
             Memory {
                 version: 1,
@@ -248,7 +247,7 @@ impl MemoryStore {
         before - self.memory.entries.len()
     }
 
-    /// Search memories by query text (hybrid BM25 + semantic).
+    /// Search memories by query text (hybrid BM25 + TF-IDF lexical cosine).
     pub fn search(&self, query: &str, top: usize) -> Vec<&MemoryEntry> {
         crate::memory::search::search_memories(&self.memory.entries, query, top)
     }
@@ -258,9 +257,9 @@ impl MemoryStore {
         crate::memory::search::bm25_search(&self.memory.entries, query, top)
     }
 
-    /// Pure semantic search (TF-IDF cosine similarity only).
-    pub fn search_semantic(&self, query: &str, top: usize) -> Vec<&MemoryEntry> {
-        crate::memory::search::semantic_search(&self.memory.entries, query, top)
+    /// Pure lexical search (TF-IDF cosine similarity only).
+    pub fn search_lexical(&self, query: &str, top: usize) -> Vec<&MemoryEntry> {
+        crate::memory::search::lexical_search(&self.memory.entries, query, top)
     }
 
     /// Search memories and record access on the hits (feedback loop: surfaced

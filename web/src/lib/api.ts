@@ -212,20 +212,27 @@ export interface AgentItem {
   status: string;
 }
 
-// ── Access token ──
-// The server may require a token (barkcli serve --token X). The CLI opens the
-// browser with ?token=...; we persist it for the tab's lifetime.
+// ── Access token & session ──
+// The server always requires a token. Browsers exchange `/?token=…` once for
+// an HttpOnly SameSite=Strict cookie (server redirect strips it from the URL);
+// API requests attach `Authorization: Bearer` from the token returned by the
+// protected `/api/auth/session` bootstrap endpoint. URLs never carry tokens.
 function resolveToken(): string {
   try {
-    const fromUrl = new URLSearchParams(window.location.search).get("token") || "";
-    if (fromUrl) sessionStorage.setItem("barkcli-token", fromUrl);
+    const url = new URL(window.location.href);
+    const fromUrl = url.searchParams.get("token") || "";
+    if (fromUrl) {
+      sessionStorage.setItem("barkcli-token", fromUrl);
+      url.searchParams.delete("token");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
     return fromUrl || sessionStorage.getItem("barkcli-token") || "";
   } catch {
     return "";
   }
 }
 
-const TOKEN = resolveToken();
+let TOKEN = resolveToken();
 
 /** Live connection details for the local API this tab is talking to. */
 export function apiAccess(): { base: string; token: string; tokenSet: boolean } {
@@ -238,21 +245,55 @@ export function apiAccess(): { base: string; token: string; tokenSet: boolean } 
   return { base, token: TOKEN, tokenSet: TOKEN.length > 0 };
 }
 
-function withToken(url: string): string {
-  if (!TOKEN) return url;
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}token=${encodeURIComponent(TOKEN)}`;
+// Auth is attached in the fetch wrapper below (bearer header) or carried by
+// the HttpOnly session cookie; this helper keeps call sites readable.
+function apiUrl(url: string): string {
+  return url;
 }
 
-// Components are allowed to call `fetch("/api/...")` directly. In token mode
-// (the desktop shell always sets one) those calls must be authenticated too,
-// so wrap fetch once instead of chasing every call site.
+// Components are allowed to call `fetch("/api/...")` directly. Wrap fetch
+// once so every same-origin API call gets the bearer token and credentials,
+// and wait for the one-time session bootstrap before the first request.
 const nativeFetch = window.fetch.bind(window);
+let sessionReady: Promise<void> | null = null;
+
+function ensureSession(): Promise<void> {
+  if (sessionReady) return sessionReady;
+  sessionReady = (async () => {
+    if (TOKEN) return;
+    try {
+      if (isDemoMode()) return;
+      const res = await nativeFetch("/api/auth/session", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data?.token === "string" && data.token) {
+        TOKEN = data.token;
+        try {
+          sessionStorage.setItem("barkcli-token", TOKEN);
+        } catch {}
+      }
+    } catch {
+      /* static/demo host or server not reachable yet; requests will fail visibly */
+    }
+  })();
+  return sessionReady;
+}
+
 window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url =
     typeof input === "string" ? input : input instanceof URL ? input.toString() : null;
-  if (url && url.startsWith("/api/") && !/[?&]token=/.test(url)) {
-    return nativeFetch(withToken(url), init);
+  if (url && url.startsWith("/api/")) {
+    return ensureSession().then(() => {
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (TOKEN) headers.set("Authorization", `Bearer ${TOKEN}`);
+      return nativeFetch(input, {
+        ...init,
+        headers,
+        credentials: init?.credentials ?? "same-origin",
+      });
+    });
   }
   return nativeFetch(input as RequestInfo, init);
 }) as typeof window.fetch;
@@ -284,7 +325,7 @@ export async function fetchBoard(name?: string): Promise<Board | null> {
 export async function fetchBoards(): Promise<string[]> {
   if (isVscode && vscodeApi) return [];
   try {
-    const res = await fetch(withToken("/api/boards"));
+    const res = await fetch(apiUrl("/api/boards"));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.boards) ? data.boards : [];
@@ -304,19 +345,19 @@ export async function fetchGitCommits(branch?: string, limit?: number): Promise<
   const params = new URLSearchParams();
   if (branch) params.set("branch", branch);
   if (limit) params.set("limit", limit.toString());
-  const res = await fetch(withToken(`/api/git/commits?${params.toString()}`));
+  const res = await fetch(apiUrl(`/api/git/commits?${params.toString()}`));
   if (!res.ok) throw new Error("Failed to fetch git commits");
   return res.json();
 }
 
 export async function fetchCommitDiff(sha: string): Promise<GitDiffResponse> {
-  const res = await fetch(withToken(`/api/git/diff/${encodeURIComponent(sha)}`));
+  const res = await fetch(apiUrl(`/api/git/diff/${encodeURIComponent(sha)}`));
   if (!res.ok) throw new Error("Failed to fetch commit diff");
   return res.json();
 }
 
 export async function assignCommitToAgent(payload: AssignCommitRequest): Promise<AssignCommitResponse> {
-  const res = await fetch(withToken("/api/git/assign"), {
+  const res = await fetch(apiUrl("/api/git/assign"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -329,7 +370,7 @@ export async function assignCommitToAgent(payload: AssignCommitRequest): Promise
 }
 
 export async function fetchAgentsList(): Promise<{ agents: AgentItem[] }> {
-  const res = await fetch(withToken("/api/agents"));
+  const res = await fetch(apiUrl("/api/agents"));
   if (!res.ok) throw new Error("Failed to fetch agents");
   return res.json();
 }
@@ -340,7 +381,7 @@ export async function fetchSprints(name?: string): Promise<Sprint[]> {
   }
   try {
     const q = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/sprints${q}`));
+    const res = await fetch(apiUrl(`/api/sprints${q}`));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.sprints) ? data.sprints : [];
@@ -352,7 +393,7 @@ export async function fetchSprints(name?: string): Promise<Sprint[]> {
 export async function startSprint(sprintName: string, end?: string): Promise<boolean> {
   if (isVscode && vscodeApi) return false;
   try {
-    const res = await fetch(withToken("/api/sprints"), {
+    const res = await fetch(apiUrl("/api/sprints"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: sprintName, end: end || null }),
@@ -366,7 +407,7 @@ export async function startSprint(sprintName: string, end?: string): Promise<boo
 export async function endSprint(sprintName?: string): Promise<boolean> {
   if (isVscode && vscodeApi) return false;
   try {
-    const res = await fetch(withToken("/api/sprints/end"), {
+    const res = await fetch(apiUrl("/api/sprints/end"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: sprintName || null }),
@@ -384,7 +425,7 @@ export interface BoardConfig {
 export async function fetchConfig(): Promise<BoardConfig | null> {
   if (isVscode && vscodeApi) return null;
   try {
-    const res = await fetch(withToken("/api/config"));
+    const res = await fetch(apiUrl("/api/config"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -394,7 +435,7 @@ export async function fetchConfig(): Promise<BoardConfig | null> {
 
 // ── Liveness ──
 // GET /api/ping is the one public /api route (an uptime monitor cannot hold a
-// token). withToken() is harmless here — the query is simply ignored.
+// token). apiUrl() is harmless here — the query is simply ignored.
 // The payload is dependency-free: no board/git reads, so a corrupt board can
 // never make a live daemon look dead.
 export interface PingResponse {
@@ -407,7 +448,7 @@ export interface PingResponse {
 }
 
 export async function ping(): Promise<PingResponse> {
-  const res = await fetch(withToken("/api/ping"));
+  const res = await fetch(apiUrl("/api/ping"));
   if (!res.ok) throw new Error(`ping failed: ${res.status}`);
   return res.json();
 }
@@ -417,7 +458,7 @@ export async function fetchCardContext(cardId: string): Promise<CardContext | nu
     return fetchCardContextVsCode(cardId);
   }
   try {
-    const res = await fetch(withToken("/api/context"));
+    const res = await fetch(apiUrl("/api/context"));
     if (!res.ok) return null;
     const data = await res.json();
     return data.cards?.[cardId] ?? null;
@@ -429,7 +470,7 @@ export async function fetchCardContext(cardId: string): Promise<CardContext | nu
 export async function fetchContext(): Promise<{ cards: Record<string, CardContext> } | null> {
   if (isVscode && vscodeApi) return null;
   try {
-    const res = await fetch(withToken("/api/context"));
+    const res = await fetch(apiUrl("/api/context"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -451,7 +492,7 @@ export async function fetchHistory(
     if (limit) params.set("limit", String(limit));
     if (boardName) params.set("name", boardName);
     const qs = params.toString();
-    const res = await fetch(withToken(`/api/history${qs ? `?${qs}` : ""}`));
+    const res = await fetch(apiUrl(`/api/history${qs ? `?${qs}` : ""}`));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.entries) ? data.entries : [];
@@ -478,7 +519,7 @@ export async function fetchSessions(
     if (cardId) params.set("card_id", cardId);
     if (boardName) params.set("name", boardName);
     const qs = params.toString() ? `?${params.toString()}` : "";
-    const res = await fetch(withToken(`/api/sessions${qs}`));
+    const res = await fetch(apiUrl(`/api/sessions${qs}`));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.sessions) ? data.sessions : [];
@@ -490,7 +531,7 @@ export async function fetchSessions(
 export async function fetchSessionStats(name?: string): Promise<{ total_sessions: number; total_files_touched: number; unique_agents: number; average_files_per_session: number } | null> {
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/sessions/stats${qs}`));
+    const res = await fetch(apiUrl(`/api/sessions/stats${qs}`));
     if (!res.ok) return null;
     const data = await res.json();
     if (data && typeof data.total_sessions === "number" && typeof data.average_files_per_session === "number") {
@@ -505,7 +546,7 @@ export async function fetchSessionStats(name?: string): Promise<{ total_sessions
 export async function fetchAgenda(name?: string): Promise<{ board_name: string; today: string; overdue_count: number; today_count: number; upcoming_count: number; backlog_count: number; total_active: number } | null> {
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/agenda${qs}`));
+    const res = await fetch(apiUrl(`/api/agenda${qs}`));
     if (!res.ok) return null;
     const data = await res.json();
     if (data && typeof data.today === "string") {
@@ -532,7 +573,7 @@ export async function fetchReportsData(name?: string): Promise<{
 } | null> {
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/reports${qs}`));
+    const res = await fetch(apiUrl(`/api/reports${qs}`));
     if (!res.ok) return null;
     const data = await res.json();
     if (data && typeof data.completion_rate === "number") {
@@ -550,7 +591,7 @@ export async function syncContext(): Promise<boolean> {
     return true;
   }
   try {
-    const res = await fetch(withToken("/api/context/sync"), { method: "POST" });
+    const res = await fetch(apiUrl("/api/context/sync"), { method: "POST" });
     return res.ok;
   } catch {
     return false;
@@ -560,7 +601,7 @@ export async function syncContext(): Promise<boolean> {
 export async function clearContext(): Promise<boolean> {
   if (isVscode && vscodeApi) return false;
   try {
-    const res = await fetch(withToken("/api/context/clear"), { method: "POST" });
+    const res = await fetch(apiUrl("/api/context/clear"), { method: "POST" });
     return res.ok;
   } catch {
     return false;
@@ -572,7 +613,7 @@ export async function getVoiceStatus(): Promise<{ supported: boolean; recording:
     return { supported: true, recording: false, duration_secs: 0 };
   }
   try {
-    const res = await fetch(withToken("/api/voice/status"));
+    const res = await fetch(apiUrl("/api/voice/status"));
     if (!res.ok) return { supported: false, recording: false };
     return res.json();
   } catch {
@@ -582,7 +623,7 @@ export async function getVoiceStatus(): Promise<{ supported: boolean; recording:
 
 export async function startVoiceRecording(): Promise<boolean> {
   if (isDemoMode()) return true;
-  const res = await fetch(withToken("/api/voice/start"), { method: "POST" });
+  const res = await fetch(apiUrl("/api/voice/start"), { method: "POST" });
   if (!res.ok) {
     const errData = await res.json().catch(() => null);
     throw new Error(errData?.error || `Failed to start recording with status ${res.status}`);
@@ -594,7 +635,7 @@ export async function stopVoiceRecording(): Promise<{ text: string; engine?: str
   if (isDemoMode()) {
     return { text: "Voice input demo mode transcript.", engine: "demo" };
   }
-  const res = await fetch(withToken("/api/voice/stop"), { method: "POST" });
+  const res = await fetch(apiUrl("/api/voice/stop"), { method: "POST" });
   if (!res.ok) {
     const errData = await res.json().catch(() => null);
     throw new Error(errData?.error || `Failed to stop recording with status ${res.status}`);
@@ -605,7 +646,7 @@ export async function stopVoiceRecording(): Promise<{ text: string; engine?: str
 export async function cancelVoiceRecording(): Promise<void> {
   if (isDemoMode()) return;
   try {
-    await fetch(withToken("/api/voice/cancel"), { method: "POST" });
+    await fetch(apiUrl("/api/voice/cancel"), { method: "POST" });
   } catch {
     /* ignore */
   }
@@ -623,7 +664,7 @@ export async function transcribeVoiceAudio(audioBlob: Blob): Promise<{ text: str
     binary += String.fromCharCode(bytes[i]);
   }
   const base64 = btoa(binary);
-  const res = await fetch(withToken("/api/voice/transcribe"), {
+  const res = await fetch(apiUrl("/api/voice/transcribe"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -642,7 +683,7 @@ export async function codeSearch(query: string): Promise<
   { path: string; symbols: string[]; cards: string[] }[]
 > {
   try {
-    const res = await fetch(withToken(`/api/code?q=${encodeURIComponent(query)}`));
+    const res = await fetch(apiUrl(`/api/code?q=${encodeURIComponent(query)}`));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.results) ? data.results : [];
@@ -679,7 +720,7 @@ function ensureWsConnected(): void {
   }
   const proto = location.protocol === "https:" ? "wss" : "ws";
   try {
-    const socket = new WebSocket(withToken(`${proto}://${location.host}/ws`));
+    const socket = new WebSocket(`${proto}://${location.host}/ws`);
     ws = socket;
     socket.onmessage = (e) => {
       if (ws !== socket) return;
@@ -764,7 +805,7 @@ export function connectWs(onReload: (version: number) => void): () => void {
 async function fetchBoardHttp(name?: string): Promise<Board | null> {
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/board${qs}`));
+    const res = await fetch(apiUrl(`/api/board${qs}`));
     if (!res.ok) throw new Error("Failed to load board");
     const data = await res.json();
     return await parseBoardYaml(data.yaml);
@@ -778,7 +819,7 @@ async function saveBoardHttp(board: Board, name?: string): Promise<void> {
   try {
     const { dump: yamlDump } = await loadJsYaml();
     const yaml = yamlDump(board, { indent: 2, lineWidth: -1 });
-    await fetch(withToken("/api/board"), {
+    await fetch(apiUrl("/api/board"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ yaml, name: name || null }),
@@ -1026,7 +1067,7 @@ export async function fetchMemory(name?: string, q?: string, tier?: string, limi
     if (tier) params.set("tier", tier);
     if (limit) params.set("limit", String(limit));
     const qs = params.toString();
-    const res = await fetch(withToken(`/api/memory${qs ? `?${qs}` : ""}`));
+    const res = await fetch(apiUrl(`/api/memory${qs ? `?${qs}` : ""}`));
     if (!res.ok) return { memories: [], total: 0 };
     return await res.json();
   } catch { return { memories: [], total: 0 }; }
@@ -1037,7 +1078,7 @@ export async function addMemory(content: string, tier?: string, tags?: string[],
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/memory?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content, tier, tags, source }),
@@ -1052,7 +1093,7 @@ export async function deleteMemory(id: string, name?: string): Promise<boolean> 
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory/${id}?${params.toString()}`), { method: "DELETE" });
+    const res = await fetch(apiUrl(`/api/memory/${id}?${params.toString()}`), { method: "DELETE" });
     return res.ok;
   } catch { return false; }
 }
@@ -1062,7 +1103,7 @@ export async function fetchMemoryStats(name?: string): Promise<{ total: number; 
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory/stats?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/memory/stats?${params.toString()}`));
     if (!res.ok) return { total: 0, by_tier: {}, facts: 0 };
     return await res.json();
   } catch { return { total: 0, by_tier: {}, facts: 0 }; }
@@ -1073,7 +1114,7 @@ export async function addFact(fact: string, category?: string, confidence?: numb
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory/fact?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/memory/fact?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fact, category, confidence, sources }),
@@ -1089,7 +1130,7 @@ export async function fetchFacts(name?: string, category?: string): Promise<Proj
     const params = new URLSearchParams();
     if (name) params.set("name", name);
     if (category) params.set("category", category);
-    const res = await fetch(withToken(`/api/memory/facts?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/memory/facts?${params.toString()}`));
     if (!res.ok) return [];
     const data = await res.json();
     return data.facts || [];
@@ -1101,7 +1142,7 @@ export async function ingestMemory(name?: string): Promise<{ sessions_ingested: 
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory/ingest?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/memory/ingest?${params.toString()}`), { method: "POST" });
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1112,7 +1153,7 @@ export async function consolidateMemory(name?: string): Promise<{ promoted: numb
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/memory/consolidate?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/memory/consolidate?${params.toString()}`), { method: "POST" });
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1171,7 +1212,7 @@ export async function fetchContextFile(name?: string): Promise<ContextFileRespon
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/context/file?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/context/file?${params.toString()}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1183,7 +1224,7 @@ export async function digestContextFile(name?: string, polish = false): Promise<
     const params = new URLSearchParams();
     if (name) params.set("name", name);
     if (polish) params.set("polish", "1");
-    const res = await fetch(withToken(`/api/context/file/digest?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/context/file/digest?${params.toString()}`), { method: "POST" });
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1195,7 +1236,7 @@ export async function wireAgentFiles(name?: string, all = false): Promise<AgentF
     const params = new URLSearchParams();
     if (name) params.set("name", name);
     if (all) params.set("all", "1");
-    const res = await fetch(withToken(`/api/context/wire?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/context/wire?${params.toString()}`), { method: "POST" });
     if (!res.ok) return null;
     const body = await res.json();
     return (body.files as AgentFileState[]) || [];
@@ -1267,7 +1308,7 @@ export async function fetchBrain(name?: string): Promise<{ nodes: BrainNode[]; e
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/brain?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/brain?${params.toString()}`));
     if (!res.ok) return { nodes: [], edges: [] };
     return await res.json();
   } catch { return { nodes: [], edges: [] }; }
@@ -1278,7 +1319,7 @@ export async function fetchBrainNode(id: string, name?: string): Promise<{ node:
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/brain/node/${encodeURIComponent(id)}?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/brain/node/${encodeURIComponent(id)}?${params.toString()}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1291,7 +1332,7 @@ export async function fetchSpecs(name?: string): Promise<Spec[]> {
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/specs?${params.toString()}`));
     if (!res.ok) return [];
     const data = await res.json();
     return data.specs || [];
@@ -1303,7 +1344,7 @@ export async function fetchSpec(specId: string, name?: string): Promise<Spec | n
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs/${specId}?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/specs/${specId}?${params.toString()}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1314,7 +1355,7 @@ export async function createSpec(title: string, description?: string, priority?:
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/specs?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, description, priority, tags }),
@@ -1329,7 +1370,7 @@ export async function updateSpec(specId: string, data: { status?: string; priori
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs/${specId}?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/specs/${specId}?${params.toString()}`), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -1344,7 +1385,7 @@ export async function deleteSpec(specId: string, name?: string): Promise<boolean
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs/${specId}?${params.toString()}`), { method: "DELETE" });
+    const res = await fetch(apiUrl(`/api/specs/${specId}?${params.toString()}`), { method: "DELETE" });
     return res.ok;
   } catch { return false; }
 }
@@ -1354,7 +1395,7 @@ export async function addRequirement(specId: string, title: string, description?
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs/${specId}/requirements?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/specs/${specId}/requirements?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, description, acceptance_criteria: acceptanceCriteria }),
@@ -1369,7 +1410,7 @@ export async function fetchSpecCoverage(name?: string): Promise<SpecCoverage | n
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/specs/coverage?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/specs/coverage?${params.toString()}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1382,7 +1423,7 @@ export async function fetchCheckpoints(name?: string): Promise<CheckpointEntry[]
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/checkpoints?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/checkpoints?${params.toString()}`));
     if (!res.ok) return [];
     const data = await res.json();
     return data.checkpoints || [];
@@ -1394,7 +1435,7 @@ export async function saveCheckpoint(label?: string, name?: string): Promise<boo
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/checkpoints?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/checkpoints?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label }),
@@ -1408,7 +1449,7 @@ export async function restoreCheckpoint(id: string, name?: string): Promise<bool
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/checkpoints/${id}/restore?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/checkpoints/${id}/restore?${params.toString()}`), { method: "POST" });
     return res.ok;
   } catch { return false; }
 }
@@ -1420,7 +1461,7 @@ export async function undo(name?: string): Promise<{ ok: boolean; undid?: string
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/undo?${params.toString()}`), { method: "POST" });
+    const res = await fetch(apiUrl(`/api/undo?${params.toString()}`), { method: "POST" });
     if (!res.ok) return { ok: false };
     return await res.json();
   } catch { return { ok: false }; }
@@ -1431,7 +1472,7 @@ export async function fetchDiff(name?: string): Promise<{ added: DiffCard[]; rem
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/diff?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/diff?${params.toString()}`));
     if (!res.ok) return { added: [], removed: [], moved: [] };
     return await res.json();
   } catch { return { added: [], removed: [], moved: [] }; }
@@ -1442,7 +1483,7 @@ export async function fetchBlame(cardId: string, name?: string): Promise<BlameEn
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/blame/${cardId}?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/blame/${cardId}?${params.toString()}`));
     if (!res.ok) return [];
     const data = await res.json();
     return data.entries || [];
@@ -1454,7 +1495,7 @@ export async function saveSnapshot(label: string, name?: string): Promise<boolea
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/snapshot?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/snapshot?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label }),
@@ -1471,7 +1512,7 @@ export async function exportBoard(name?: string, format?: string): Promise<strin
     const params = new URLSearchParams();
     if (name) params.set("name", name);
     if (format) params.set("format", format);
-    const res = await fetch(withToken(`/api/export?${params.toString()}`));
+    const res = await fetch(apiUrl(`/api/export?${params.toString()}`));
     if (!res.ok) return null;
     return await res.text();
   } catch { return null; }
@@ -1483,7 +1524,7 @@ export async function importBoard(data: string, format: "yaml" | "json", name?: 
     const params = new URLSearchParams();
     if (name) params.set("name", name);
     const body = format === "json" ? { json: data } : { yaml: data };
-    const res = await fetch(withToken(`/api/import?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/import?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -1497,7 +1538,7 @@ export async function importBoard(data: string, format: "yaml" | "json", name?: 
 export async function validateBoards(): Promise<{ boards: ValidateBoardResult[]; all_valid: boolean }> {
   if (isVscode) return { boards: [], all_valid: true };
   try {
-    const res = await fetch(withToken("/api/validate"));
+    const res = await fetch(apiUrl("/api/validate"));
     if (!res.ok) return { boards: [], all_valid: true };
     return await res.json();
   } catch { return { boards: [], all_valid: true }; }
@@ -1506,7 +1547,7 @@ export async function validateBoards(): Promise<{ boards: ValidateBoardResult[];
 export async function doctorBoards(): Promise<{ boards: DoctorBoardResult[]; fixed: number }> {
   if (isVscode) return { boards: [], fixed: 0 };
   try {
-    const res = await fetch(withToken("/api/doctor"), { method: "POST" });
+    const res = await fetch(apiUrl("/api/doctor"), { method: "POST" });
     if (!res.ok) return { boards: [], fixed: 0 };
     return await res.json();
   } catch { return { boards: [], fixed: 0 }; }
@@ -1517,7 +1558,7 @@ export async function doctorBoards(): Promise<{ boards: DoctorBoardResult[]; fix
 export async function createBoard(title: string, description?: string, columns?: string[]): Promise<string | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/boards/create"), {
+    const res = await fetch(apiUrl("/api/boards/create"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, description, columns }),
@@ -1531,7 +1572,7 @@ export async function createBoard(title: string, description?: string, columns?:
 export async function deleteBoard(name: string): Promise<boolean> {
   if (isVscode) return false;
   try {
-    const res = await fetch(withToken(`/api/boards/${encodeURIComponent(name)}`), { method: "DELETE" });
+    const res = await fetch(apiUrl(`/api/boards/${encodeURIComponent(name)}`), { method: "DELETE" });
     return res.ok;
   } catch { return false; }
 }
@@ -1543,7 +1584,7 @@ export async function addComment(cardId: string, author: string, text: string, n
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/board/cards/${cardId}/comments?${params.toString()}`), {
+    const res = await fetch(apiUrl(`/api/board/cards/${cardId}/comments?${params.toString()}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ author, text }),
@@ -1562,7 +1603,7 @@ export interface DocEntry {
 export async function fetchDocs(): Promise<DocEntry[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/docs"));
+    const res = await fetch(apiUrl("/api/docs"));
     if (!res.ok) return [];
     const data = await res.json();
     return data.docs || [];
@@ -1572,7 +1613,7 @@ export async function fetchDocs(): Promise<DocEntry[]> {
 export async function fetchDoc(slug: string): Promise<string | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/docs/${encodeURIComponent(slug)}`));
+    const res = await fetch(apiUrl(`/api/docs/${encodeURIComponent(slug)}`));
     if (!res.ok) return null;
     const data = await res.json();
     return data.content || null;
@@ -1586,7 +1627,7 @@ export async function fetchMind(name?: string): Promise<any | null> {
   try {
     const params = new URLSearchParams();
     if (name) params.set("name", name);
-    const res = await fetch(withToken(`/api/mind${params.toString() ? `?${params.toString()}` : ""}`));
+    const res = await fetch(apiUrl(`/api/mind${params.toString() ? `?${params.toString()}` : ""}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1595,7 +1636,7 @@ export async function fetchMind(name?: string): Promise<any | null> {
 export async function fetchSkills(): Promise<any[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/skills"));
+    const res = await fetch(apiUrl("/api/skills"));
     if (!res.ok) return [];
     const data = await res.json();
     return data.skills || [];
@@ -1649,7 +1690,7 @@ export interface PlanProposal {
 async function postJson(url: string, body: any): Promise<any | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(url), {
+    const res = await fetch(apiUrl(url), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -1663,7 +1704,7 @@ export async function fetchAutopilotStatus(name?: string): Promise<AutopilotStat
   if (isVscode) return null;
   try {
     const params = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/autopilot/status${params}`));
+    const res = await fetch(apiUrl(`/api/autopilot/status${params}`));
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -1709,7 +1750,7 @@ export async function fetchThreads(name?: string): Promise<ThreadSummary[]> {
   if (isVscode) return [];
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/threads${qs}`));
+    const res = await fetch(apiUrl(`/api/threads${qs}`));
     if (!res.ok) return [];
     return await res.json();
   } catch {
@@ -1721,7 +1762,7 @@ export async function fetchThread(id: string, name?: string): Promise<ThreadDeta
   if (isVscode) return null;
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/threads/${encodeURIComponent(id)}${qs}`));
+    const res = await fetch(apiUrl(`/api/threads/${encodeURIComponent(id)}${qs}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -1757,7 +1798,7 @@ async function mutateJson(
 ): Promise<{ ok: boolean; data?: any; error?: string }> {
   if (isVscode) return { ok: false, error: "Thread actions are available in the app and browser." };
   try {
-    const res = await fetch(withToken(url), {
+    const res = await fetch(apiUrl(url), {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -1864,7 +1905,7 @@ export async function fetchSessionTranscript(
 ): Promise<SessionTranscript | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/sessions/${encodeURIComponent(sessionId)}/transcript?lines=${lines}`));
+    const res = await fetch(apiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/transcript?lines=${lines}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -1875,7 +1916,7 @@ export async function fetchSessionTranscript(
 export async function fetchTaskDiff(taskId: string): Promise<TaskDiff | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/tasks/${encodeURIComponent(taskId)}/diff`));
+    const res = await fetch(apiUrl(`/api/tasks/${encodeURIComponent(taskId)}/diff`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -1884,7 +1925,7 @@ export async function fetchTaskDiff(taskId: string): Promise<TaskDiff | null> {
 }
 
 export function streamThreadUrl(id: string, afterSeq?: number): string {
-  const base = withToken(`/api/threads/${encodeURIComponent(id)}/stream`);
+  const base = apiUrl(`/api/threads/${encodeURIComponent(id)}/stream`);
   if (afterSeq && afterSeq > 0) {
     return `${base}${base.includes("?") ? "&" : "?"}after_seq=${afterSeq}`;
   }
@@ -1894,7 +1935,7 @@ export function streamThreadUrl(id: string, afterSeq?: number): string {
 export async function fetchProject(): Promise<ProjectSnapshot | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/project"));
+    const res = await fetch(apiUrl("/api/project"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -1909,7 +1950,7 @@ export async function fetchProject(): Promise<ProjectSnapshot | null> {
 export async function fetchProjects(): Promise<ProjectListEntry[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/projects"));
+    const res = await fetch(apiUrl("/api/projects"));
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.projects) ? data.projects : [];
@@ -1929,7 +1970,7 @@ export async function initGit(): Promise<{ ok: boolean; already: boolean } | nul
 export async function fetchHooks(): Promise<ProjectHooksState | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/hooks"));
+    const res = await fetch(apiUrl("/api/hooks"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2230,7 +2271,7 @@ export async function fetchRunGate(runId: string): Promise<RunGate | null> {
 
 /** Explicit, user-requested checks in the isolated worktree. */
 export async function runChecks(runId: string, command?: string): Promise<RunRecord> {
-  const response = await fetch(withToken(`/api/runs/${encodeURIComponent(runId)}/gate`), {
+  const response = await fetch(apiUrl(`/api/runs/${encodeURIComponent(runId)}/gate`), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ command: command?.trim() || undefined }),
   });
@@ -2269,7 +2310,7 @@ export async function previewContext(payload: {
 export async function fetchContributions(): Promise<ContributionAnalysis | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/contributions"));
+    const res = await fetch(apiUrl("/api/contributions"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2293,7 +2334,7 @@ export async function fetchContributionDuplicates(): Promise<
 > {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/contributions/duplicates"));
+    const res = await fetch(apiUrl("/api/contributions/duplicates"));
     if (!res.ok) return [];
     const data = (await res.json()) as {
       duplicates?: Array<{ left: string; right: string; shared_files: string[] }>;
@@ -2309,7 +2350,7 @@ export async function fetchRunAncestry(
 ): Promise<{ run_id: string; lineage: ContributionNode[]; descendants: ContributionNode[] } | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/runs/${encodeURIComponent(runId)}/ancestry`));
+    const res = await fetch(apiUrl(`/api/runs/${encodeURIComponent(runId)}/ancestry`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2431,7 +2472,7 @@ export async function evalSession(sessionId: string): Promise<any | null> {
 export async function fetchRoles(): Promise<RoleDef[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/roles"));
+    const res = await fetch(apiUrl("/api/roles"));
     if (!res.ok) return [];
     return await res.json();
   } catch {
@@ -2442,7 +2483,7 @@ export async function fetchRoles(): Promise<RoleDef[]> {
 export async function fetchAgentProfiles(): Promise<AgentProfile[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/agents/profiles"));
+    const res = await fetch(apiUrl("/api/agents/profiles"));
     if (!res.ok) return [];
     return await res.json();
   } catch {
@@ -2466,7 +2507,7 @@ export async function setProfileStatus(id: string, status: ProfileStatus): Promi
 export async function fetchOrchestra(autoDispatch = false): Promise<OrchestraSnapshot | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/orchestra?auto_dispatch=${autoDispatch ? "true" : "false"}`));
+    const res = await fetch(apiUrl(`/api/orchestra?auto_dispatch=${autoDispatch ? "true" : "false"}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2485,7 +2526,7 @@ export async function createOrchestraPlan(cardId: string): Promise<ProductPlan |
 export async function fetchOrchestraPlan(planId: string): Promise<ProductPlan | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/orchestra/plans/${encodeURIComponent(planId)}`));
+    const res = await fetch(apiUrl(`/api/orchestra/plans/${encodeURIComponent(planId)}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2523,7 +2564,7 @@ export async function fetchOrchestraAssignments(
   if (isVscode) return [];
   try {
     const res = await fetch(
-      withToken(
+      apiUrl(
         `/api/orchestra/plans/${encodeURIComponent(planId)}/tasks/${encodeURIComponent(taskId)}/assignments`
       )
     );
@@ -2574,7 +2615,7 @@ export async function answerRun(runId: string, text: string): Promise<any | null
 export async function fetchSettings(): Promise<StoredSettings | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/settings"));
+    const res = await fetch(apiUrl("/api/settings"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2611,7 +2652,7 @@ export async function probeOllama(endpoint?: string): Promise<OllamaProbe | null
 async function putJson(url: string, body: any): Promise<any | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(url), {
+    const res = await fetch(apiUrl(url), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -2657,7 +2698,7 @@ export async function answerThreadQuestion(
 export async function fetchReview(id: string): Promise<ReviewState | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/reviews/${encodeURIComponent(id)}`));
+    const res = await fetch(apiUrl(`/api/reviews/${encodeURIComponent(id)}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2669,7 +2710,7 @@ export async function fetchReview(id: string): Promise<ReviewState | null> {
 export async function fetchReceipt(cardId: string): Promise<Receipt | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken(`/api/receipts/${encodeURIComponent(cardId)}`));
+    const res = await fetch(apiUrl(`/api/receipts/${encodeURIComponent(cardId)}`));
     if (!res.ok) return null;
     const body = await res.json();
     return body?.receipt ?? null;
@@ -2697,7 +2738,7 @@ export async function fetchReviewCount(
     if (allProjects) params.set("all_projects", "true");
     const query = params.toString();
     const res = await fetch(
-      withToken(`/api/review/count${query ? `?${query}` : ""}`)
+      apiUrl(`/api/review/count${query ? `?${query}` : ""}`)
     );
     if (!res.ok) return 0;
     const body = await res.json();
@@ -2721,7 +2762,7 @@ export async function fetchReviewQueue(
     if (allProjects) params.set("all_projects", "true");
     const query = params.toString();
     const res = await fetch(
-      withToken(`/api/review/queue${query ? `?${query}` : ""}`)
+      apiUrl(`/api/review/queue${query ? `?${query}` : ""}`)
     );
     if (!res.ok) { if (strict) throw new Error("Could not load review queue"); return { items: [] }; }
     return await res.json();
@@ -2770,7 +2811,7 @@ export async function deleteReviewComment(
   if (isVscode) return false;
   try {
     const res = await fetch(
-      withToken(
+      apiUrl(
         `/api/reviews/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`
       ),
       { method: "DELETE" }
@@ -2804,7 +2845,7 @@ export async function askAboutRun(
 export async function detectEditors(): Promise<EditorDetection | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/editor/detect"));
+    const res = await fetch(apiUrl("/api/editor/detect"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2819,7 +2860,7 @@ export async function fetchRepoTree(
   if (isVscode) return null;
   try {
     const params = new URLSearchParams({ path, depth: String(depth) });
-    const res = await fetch(withToken(`/api/repo/tree?${params}`));
+    const res = await fetch(apiUrl(`/api/repo/tree?${params}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2831,7 +2872,7 @@ export async function fetchRepoFile(path: string): Promise<RepoFile | null> {
   if (isVscode) return null;
   try {
     const params = new URLSearchParams({ path });
-    const res = await fetch(withToken(`/api/repo/file?${params}`));
+    const res = await fetch(apiUrl(`/api/repo/file?${params}`));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2865,7 +2906,7 @@ export async function streamProjectCommand(
   if (isVscode) return false;
   let res: Response;
   try {
-    res = await fetch(withToken("/api/exec/stream"), {
+    res = await fetch(apiUrl("/api/exec/stream"), {
       method: "POST",
       signal,
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -2910,7 +2951,7 @@ export async function streamProjectCommand(
 
 export async function fetchRules(): Promise<Rule[]> {
   if (isVscode) return [];
-  const res = await fetch(withToken("/api/rules"));
+  const res = await fetch(apiUrl("/api/rules"));
   if (!res.ok) throw new Error(`Could not read rules (${res.status}).`);
   const data = (await res.json()) as { rules?: Rule[] };
   return data.rules || [];
@@ -2924,7 +2965,7 @@ export async function createRule(title: string, body: string): Promise<boolean> 
 export async function deleteRule(title: string): Promise<boolean> {
   if (isVscode) return false;
   try {
-    const res = await fetch(withToken(`/api/rules/${encodeURIComponent(title)}`), {
+    const res = await fetch(apiUrl(`/api/rules/${encodeURIComponent(title)}`), {
       method: "DELETE",
     });
     return res.ok;
@@ -2936,7 +2977,7 @@ export async function deleteRule(title: string): Promise<boolean> {
 export async function fetchSchedules(): Promise<ScheduleEntry[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/schedules"));
+    const res = await fetch(apiUrl("/api/schedules"));
     if (!res.ok) return [];
     return await res.json();
   } catch {
@@ -2956,7 +2997,7 @@ export async function createSchedule(body: {
 export async function deleteSchedule(id: string): Promise<boolean> {
   if (isVscode) return false;
   try {
-    const res = await fetch(withToken(`/api/schedules/${encodeURIComponent(id)}`), {
+    const res = await fetch(apiUrl(`/api/schedules/${encodeURIComponent(id)}`), {
       method: "DELETE",
     });
     return res.ok;
@@ -2973,7 +3014,7 @@ export async function runDueSchedules(): Promise<number> {
 export async function fetchGitStatus(): Promise<GitStatus | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/git/status"));
+    const res = await fetch(apiUrl("/api/git/status"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -2984,7 +3025,7 @@ export async function fetchGitStatus(): Promise<GitStatus | null> {
 export async function fetchWorkingTreeDiff(): Promise<WorkingTreeDiff | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/git/diff"));
+    const res = await fetch(apiUrl("/api/git/diff"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -3046,7 +3087,7 @@ export interface DevServer {
 export async function fetchDevServers(): Promise<DevServer[]> {
   if (isVscode) return [];
   try {
-    const res = await fetch(withToken("/api/dev-servers"));
+    const res = await fetch(apiUrl("/api/dev-servers"));
     if (!res.ok) return [];
     const body = await res.json();
     return Array.isArray(body?.servers) ? body.servers : [];
@@ -3058,7 +3099,7 @@ export async function fetchDevServers(): Promise<DevServer[]> {
 export async function fetchWorktrees(): Promise<WorktreeInfo[] | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/git/worktrees"));
+    const res = await fetch(apiUrl("/api/git/worktrees"));
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -3069,7 +3110,7 @@ export async function fetchWorktrees(): Promise<WorktreeInfo[] | null> {
 export async function fetchPullRequests(state = "all", limit = 30): Promise<PullRequestItem[]> {
   try {
     const q = new URLSearchParams({ state, limit: String(limit) });
-    const res = await fetch(withToken(`/api/git/pull-requests?${q.toString()}`));
+    const res = await fetch(apiUrl(`/api/git/pull-requests?${q.toString()}`));
     if (!res.ok) return [];
     const data = (await res.json()) as { pull_requests?: PullRequestItem[] };
     return Array.isArray(data.pull_requests) ? data.pull_requests : [];
@@ -3080,7 +3121,7 @@ export async function fetchPullRequests(state = "all", limit = 30): Promise<Pull
 
 export async function fetchPullRequestDetail(number: number): Promise<PullRequestDetail | null> {
   try {
-    const res = await fetch(withToken(`/api/git/pull-requests/${number}`));
+    const res = await fetch(apiUrl(`/api/git/pull-requests/${number}`));
     if (!res.ok) return null;
     const data = (await res.json()) as { pull_request?: PullRequestDetail };
     return data.pull_request || null;
@@ -3146,7 +3187,7 @@ export interface WorktreeCleanupResult {
 export async function fetchWorktreeInventory(): Promise<WorktreeInventory | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/worktrees/inventory"));
+    const res = await fetch(apiUrl("/api/worktrees/inventory"));
     if (!res.ok) return null;
     return (await res.json()) as WorktreeInventory;
   } catch {
@@ -3166,7 +3207,7 @@ export async function cleanupWorktrees(
 ): Promise<WorktreeCleanupResult | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(withToken("/api/worktrees/cleanup"), {
+    const res = await fetch(apiUrl("/api/worktrees/cleanup"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slugs, dry_run: dryRun }),

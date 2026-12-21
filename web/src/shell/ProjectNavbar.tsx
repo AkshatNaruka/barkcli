@@ -450,7 +450,7 @@ export function ProjectNavbar({
             </button>
 
             {gitDropdownOpen && (
-              <div className="absolute right-0 top-9 w-64 rounded-xl border border-border bg-[#141416] p-1.5 text-xs shadow-2xl z-50">
+              <div className="absolute right-0 top-9 w-64 rounded-xl border border-border bg-card p-1.5 text-xs shadow-2xl z-50">
                 {/* 1. Pull Split Button (Matching Screenshot 2) */}
                 <div className="flex items-center justify-between rounded-lg border border-border/70 bg-white/[0.04] hover:bg-white/[0.08] transition-colors p-0.5">
                   <button
@@ -475,7 +475,7 @@ export function ProjectNavbar({
                 </div>
 
                 {pullMenuOpen && (
-                  <div className="mt-1 space-y-0.5 rounded-lg border border-border bg-[#1c1c1f] p-1 text-[11px] shadow-lg">
+                  <div className="mt-1 space-y-0.5 rounded-lg border border-border bg-surface p-1 text-[11px] shadow-lg">
                     <button
                       type="button"
                       onClick={() => {
@@ -656,7 +656,7 @@ export function ProjectNavbar({
             </div>
 
             {editorMenuOpen && (
-              <div className="absolute right-0 top-9 w-48 bg-[#141416] border border-border rounded-xl shadow-2xl p-1 z-50 text-xs">
+              <div className="absolute right-0 top-9 w-48 bg-card border border-border rounded-xl shadow-2xl p-1 z-50 text-xs">
                 <button
                   type="button"
                   onClick={() => void handleOpenEditor("vscode")}

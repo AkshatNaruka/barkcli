@@ -2,13 +2,13 @@ use std::collections::HashMap;
 
 use super::search::tokenize;
 
-/// Sparse TF-IDF embedding for semantic search.
+/// Sparse TF-IDF vector for lexical similarity.
 ///
-/// Instead of dense vector embeddings (which require heavy ML runtimes),
-/// we use sparse TF-IDF vectors. These are:
+/// This is not a neural embedding: vectors live in the space of the corpus's
+/// literal tokens. They are:
 /// - Fast to compute (no external dependencies)
 /// - Small to store (only non-zero dimensions)
-/// - Effective for short text matching
+/// - Effective for shared-token matching
 /// - Deterministic (same input → same output)
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Embedding {

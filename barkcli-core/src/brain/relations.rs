@@ -170,7 +170,7 @@ pub(crate) fn build_edges_with_term_freqs(
         touched.clear();
     }
 
-    // 3. Content semantic similarity -> Related via precomputed TermFreq + token inverted index
+    // 3. Content token-overlap similarity -> Related via precomputed TermFreq + token inverted index
     let term_freqs: Vec<Cow<'_, TermFreq>> = valid_entries
         .iter()
         .map(|(orig_idx, entry, _)| {
@@ -367,7 +367,7 @@ mod tests {
         let mut memory = Memory::default();
         let mut id_map = HashMap::new();
 
-        // e0 & e1: overlapping tags AND moderate semantic similarity (0.45 < sim <= 0.95)
+        // e0 & e1: overlapping tags AND moderate token-overlap similarity (0.45 < sim <= 0.95)
         let mut e0 = MemoryEntry::new("rust memory graph indexing pipeline", MemoryTier::LongTerm);
         e0.id = "m0".into();
         e0.tags = vec!["rust".into(), "graph".into(), "perf".into()];

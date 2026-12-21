@@ -2,7 +2,7 @@
 
 > Base URL: `http://localhost:4321` (default)
 
-All endpoints return JSON. Authentication via `?token=` query param or `Authorization: Bearer <token>` header when `--token` is used.
+All endpoints return JSON. Every server bind requires a token (explicit `--token` or generated and stored in `.board/server-token`, mode 0600). API clients send `Authorization: Bearer <token>`; browsers exchange `/?token=<token>` once for an HttpOnly `SameSite=Strict` session cookie. Query-string tokens are rejected on `/api/*`.
 
 ## Board Endpoints
 
@@ -689,17 +689,22 @@ The `version` field increments on each change. The frontend should re-fetch the 
 
 ## Authentication
 
-When `--token` is used, all `/api/*` and `/ws` endpoints require authentication
-(except `GET /api/ping`, which stays public so uptime monitors can probe it):
+All `/api/*` and `/ws` endpoints require authentication (except
+`GET /api/ping`, which stays public so uptime monitors can probe it):
 
-**Option 1: Query parameter**
+**Option 1: Authorization header (API clients)**
 ```
-GET /api/boards?token=mysecret
-```
-
-**Option 2: Authorization header**
-```
-Authorization: Bearer mysecret
+Authorization: Bearer <token>
 ```
 
-Static assets (HTML, JS, CSS) are always public.
+**Option 2: Browser session cookie**
+```
+GET /?token=<token>   → 303 redirect + Set-Cookie: barkcli_session=…; HttpOnly; SameSite=Strict
+```
+
+Query-string tokens on `/api/*` are rejected with `401`. Exec-scope routes
+(`/api/exec`, `/api/open`, git commit/push/merge/PR/assign, project init-git,
+hooks install) require the Bearer token itself; cookie-only requests get `403`.
+`GET /api/auth/session` returns the token to same-origin cookie/Bearer clients.
+The generated token is stored in `.board/server-token` (mode 0600) and never
+printed. Static assets (HTML, JS, CSS) are always public.

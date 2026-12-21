@@ -20,8 +20,7 @@ pub fn read_specs(board_name: &str) -> Result<Vec<Spec>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(&path).context("failed to read specs")?;
-    let specs: Vec<Spec> = serde_json::from_str(&content).unwrap_or_default();
+    let specs: Vec<Spec> = crate::storage::json_state::read_json(&path)?;
     Ok(specs)
 }
 

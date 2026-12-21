@@ -57,6 +57,8 @@ pub(crate) struct ReviewQueueCache {
     ttl: Duration,
     refresh_notify: Arc<Notify>,
     build_count: AtomicU64,
+    #[cfg(test)]
+    root_build_counts: StdMutex<HashMap<PathBuf, u64>>,
 }
 
 impl ReviewQueueCache {
@@ -70,6 +72,8 @@ impl ReviewQueueCache {
             ttl,
             refresh_notify: Arc::new(Notify::new()),
             build_count: AtomicU64::new(0),
+            #[cfg(test)]
+            root_build_counts: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -80,6 +84,17 @@ impl ReviewQueueCache {
     #[cfg(test)]
     pub(crate) fn build_count(&self) -> u64 {
         self.build_count.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn build_count_for(&self, root: &Path) -> u64 {
+        let canonical = canonicalize_or_self(root);
+        self.root_build_counts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&canonical)
+            .copied()
+            .unwrap_or(0)
     }
 
     #[cfg(test)]
@@ -204,8 +219,19 @@ impl ReviewQueueCache {
                 let build_root = root_for_build.clone();
                 let build_board = board_for_build.clone();
                 let cache_for_count = Arc::clone(&cache);
+                let count_root = build_root.clone();
                 let built: InFlightResult = tokio::task::spawn_blocking(move || {
                     cache_for_count.build_count.fetch_add(1, Ordering::SeqCst);
+                    #[cfg(test)]
+                    {
+                        let mut counts = cache_for_count
+                            .root_build_counts
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        *counts.entry(count_root).or_insert(0) += 1;
+                    }
+                    #[cfg(not(test))]
+                    let _ = count_root;
                     build_board_queue_blocking(&build_root, &build_board)
                 })
                 .await

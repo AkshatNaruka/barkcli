@@ -457,28 +457,35 @@ impl ProviderAdapter for OpencodeProvider {
         opencode_models()
     }
     fn start(&self, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-        let mut cmd = Command::new("opencode");
-        cmd.arg("run").arg("--format").arg("json");
-        if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
-            cmd.arg("--model").arg(model);
-        }
-        if let Some(session) = req
-            .provider_session_id
-            .as_deref()
-            .filter(|s| !s.trim().is_empty() && !s.starts_with("ses_bark_"))
-        {
-            cmd.arg("--session").arg(session);
-        }
-        if req.permission_mode == "plan" {
-            // Read-only conversation. OpenCode's built-in plan agent has no
-            // edit permissions, which is exactly what an Ask turn needs.
-            cmd.arg("--agent").arg("plan");
-        } else if req.permission_mode == "auto" || req.permission_mode == "full" {
-            cmd.arg("--auto");
-        }
-        cmd.arg(&req.prompt);
+        let cmd = opencode_command(&req);
         spawn_cli(cmd, req, sink)
     }
+}
+
+/// `opencode run` reads the message from stdin when it is not a TTY and no
+/// positional message is given, so the prompt never appears in `ps`/argv
+/// (which also avoids ARG_MAX limits for large prompts).
+fn opencode_command(req: &StartRun) -> Command {
+    let mut cmd = Command::new("opencode");
+    cmd.arg("run").arg("--format").arg("json");
+    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
+        cmd.arg("--model").arg(model);
+    }
+    if let Some(session) = req
+        .provider_session_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty() && !s.starts_with("ses_bark_"))
+    {
+        cmd.arg("--session").arg(session);
+    }
+    if req.permission_mode == "plan" {
+        // Read-only conversation. OpenCode's built-in plan agent has no
+        // edit permissions, which is exactly what an Ask turn needs.
+        cmd.arg("--agent").arg("plan");
+    } else if req.permission_mode == "auto" || req.permission_mode == "full" {
+        cmd.arg("--auto");
+    }
+    cmd
 }
 
 pub struct ClaudeProvider;
@@ -599,21 +606,28 @@ impl ProviderAdapter for CodexProvider {
         codex_models()
     }
     fn start(&self, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-        let mut cmd = Command::new("codex");
-        cmd.arg("exec").arg("--json");
-        if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
-            cmd.arg("--model").arg(model);
-        }
-        // `codex exec` is read-only by default. Build runs need explicit
-        // workspace-write access; chat/plan turns stay read-only.
-        if req.permission_mode == "auto" || req.permission_mode == "full" {
-            cmd.arg("--sandbox").arg("workspace-write");
-        } else {
-            cmd.arg("--sandbox").arg("read-only");
-        }
-        cmd.arg(&req.prompt);
+        let cmd = codex_command(&req);
         spawn_cli(cmd, req, sink)
     }
+}
+
+/// `codex exec -` reads the prompt from stdin, keeping it out of argv/`ps`
+/// and avoiding ARG_MAX limits for large prompts.
+fn codex_command(req: &StartRun) -> Command {
+    let mut cmd = Command::new("codex");
+    cmd.arg("exec").arg("--json");
+    if let Some(model) = req.model.as_deref().filter(|m| !m.is_empty()) {
+        cmd.arg("--model").arg(model);
+    }
+    // `codex exec` is read-only by default. Build runs need explicit
+    // workspace-write access; chat/plan turns stay read-only.
+    if req.permission_mode == "auto" || req.permission_mode == "full" {
+        cmd.arg("--sandbox").arg("workspace-write");
+    } else {
+        cmd.arg("--sandbox").arg("read-only");
+    }
+    cmd.arg("-");
+    cmd
 }
 
 pub struct HumanProvider;
@@ -755,19 +769,27 @@ pub(crate) fn live_input_unsupported(provider: &str) -> Result<()> {
 }
 
 fn spawn_cli(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-    spawn_cli_with(cmd, req, sink, None)
+    spawn_cli_with(cmd, req, sink, None, true)
 }
 
 /// As [`spawn_cli`], with a live stdin channel: the prompt is written as the
 /// first stream-json user message and the run accepts steering until its last
 /// pending message is answered (runtime::live).
 fn spawn_cli_live(cmd: Command, req: StartRun, sink: EventSink) -> Result<Box<dyn RunHandle>> {
-    spawn_cli_with(cmd, req, sink, Some(crate::runtime::live::IDLE_GRACE))
+    spawn_cli_with(cmd, req, sink, Some(crate::runtime::live::IDLE_GRACE), false)
 }
 
 /// `live_grace: Some(g)` starts the run with a live stdin channel whose input
 /// closes after `g` of silence following a result with messages unanswered.
-fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: Option<std::time::Duration>) -> Result<Box<dyn RunHandle>> {
+/// `write_prompt_stdin` sends `req.prompt` to a one-shot provider's stdin and
+/// closes it, so the prompt never travels in argv.
+fn spawn_cli_with(
+    mut cmd: Command,
+    req: StartRun,
+    sink: EventSink,
+    live_grace: Option<std::time::Duration>,
+    write_prompt_stdin: bool,
+) -> Result<Box<dyn RunHandle>> {
     let live_input = live_grace.is_some();
     // Settings-driven environment: only the selected provider's keys, and a
     // small allowlist of harmless user overrides. A Claude run must never see
@@ -808,7 +830,7 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
         }
     }
     cmd.current_dir(&req.cwd)
-        .stdin(if live_input { Stdio::piped() } else { Stdio::null() })
+        .stdin(if live_input || write_prompt_stdin { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -841,6 +863,20 @@ fn spawn_cli_with(mut cmd: Command, req: StartRun, sink: EventSink, live_grace: 
         }
         _ => None,
     };
+    if !live_input && write_prompt_stdin {
+        if let Some(mut stdin) = child.stdin.take() {
+            let prompt = req.prompt.clone();
+            let provider = req.provider.clone();
+            let _ = thread::Builder::new()
+                .name(format!("{}-stdin", req.run_id))
+                .spawn(move || {
+                    if let Err(e) = stdin.write_all(prompt.as_bytes()).and_then(|_| stdin.flush()) {
+                        eprintln!("warning: failed writing prompt to {} stdin: {}", provider, e);
+                    }
+                    // Dropping stdin closes the pipe so the CLI sees EOF.
+                });
+        }
+    }
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     sink(RuntimeEvent::Started {
@@ -1497,6 +1533,22 @@ mod tests {
         assert!(!args.iter().any(|a| a == "do the thing"), "prompt goes over stdin: {joined}");
     }
 
+    #[test]
+    fn opencode_and_codex_prompts_stay_out_of_argv() {
+        let req = StartRun {
+            run_id: "run_prompt_stdin".into(), thread_id: "t".into(), card_id: "c".into(),
+            prompt: "secret prompt that must not be in argv".into(), cwd: "/tmp".into(),
+            provider: "opencode".into(), model: None, role: None, agent_id: None,
+            permission_mode: "auto".into(), provider_session_id: None, raw_log_path: None,
+        };
+        for (name, cmd) in [("opencode", opencode_command(&req)), ("codex", codex_command(&req))] {
+            let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            assert!(!args.iter().any(|a| a.contains("secret prompt")), "{name} argv leaks prompt: {args:?}");
+        }
+        let codex_args: Vec<String> = codex_command(&req).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(codex_args.iter().any(|a| a == "-"), "codex reads prompt from stdin via '-'");
+    }
+
     /// A fake `claude`: echoes each stdin JSON line, answers the first message
     /// slowly (a window to steer), and emits a `result` naming the message
     /// uuids it answered; exits on stdin EOF.
@@ -1577,7 +1629,7 @@ for line in sys.stdin:
             model: None, role: None, agent_id: None, permission_mode: "auto".into(),
             provider_session_id: None, raw_log_path: None,
         };
-        let handle = spawn_cli_with(command, request, Arc::new(|_| {}), Some(std::time::Duration::from_millis(400))).unwrap();
+        let handle = spawn_cli_with(command, request, Arc::new(|_| {}), Some(std::time::Duration::from_millis(400)), false).unwrap();
         handle.steer("this one is never answered").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

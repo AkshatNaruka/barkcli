@@ -63,6 +63,10 @@ pub struct AgentSummary {
     /// Entries skipped because their anchors no longer exist.
     pub stale_memory_ids: Vec<String>,
     pub final_text: String,
+    /// OS sandbox active for tool execution: `seatbelt`, `bwrap` or `none`.
+    pub sandbox: String,
+    /// Human-readable sandbox badge (`sandboxed · macOS seatbelt`, ...).
+    pub sandbox_badge: String,
 }
 
 pub fn parse_args(argv: &[String]) -> Result<AgentArgs, String> {
@@ -257,6 +261,8 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
     let private_tmp = PrivateTmp::create().map_err(|e| format!("cannot create private temp dir: {e}"))?;
     let policy = agent_policy(&cwd, private_tmp.path(), &a.writable, a.network);
     let sandbox = if a.no_sandbox { OsSandbox::none(policy) } else { OsSandbox::detect(policy) };
+    let sandbox_label = sandbox.label().to_string();
+    let sandbox_badge = sandbox.badge();
     let spill_dir = db.parent().map(|p| p.join("spill")).unwrap_or_else(|| std::env::temp_dir().join("barkcli-spill"));
     let tools = Toolset::standard_with_tmp(cwd.clone(), Arc::new(sandbox), spill_dir, a.no_sandbox, Some(private_tmp.path().to_path_buf()));
     if a.max_usd.is_some() && price_for(&model).is_none() {
@@ -318,6 +324,8 @@ pub async fn run_agent_shared(a: AgentArgs, scope: CancelScope, shared: Option<S
         memory_ids,
         stale_memory_ids,
         final_text: out.final_text,
+        sandbox: sandbox_label,
+        sandbox_badge,
     })
 }
 
@@ -369,6 +377,7 @@ pub fn main(sub: &str, argv: &[String]) -> i32 {
             }
             Ok(args) => match rt.block_on(run_agent(args)) {
                 Ok(s) => {
+                    eprintln!("[barkcli] {}", s.sandbox_badge);
                     println!("{}", s.final_text);
                     println!("{}", serde_json::to_string(&s).unwrap_or_default());
                     if s.reason == "completed" { 0 } else { 1 }
