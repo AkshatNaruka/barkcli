@@ -4,6 +4,7 @@ import ForceGraph3D, { type ForceGraph3DInstance } from "3d-force-graph";
 import type { BrainNode, BrainEdge } from "../../lib/api";
 import { TIER, KIND_ICON } from "./layout";
 import { Icon } from "../Icon";
+import { IconButton } from "../IconButton";
 import { LabelChip } from "../LabelChip";
 import { navigate } from "../../lib/hashnav";
 
@@ -483,14 +484,14 @@ export function Brain3DGraph({
                 </span>
               )}
             </div>
-            <button
-              type="button"
+            <IconButton
+              label="Close panel"
+              tooltip="Close panel (Esc)"
               onClick={() => onSelectNode(null)}
               className="p-1 text-muted hover:text-text rounded hover:bg-white/[0.06] transition-colors cursor-pointer"
-              title="Close panel (Esc)"
             >
               <Icon name="x" size={13} />
-            </button>
+            </IconButton>
           </div>
 
           <div className="mt-3.5 space-y-4">

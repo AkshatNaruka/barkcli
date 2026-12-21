@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import { runProjectCommand } from "../lib/api";
 import { openTerminal, isDesktop } from "../lib/desktop";
 import { loadTerminalSettings } from "../lib/appSettings";
@@ -163,64 +164,64 @@ export function ThreadTerminalDrawer({ project, onClose }: ThreadTerminalDrawerP
       {/* Top right toolbar matching Screenshot 2 */}
       <div className="absolute right-3 top-2 z-10 flex items-center gap-1 rounded-md bg-[#18181b]/90 p-0.5 shadow-sm border border-border/50 backdrop-blur-sm select-none">
         {/* Split [||] */}
-        <button
-          type="button"
+        <IconButton
+          label={isSplit ? "Single pane" : "Split terminal"}
+          tooltip={isSplit ? "Single pane" : "Split terminal (||)"}
+          aria-pressed={isSplit}
           onClick={(e) => {
             e.stopPropagation();
             setIsSplit((prev) => !prev);
           }}
-          title={isSplit ? "Single pane" : "Split terminal (||)"}
           className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
             isSplit ? "bg-white/10 text-text" : "text-muted hover:bg-white/[0.06] hover:text-text"
           }`}
         >
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
             <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
             <path d="M8 2.5v11" />
           </svg>
-        </button>
+        </IconButton>
 
         {/* External terminal [⎘] */}
-        <button
-          type="button"
+        <IconButton
+          label="Open external macOS Terminal"
           onClick={handleExternalTerminal}
-          title="Open external macOS Terminal"
           className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text transition-colors"
         >
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
             <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
             <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" />
           </svg>
-        </button>
+        </IconButton>
 
         {/* New tab [+] */}
-        <button
-          type="button"
+        <IconButton
+          label="New terminal session"
+          tooltip="New terminal session (+)"
           onClick={(e) => {
             e.stopPropagation();
             setEntries([]);
             setCommand("");
             setTimeout(() => inputRef.current?.focus(), 20);
           }}
-          title="New terminal session (+)"
           className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-text transition-colors"
         >
           <Icon name="plus" size={12} />
-        </button>
+        </IconButton>
 
         {/* Trash [🗑] */}
-        <button
-          type="button"
+        <IconButton
+          label="Clear terminal output"
+          tooltip="Clear terminal output (Ctrl+L)"
           onClick={(e) => {
             e.stopPropagation();
             setEntries([]);
             setTimeout(() => inputRef.current?.focus(), 20);
           }}
-          title="Clear terminal output (Ctrl+L)"
           className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-white/[0.06] hover:text-danger transition-colors"
         >
           <Icon name="trash" size={12} />
-        </button>
+        </IconButton>
       </div>
 
       {/* Terminal content area */}

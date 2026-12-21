@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { Suspense, lazy, useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
 import { QuietSelect } from "./components/QuietSelect";
 import type {
   Board as BoardType,
@@ -13,7 +13,7 @@ import type {
 import {
   fetchBoard,
   fetchBoards,
-  fetchReviewQueue,
+  fetchReviewCount,
   fetchSprints,
   fetchCardContext,
   fetchHistory,
@@ -69,6 +69,7 @@ import { useTheme } from "./lib/theme";
 import { SURFACES, isGlobalSurface, railSequence } from "./lib/surfaces";
 import { AppRail } from "./shell/AppRail";
 import { ProjectToolsSidebar } from "./shell/ProjectToolsSidebar";
+import { useIsNarrowViewport } from "./lib/useMediaQuery";
 
 function isBlockedCard(c: Card): boolean {
   return Boolean(c.blocked_by) || c.links.some((l) => l.ty === "blocked-by");
@@ -178,12 +179,13 @@ function DemoBanner() {
 }
 
 function CardHistoryModal({ cardId, entries, onClose }: { cardId: string; entries: any[]; onClose: () => void }) {
+  const titleId = useId();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border shadow-2xl max-w-md w-full mx-4 max-h-[400px] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+    <AccessibleDialog labelledBy={titleId} onClose={onClose} className="bark-dialog-frameless">
+      <div className="bg-card rounded-xl border border-border shadow-2xl w-[448px] max-w-full max-h-[400px] overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="font-semibold text-text font-mono text-sm">History: {cardId}</h3>
-          <button onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
+          <h3 id={titleId} className="font-semibold text-text font-mono text-sm">History: {cardId}</h3>
+          <button type="button" onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
         <div className="p-4 space-y-2">
           {entries.length === 0 ? (
@@ -202,7 +204,7 @@ function CardHistoryModal({ cardId, entries, onClose }: { cardId: string; entrie
           )}
         </div>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 
@@ -217,6 +219,7 @@ function ActivityModal({
   sessions: SessionEntry[];
   onClose: () => void;
 }) {
+  const titleId = useId();
   const entries = [
     ...history.map((e) => ({
       at: e.at,
@@ -235,11 +238,11 @@ function ActivityModal({
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border shadow-2xl max-w-md w-full mx-4 max-h-[500px] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+    <AccessibleDialog labelledBy={titleId} onClose={onClose} className="bark-dialog-frameless">
+      <div className="bg-card rounded-xl border border-border shadow-2xl w-[448px] max-w-full max-h-[500px] overflow-y-auto">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="font-semibold text-text text-sm">Activity: {cardId}</h3>
-          <button onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
+          <h3 id={titleId} className="font-semibold text-text text-sm">Activity: {cardId}</h3>
+          <button type="button" onClick={onClose} className="text-muted hover:text-text" aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
         <div className="p-4 space-y-2">
           {entries.length === 0 ? (
@@ -262,11 +265,12 @@ function ActivityModal({
           )}
         </div>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 
 export function App() {
+  const isNarrow = useIsNarrowViewport();
   const [board, setBoard] = useState<BoardType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -388,8 +392,8 @@ export function App() {
   useEffect(() => {
     loadBoard(boardName, true);
     // The rail badge counts review work across every project.
-    fetchReviewQueue(undefined, false, false, true)
-      .then(({ items }) => setReviewCount(items.length))
+    fetchReviewCount(undefined, false, true)
+      .then(setReviewCount)
       .catch(() => {});
     let timer: number | null = null;
     const cleanWs = connectWs((version) => {
@@ -400,8 +404,8 @@ export function App() {
       timer = window.setTimeout(() => {
         timer = null;
         void loadBoard(boardName, false);
-        fetchReviewQueue(undefined, false, false, true)
-          .then(({ items }) => setReviewCount(items.length))
+        fetchReviewCount(undefined, false, true)
+          .then(setReviewCount)
           .catch(() => {});
       }, 150);
     });
@@ -819,24 +823,29 @@ export function App() {
 
   const boardOpen = board ? board.cards.filter((c) => c.column !== "done").length : 0;
 
+  const appRailElement = (
+    <AppRail
+      surface={route}
+      onNavigate={(next) => { setSidebarOpen(false); navigate(next, { board: boardName || undefined }); }}
+      onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
+      counts={{ chat: 0, board: boardOpen, agents: projectInfo?.counts.agents || 0, review: reviewCount }}
+      projectName={projectName}
+      projectRoot={projectInfo?.root || projectRoot || ""}
+      projectReady={projectReady}
+      onAllProjects={() => { setSidebarOpen(false); navigate("projects"); }}
+      onOpenProject={() => void handleOpenProject()}
+      onCommand={executeCommand}
+      onNew={() => executeCommand("new-intent")}
+    />
+  );
+
   return (
     <div
       className={`${isDesktop() && isMac() ? "bark-desktop-shell" : "h-screen"} flex bg-bg`}
       data-tauri-drag-region
-    >      <a href="#main-content" className="skip-link">Skip to content</a>
-      <AppRail
-        surface={route}
-        onNavigate={(next) => { setSidebarOpen(false); navigate(next, { board: boardName || undefined }); }}
-        onCustomize={() => { setSettingsSection("appearance"); setSettingsOpen(true); }}
-        counts={{ chat: 0, board: boardOpen, agents: projectInfo?.counts.agents || 0, review: reviewCount }}
-        projectName={projectName}
-        projectRoot={projectInfo?.root || projectRoot || ""}
-        projectReady={projectReady}
-        onAllProjects={() => { setSidebarOpen(false); navigate("projects"); }}
-        onOpenProject={() => void handleOpenProject()}
-        onCommand={executeCommand}
-        onNew={() => executeCommand("new-intent")}
-      />
+    >
+      <a href="#main-content" className="skip-link">Skip to content</a>
+      {!isNarrow && appRailElement}
       <div id="workspace-main" className="flex-1 flex flex-col min-w-0">
         <DemoBanner />
         {route !== "projects" && (
@@ -857,7 +866,7 @@ export function App() {
           />
         )}
       <div className="flex-1 flex min-h-0">
-        {!isGlobalSurface(route) && route !== "projects" && (
+        {!isNarrow && !isGlobalSurface(route) && route !== "projects" && (
           <ProjectToolsSidebar
             currentRoute={route}
             cardsCount={board?.cards?.length || 0}
@@ -1016,6 +1025,7 @@ export function App() {
           </ErrorBoundary>
         </main>
       </div>
+      {isNarrow && appRailElement}
       <GlobalStatusBar project={projectInfo} boardName={boardName} />
 
       {/* Modals */}
@@ -1200,8 +1210,8 @@ function BoardPage({
   const hidden = board.cards.length - visible.cards.length;
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center gap-2 px-4 pt-2 pb-0 shrink-0">
-        <div className="flex bg-surface rounded-md p-0.5">
+      <div className="flex flex-wrap items-center gap-2 px-3 md:px-4 pt-2 pb-1 md:pb-0 shrink-0">
+        <div className="flex flex-wrap bg-surface rounded-md p-0.5">
           {(["board", "table", "list", "specs"] as ViewMode[]).map((v) => (
             <button
               key={v}
@@ -1220,7 +1230,7 @@ function BoardPage({
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter cards…"
           aria-label="Filter cards"
-          className="min-w-0 flex-1 max-w-xs bg-surface border border-border rounded-md px-2.5 py-1 text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent"
+          className="min-w-[120px] flex-1 max-w-xs bg-surface border border-border rounded-md px-2.5 py-1 text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent"
         />
         <BoardFilters chips={chips} onToggle={toggleChip} onClear={() => setChips([])} hidden={hidden} />
       </div>

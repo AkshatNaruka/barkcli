@@ -148,6 +148,12 @@ pub(crate) async fn git_commits_handler(
             current
         }
     });
+    barkcli_core::util::git::validate_git_ref(&branch)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
+    if let Some(since) = query.since.as_deref() {
+        barkcli_core::util::git::validate_git_sha(since)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+    }
     let limit = query.limit.unwrap_or(60).clamp(1, 300);
     let commits = barkcli_core::history::git::read_commits(
         &root,
@@ -177,13 +183,17 @@ pub(crate) async fn git_diff_handler(
     State(_state): State<Arc<AppState>>,
     Path(sha): Path<String>,
 ) -> Result<Json<GitDiffResponse>, ServerError> {
+    barkcli_core::util::git::validate_git_sha(&sha)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let root = barkcli_core::storage::board_dir::find_project_root()
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
     if !barkcli_core::history::git::commit_exists(&root, &sha) {
         return Err(ServerError::bad(format!("commit '{}' not found", sha)));
     }
-    let message = barkcli_core::history::git::commit_message(&root, &sha);
-    let diff = barkcli_core::history::git::commit_diff(&root, &sha);
+    let message = barkcli_core::history::git::commit_message(&root, &sha)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
+    let diff = barkcli_core::history::git::commit_diff(&root, &sha)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
 
     let mut files_changed = Vec::new();
     let mut additions = 0u64;
@@ -395,6 +405,7 @@ pub(crate) async fn git_commit_handler(
             Ok(())
         });
     }
+    state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "sha": commit.sha,
@@ -466,6 +477,7 @@ pub(crate) async fn git_merge_handler(
     }
     let output = barkcli_core::repo::git_merge(&root, &req.branch, req.message.as_deref())
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "branch": req.branch,

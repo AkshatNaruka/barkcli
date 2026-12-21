@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { InteractiveRow } from "../components/InteractiveRow";
 import type { ThreadEvent } from "../lib/types";
 import { relativeTime } from "../lib/threads";
 import { useTextToSpeech } from "../lib/voice";
@@ -23,7 +24,7 @@ interface AssistantMessageCardProps {
   event: ThreadEvent;
   isStreaming: boolean;
   isLatest: boolean;
-  onCopy: () => void;
+  onCopy: (id: string, text: string) => void;
   copied: boolean;
   onRunCommand?: (cmd: string) => void;
   onScrollToBottom?: () => void;
@@ -67,7 +68,25 @@ export function useElapsedSeconds(active: boolean) {
   return seconds;
 }
 
-export function AssistantMessageCard({
+function areAssistantMessageCardPropsEqual(
+  prev: AssistantMessageCardProps,
+  next: AssistantMessageCardProps
+): boolean {
+  return (
+    prev.event.id === next.event.id &&
+    prev.event.seq === next.event.seq &&
+    prev.event.text === next.event.text &&
+    prev.event.author === next.event.author &&
+    prev.event.created_at === next.event.created_at &&
+    prev.isStreaming === next.isStreaming &&
+    prev.isLatest === next.isLatest &&
+    prev.copied === next.copied &&
+    prev.onCopy === next.onCopy &&
+    prev.children === next.children
+  );
+}
+
+export const AssistantMessageCard = React.memo(function AssistantMessageCard({
   event,
   isStreaming,
   isLatest,
@@ -83,8 +102,11 @@ export function AssistantMessageCard({
   // If actively streaming, start empty and stream tokens progressively.
   // If static past message on mount, show immediately.
   const [displayedText, setDisplayedText] = useState(() => (isStreaming ? "" : targetText));
+  const deferredDisplayedText = useDeferredValue(displayedText);
   const targetRef = useRef(targetText);
   targetRef.current = targetText;
+  const onScrollToBottomRef = useRef(onScrollToBottom);
+  onScrollToBottomRef.current = onScrollToBottom;
   const isProgressing = displayedText.length < targetText.length;
 
   useEffect(() => {
@@ -101,19 +123,19 @@ export function AssistantMessageCard({
     }
 
     const diff = targetText.length - displayedText.length;
-    // Smooth dynamic typing cadence: 2-32 characters per frame (60fps)
-    const step = diff > 600 ? 32 : diff > 200 ? 16 : diff > 60 ? 8 : diff > 20 ? 4 : 2;
+    // Smooth dynamic typing cadence: 6-96 characters per 50ms tick (~20fps)
+    const step = diff > 600 ? 96 : diff > 200 ? 48 : diff > 60 ? 24 : diff > 20 ? 12 : 6;
 
     const timer = setTimeout(() => {
       setDisplayedText((prev) => {
         const nextLen = Math.min(prev.length + step, targetRef.current.length);
         return targetRef.current.slice(0, nextLen);
       });
-      onScrollToBottom?.();
-    }, 16);
+      onScrollToBottomRef.current?.();
+    }, 50);
 
     return () => clearTimeout(timer);
-  }, [displayedText, targetText, isLatest, isStreaming, onScrollToBottom]);
+  }, [displayedText, targetText, isLatest, isStreaming]);
 
   const activeStreaming = isStreaming || isProgressing;
   const authorName = formatBackendName(event.author);
@@ -162,7 +184,7 @@ export function AssistantMessageCard({
               )}
               <button
                 type="button"
-                onClick={onCopy}
+                onClick={() => onCopy(event.id, event.text)}
                 className="chat-action-btn"
                 aria-label="Copy reply"
                 title="Copy reply"
@@ -194,7 +216,7 @@ export function AssistantMessageCard({
       )}
 
       <div className="chat-prose-container relative">
-        {children(displayedText)}
+        {children(deferredDisplayedText)}
         {activeStreaming && (
           <span
             className="inline-block w-1.5 h-4 ml-0.5 bg-accent align-middle animate-pulse rounded-xs"
@@ -204,7 +226,7 @@ export function AssistantMessageCard({
       </div>
     </article>
   );
-}
+}, areAssistantMessageCardPropsEqual);
 
 export interface LiveActivity {
   id: string;
@@ -299,8 +321,10 @@ export function LiveAgentWorkingBubble({
               const isSelected = act.id === selectedActivityId;
               const hasOutput = Boolean(act.output);
               return (
-                <div
+                <InteractiveRow
                   key={act.id}
+                  interactive={hasOutput}
+                  aria-expanded={isSelected}
                   onClick={() => hasOutput && setSelectedActivityId(isSelected ? null : act.id)}
                   className={`flex items-center gap-2 rounded px-1.5 py-1 transition-colors ${
                     hasOutput ? "cursor-pointer hover:bg-white/[0.03]" : ""
@@ -315,7 +339,7 @@ export function LiveAgentWorkingBubble({
                     </span>
                   )}
                   {act.time && <span className="text-[10px] text-muted/50 ml-auto shrink-0 font-mono">{act.time}</span>}
-                </div>
+                </InteractiveRow>
               );
             })}
           </div>

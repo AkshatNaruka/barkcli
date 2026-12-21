@@ -33,11 +33,11 @@ export function TableView({ board, onEditCard, onDeleteCard, onMoveCard }: Props
   return (
     <div className="p-4 overflow-auto h-full">
       <div className="flex items-center gap-3 mb-3 flex-wrap">
-        <QuietSelect value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)} className={selectCls}>
+        <QuietSelect aria-label="Filter by area" value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)} className={selectCls}>
           <option value="all">All areas</option>
           {areas.map((a) => <option key={a} value={a}>{a}</option>)}
         </QuietSelect>
-        <QuietSelect value={colFilter} onChange={(e) => setColFilter(e.target.value)} className={selectCls}>
+        <QuietSelect aria-label="Filter by column" value={colFilter} onChange={(e) => setColFilter(e.target.value)} className={selectCls}>
           <option value="all">All columns</option>
           {board.columns.map((col) => <option key={col.id} value={col.id}>{col.name}</option>)}
         </QuietSelect>
@@ -72,6 +72,7 @@ export function TableView({ board, onEditCard, onDeleteCard, onMoveCard }: Props
               </td>
               <td className="p-2">
                 <QuietSelect
+                  aria-label={`Move card column for ${card.title}`}
                   value={card.column}
                   onChange={(e) => onMoveCard(card.id, e.target.value)}
                   className={selectCls}

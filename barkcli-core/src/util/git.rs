@@ -20,13 +20,110 @@ pub const REDIRECTED_GIT_ENV: &[&str] = &[
     "GIT_PREFIX",
 ];
 
+#[cfg(test)]
+thread_local! {
+    static GIT_SPAWN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn reset_git_spawn_count() {
+    GIT_SPAWN_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub fn git_spawn_count() -> usize {
+    GIT_SPAWN_COUNT.with(|c| c.get())
+}
+
 /// Build a git command with repo-redirecting environment variables removed.
 pub fn git_command() -> Command {
+    #[cfg(test)]
+    GIT_SPAWN_COUNT.with(|c| c.set(c.get() + 1));
+
     let mut command = Command::new("git");
     for key in REDIRECTED_GIT_ENV {
         command.env_remove(key);
     }
     command
+}
+
+fn check_no_control_or_whitespace(kind: &str, value: &str) -> anyhow::Result<()> {
+    if value.is_empty() {
+        anyhow::bail!("{kind} cannot be empty");
+    }
+    if value.chars().any(|c| c.is_ascii_control()) {
+        anyhow::bail!("{kind} contains control characters");
+    }
+    if value.chars().any(|c| c.is_whitespace()) {
+        anyhow::bail!("{kind} cannot contain whitespace");
+    }
+    if value.starts_with('-') {
+        anyhow::bail!("{kind} cannot start with '-'");
+    }
+    Ok(())
+}
+
+/// Validate a git reference name (branch, tag, or ref expression such as `HEAD`,
+/// `feature/auth`, `HEAD~1`). Rejects empty strings, ASCII control characters
+/// (including null bytes), whitespace, and leading hyphens.
+pub fn validate_git_ref(value: &str) -> anyhow::Result<()> {
+    check_no_control_or_whitespace("git ref", value)
+}
+
+/// Validate a git commit SHA (short or full hexadecimal object ID, 4..=64 hex
+/// characters). Rejects empty strings, ASCII control characters (including null
+/// bytes), whitespace, leading hyphens, and non-hex characters.
+pub fn validate_git_sha(value: &str) -> anyhow::Result<()> {
+    check_no_control_or_whitespace("git commit SHA", value)?;
+    if !(4..=64).contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        anyhow::bail!("invalid git commit SHA '{value}'");
+    }
+    Ok(())
+}
+
+/// Validate a git revision range (e.g. `HEAD`, `main..HEAD`, `main...HEAD`,
+/// `HEAD~1..feat`). Rejects empty strings, ASCII control characters (including
+/// null bytes), whitespace, and leading hyphens on the range or either side.
+pub fn validate_git_range(value: &str) -> anyhow::Result<()> {
+    check_no_control_or_whitespace("git revision range", value)?;
+    if let Some((left, right)) = value.split_once("...").or_else(|| value.split_once("..")) {
+        if !left.is_empty() {
+            validate_git_ref(left)?;
+        }
+        if !right.is_empty() {
+            validate_git_ref(right)?;
+        }
+    }
+    Ok(())
+}
+
+/// Validate a git clone source. Rejects empty strings, ASCII control characters
+/// (including null bytes), and leading hyphens. Allows only explicit safe remote
+/// schemes (`https://`, `http://`, `ssh://`, `git@`) or existing local directories.
+pub fn validate_clone_source(value: &str) -> anyhow::Result<()> {
+    if value.is_empty() {
+        anyhow::bail!("clone source cannot be empty");
+    }
+    if value.chars().any(|c| c.is_ascii_control()) {
+        anyhow::bail!("clone source contains control characters");
+    }
+    if value.starts_with('-') || value.trim_start().starts_with('-') {
+        anyhow::bail!("clone source cannot start with '-'");
+    }
+    for prefix in ["https://", "http://", "ssh://", "git@"] {
+        if let Some(rest) = value.strip_prefix(prefix) {
+            if rest.is_empty() || rest.chars().any(|c| c.is_whitespace()) {
+                anyhow::bail!("invalid clone source URL '{value}'");
+            }
+            return Ok(());
+        }
+    }
+    if Path::new(value).is_dir() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "unsupported clone source '{value}': expected https://, http://, ssh://, git@, or an existing local directory"
+    )
 }
 
 /// Minimal git helpers for context syncing. All failures degrade gracefully —
@@ -158,6 +255,79 @@ mod tests {
         fs::write(dir.join("a.rs"), "fn a() {}").unwrap();
         let dirty = dirty_files(&dir);
         assert!(dirty.iter().any(|f| f == "a.rs"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_git_ref_accepts_valid_and_rejects_invalid() {
+        for valid in ["main", "HEAD", "feature/auth", "v1.0.0", "HEAD~1", "abc1234"] {
+            assert!(validate_git_ref(valid).is_ok(), "should accept {valid}");
+        }
+        for invalid in ["", "--all", "--help", "-n", "a\0b", "a\nb", "a\x1fb", "main --all"] {
+            assert!(validate_git_ref(invalid).is_err(), "should reject {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn validate_git_sha_accepts_valid_and_rejects_invalid() {
+        for valid in [
+            "deadbeef",
+            "0123456789abcdef0123456789abcdef01234567",
+            "ABCDEF12",
+        ] {
+            assert!(validate_git_sha(valid).is_ok(), "should accept {valid}");
+        }
+        for invalid in ["", "abc", "--all", "--help", "-1", "dead\0beef", "not-a-sha", "zzzz"] {
+            assert!(validate_git_sha(invalid).is_err(), "should reject {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn validate_git_range_accepts_valid_and_rejects_invalid() {
+        for valid in ["HEAD", "main..HEAD", "main...HEAD", "HEAD~1..feat", "feature/a..feature/b"] {
+            assert!(validate_git_range(valid).is_ok(), "should accept {valid}");
+        }
+        for invalid in [
+            "",
+            "--all",
+            "--help",
+            "--no-index",
+            "main..--help",
+            "main...--all",
+            "main\0..HEAD",
+            "main .. HEAD",
+        ] {
+            assert!(validate_git_range(invalid).is_err(), "should reject {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn validate_clone_source_accepts_safe_schemes_and_local_dirs() {
+        let dir = tmp_repo();
+        for valid in [
+            "https://github.com/org/repo.git",
+            "http://example.com/repo.git",
+            "ssh://git@github.com/org/repo.git",
+            "git@github.com:org/repo.git",
+            dir.to_str().unwrap(),
+        ] {
+            assert!(validate_clone_source(valid).is_ok(), "should accept {valid}");
+        }
+        for invalid in [
+            "",
+            "--help",
+            "--all",
+            "--upload-pack=evil",
+            " -o",
+            "ext::sh -c id",
+            "file:///etc/passwd",
+            "git://example.com/repo.git",
+            "https://",
+            "https://example.com/repo\0.git",
+            "/definitely/nonexistent/barkcli/dir",
+        ] {
+            assert!(validate_clone_source(invalid).is_err(), "should reject {invalid:?}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

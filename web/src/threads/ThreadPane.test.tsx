@@ -1,8 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ThreadDetail, RunRecord } from "../lib/types";
 import { ThreadPane, clearThreadDetailCache } from "./ThreadPane";
+
+const markdownStats = vi.hoisted(() => ({
+  renderCount: 0,
+  totalParseMs: 0,
+  reset() {
+    this.renderCount = 0;
+    this.totalParseMs = 0;
+  },
+}));
+
+vi.mock("react-markdown", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-markdown")>();
+  const ActualMarkdown = actual.default;
+  return {
+    ...actual,
+    default: function TrackedReactMarkdown(props: Parameters<typeof ActualMarkdown>[0]) {
+      markdownStats.renderCount += 1;
+      const start = performance.now();
+      const result = ActualMarkdown(props);
+      markdownStats.totalParseMs += performance.now() - start;
+      return result;
+    },
+  };
+});
 
 const api = vi.hoisted(() => ({
   fetchThread: vi.fn(),
@@ -89,6 +113,8 @@ const run: RunRecord = {
 describe("ThreadPane", () => {
   beforeEach(() => {
     clearThreadDetailCache();
+    markdownStats.reset();
+    vi.clearAllMocks();
   });
   it("loads the thread, renders prose, and sends a message", async () => {
     api.fetchThread.mockResolvedValue(detail);
@@ -441,6 +467,82 @@ describe("ThreadPane", () => {
     // The chrome stays borderless text, not a boxed button.
     const summary = outer.querySelector(":scope > summary")!;
     expect(summary.className).not.toContain("border");
+  });
+
+  function createFiftyMessageThread(runs: RunRecord[] = []): ThreadDetail {
+    const events = Array.from({ length: 50 }, (_, idx) => ({
+      id: `perf-ev-${idx + 1}`,
+      card_id: "perf-50",
+      seq: idx + 1,
+      kind: "assistant" as const,
+      author: "claude-code",
+      text: `### Step ${idx + 1}\n\nUpdated \`module_${idx + 1}.ts\` with memoized rendering.\n\n\`\`\`ts\nexport const value_${idx + 1} = ${idx + 1};\n\`\`\`\n\n- Verified output ${idx + 1}`,
+      created_at: `2026-10-27T09:${String(Math.floor(idx / 60)).padStart(2, "0")}:${String(idx % 60).padStart(2, "0")}Z`,
+    }));
+    return {
+      ...detail,
+      id: "perf-50",
+      card: { ...detail.card!, id: "perf-50", title: "Performance benchmark thread" },
+      events,
+      runs,
+    };
+  }
+
+  it("skips Prose Markdown reparsing across keystrokes on a 50-message thread", async () => {
+    const fixture = createFiftyMessageThread();
+    api.fetchThread.mockResolvedValue(fixture);
+
+    render(<ThreadPane threadId="perf-50" boardName="dev" />);
+    expect(await screen.findByText("Step 50")).toBeInTheDocument();
+
+    // Initial mount parses each of the 50 assistant messages once.
+    expect(markdownStats.renderCount).toBe(50);
+    expect(markdownStats.totalParseMs).toBeGreaterThan(0);
+
+    markdownStats.reset();
+
+    // Simulate 10 composer keystrokes; unchanged Prose cards must not re-render or reparse.
+    const composer = screen.getByTestId("thread-composer");
+    for (let i = 1; i <= 10; i++) {
+      fireEvent.change(composer, { target: { value: "typing fast".slice(0, i) } });
+    }
+
+    expect(composer).toHaveValue("typing fas");
+    expect(markdownStats.renderCount).toBe(0);
+    expect(markdownStats.totalParseMs).toBe(0);
+  });
+
+  it("skips Prose Markdown reparsing during 1-second ticks and 1.5-second poll object replacements", async () => {
+    vi.useFakeTimers();
+    try {
+      const activeRun: RunRecord = { ...run, id: "run_perf", thread_id: "perf-50", card_id: "perf-50", status: "running", gate: undefined };
+      const fixture = createFiftyMessageThread([activeRun]);
+      // Return freshly cloned event objects on every poll to match real fetchThread JSON parsing.
+      api.fetchThread.mockImplementation(async () => structuredClone(fixture));
+
+      render(<ThreadPane threadId="perf-50" boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+
+      expect(screen.getByText("Step 50")).toBeInTheDocument();
+      expect(markdownStats.renderCount).toBe(50);
+
+      markdownStats.reset();
+
+      // Advance past multiple 1-second useElapsedSeconds ticks and 1.5-second fetchThread polls.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500);
+      });
+
+      // Confirm polling actually executed and replaced thread objects at least twice.
+      expect(api.fetchThread.mock.calls.length).toBeGreaterThanOrEqual(3);
+      // Unchanged assistant cards must skip re-rendering and Markdown parsing completely.
+      expect(markdownStats.renderCount).toBe(0);
+      expect(markdownStats.totalParseMs).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   AssistantMessageCard,
   LiveAgentWorkingBubble,
@@ -83,18 +84,22 @@ describe("AssistantMessageCard & LiveAgentWorkingBubble", () => {
       expect(screen.getByText("OpenCode")).toBeInTheDocument();
       expect(screen.getByText("Streaming…")).toBeInTheDocument();
 
-      // One tick types initial letters progressively
+      // Before 50ms, progressive timer has not fired yet
       act(() => {
         vi.advanceTimersByTime(20);
       });
-      expect(screen.getByText("He")).toBeInTheDocument();
+      expect(screen.queryByText("Hello ")).not.toBeInTheDocument();
 
-      // Run remaining steps to complete progressive typing
-      for (let i = 0; i < 8; i++) {
-        act(() => {
-          vi.advanceTimersByTime(20);
-        });
-      }
+      // One 50ms tick types initial 6 letters progressively
+      act(() => {
+        vi.advanceTimersByTime(30);
+      });
+      expect(screen.getByText("Hello ", { normalizer: (text) => text })).toBeInTheDocument();
+
+      // Next 50ms tick completes the remaining characters
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
       expect(screen.getByText("Hello world!")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -130,6 +135,90 @@ describe("AssistantMessageCard & LiveAgentWorkingBubble", () => {
     const copyBtn = screen.getByRole("button", { name: /copy reply/i });
     fireEvent.click(copyBtn);
     expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onCopy).toHaveBeenCalledWith("evt-2", "Task completed successfully.");
+  });
+
+  it("skips re-renders when event reference is replaced with identical fields or onScrollToBottom changes", () => {
+    const onCopy = vi.fn();
+    const renderChildren = vi.fn((text: string) => <span>{text}</span>);
+    const baseEvent: ThreadEvent = {
+      id: "evt-memo-1",
+      card_id: "card-1",
+      seq: 10,
+      kind: "assistant",
+      author: "claude-code",
+      text: "Stable assistant response.",
+      created_at: "2026-10-27T09:30:00Z",
+    };
+
+    const { rerender } = render(
+      <AssistantMessageCard
+        event={baseEvent}
+        isStreaming={false}
+        isLatest={false}
+        copied={false}
+        onCopy={onCopy}
+        onScrollToBottom={() => {}}
+      >
+        {renderChildren}
+      </AssistantMessageCard>
+    );
+
+    expect(renderChildren).toHaveBeenCalledTimes(1);
+
+    // Re-render with a brand new event object reference (as happens on 1.5s poll)
+    // and a new onScrollToBottom closure, keeping all compared fields identical.
+    rerender(
+      <AssistantMessageCard
+        event={{ ...baseEvent }}
+        isStreaming={false}
+        isLatest={false}
+        copied={false}
+        onCopy={onCopy}
+        onScrollToBottom={() => {}}
+      >
+        {renderChildren}
+      </AssistantMessageCard>
+    );
+
+    expect(renderChildren).toHaveBeenCalledTimes(1);
+
+    // Updating event text should trigger a re-render and flush the updated text.
+    rerender(
+      <AssistantMessageCard
+        event={{ ...baseEvent, text: "Updated assistant response." }}
+        isStreaming={false}
+        isLatest={false}
+        copied={false}
+        onCopy={onCopy}
+        onScrollToBottom={() => {}}
+      >
+        {renderChildren}
+      </AssistantMessageCard>
+    );
+
+    expect(renderChildren.mock.calls.length).toBeGreaterThan(1);
+    expect(renderChildren).toHaveBeenLastCalledWith("Updated assistant response.");
+    expect(screen.getByText("Updated assistant response.")).toBeInTheDocument();
+
+    const callsBeforeCopy = renderChildren.mock.calls.length;
+
+    // Updating copied state should also trigger a re-render.
+    rerender(
+      <AssistantMessageCard
+        event={{ ...baseEvent, text: "Updated assistant response." }}
+        isStreaming={false}
+        isLatest={false}
+        copied={true}
+        onCopy={onCopy}
+        onScrollToBottom={() => {}}
+      >
+        {renderChildren}
+      </AssistantMessageCard>
+    );
+
+    expect(renderChildren).toHaveBeenCalledTimes(callsBeforeCopy + 1);
+    expect(screen.getByText("Copied")).toBeInTheDocument();
   });
 
   it("renders Read aloud button and speaks when clicked if SpeechSynthesis is supported", () => {
@@ -226,5 +315,49 @@ describe("AssistantMessageCard & LiveAgentWorkingBubble", () => {
     expect(screen.getByText("All steps (1)")).toBeInTheDocument();
     fireEvent.click(screen.getByText("All steps (1)"));
     expect(screen.getByText("Compiling barkcli v0.1.0...")).toBeInTheDocument();
+  });
+
+  it("exposes activity rows with output as expandable buttons and leaves outputless rows non-interactive", async () => {
+    const user = userEvent.setup();
+    render(
+      <LiveAgentWorkingBubble
+        backend="claude"
+        statusText="Running checks"
+        elapsedSeconds={8}
+        recentActivities={[
+          {
+            id: "act-no-output",
+            label: "Inspecting workspace",
+            icon: "eye",
+            color: "text-sky-400",
+          },
+          {
+            id: "act-with-output",
+            label: "Run vitest",
+            icon: "terminal",
+            color: "text-warning",
+            command: "npm test",
+            output: "All 12 tests passed",
+          },
+        ]}
+      />
+    );
+
+    // Row without output must not be a button or create an empty tab stop
+    expect(screen.queryByRole("button", { name: /Inspecting workspace/i })).toBeNull();
+    expect(screen.getByText("Inspecting workspace").closest("button")).toBeNull();
+
+    // Row with output is a native button with aria-expanded toggling on Enter and Space
+    const activityBtn = screen.getByRole("button", { name: /Run vitest/i });
+    expect(activityBtn.tagName).toBe("BUTTON");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "false");
+
+    activityBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("live-output-preview")).toHaveTextContent("All 12 tests passed");
+
+    await user.keyboard(" ");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "false");
   });
 });

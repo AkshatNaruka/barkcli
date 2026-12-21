@@ -258,6 +258,7 @@ export function OrchestraWorkView({
               <Icon name="spark" size={13} className="text-accent-text" />
               <span className="text-[11px] text-muted">Plan a card</span>
               <QuietSelect
+                aria-label="Card to plan"
                 value={selectedCard}
                 onChange={(e) => setSelectedCard(e.target.value)}
                 className="min-w-[250px] flex-1 rounded border border-border bg-surface px-2 py-1.5 text-[11.5px] text-text outline-none focus:border-accent"
@@ -579,6 +580,7 @@ function PlanCard({
                   <div className="mt-0.5 text-[11px] text-text">{question.text}</div>
                   <div className="mt-1.5 flex gap-1.5">
                     <input
+                      aria-label={`Answer for ${question.text}`}
                       value={questionDrafts[question.id] || ""}
                       onChange={(e) => onQuestionDraft(question.id, e.target.value)}
                       placeholder="Answer for the team…"
@@ -670,6 +672,7 @@ function PlanCard({
                     <div className="flex shrink-0 items-center gap-1">
                       {candidates.length > 0 && task.status !== "running" && (
                         <QuietSelect
+                          aria-label={`Manual assignment for ${task.title}`}
                           value={task.agent_id || ""}
                           onChange={(e) => {
                             if (e.target.value) void onAssign(task, e.target.value);

@@ -40,7 +40,11 @@ impl CodeGraph {
     pub fn open(root: &Path) -> Result<Self> {
         let dir = root.join(".board").join("graph");
         std::fs::create_dir_all(&dir)?;
-        Self::from_connection(Connection::open(dir.join("code.sqlite"))?)
+        let conn = Connection::open(dir.join("code.sqlite"))?;
+        let _mode: String =
+            conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        Self::from_connection(conn)
     }
 
     pub fn db_path(root: &Path) -> PathBuf {
@@ -69,41 +73,45 @@ impl CodeGraph {
         let import_pattern = Regex::new(r#"(?m)^\s*(?:use\s+[\w:]+|import\s+.*from\s+["'][^"']+)"#)?;
         let mut files = Vec::new();
         collect_files(root, root, max_files, &mut files);
-        let conn = self.conn.lock().unwrap();
-        conn.execute_batch("DELETE FROM entities; DELETE FROM edges;")?;
-        for file in &files {
-            let relative = file
-                .strip_prefix(root)
-                .unwrap_or(file)
-                .to_string_lossy()
-                .to_string();
-            let file_id = format!("file:{}", relative);
-            conn.execute(
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute_batch("DELETE FROM entities; DELETE FROM edges;")?;
+        {
+            let mut insert_file = tx.prepare_cached(
                 "INSERT OR REPLACE INTO entities VALUES (?1, ?2, 'file', ?3, 1)",
-                params![file_id, relative, relative],
             )?;
-            let Ok(text) = std::fs::read_to_string(file) else { continue };
-            for (index, capture) in symbol_pattern.captures_iter(&text).enumerate() {
-                let Some(name) = capture.get(1) else { continue };
-                let id = format!("{}:{}:{}", relative, name.as_str(), index);
-                let line = text[..name.start()].bytes().filter(|b| *b == b'\n').count() + 1;
-                conn.execute(
-                    "INSERT OR REPLACE INTO entities VALUES (?1, ?2, 'symbol', ?3, ?4)",
-                    params![id, name.as_str(), relative, line],
-                )?;
-                conn.execute(
-                    "INSERT OR IGNORE INTO edges VALUES (?1, ?2, 'contains')",
-                    params![file_id, id],
-                )?;
-            }
-            for capture in import_pattern.captures_iter(&text) {
-                let imported = capture.get(0).map(|m| m.as_str()).unwrap_or("");
-                conn.execute(
-                    "INSERT OR IGNORE INTO edges VALUES (?1, ?2, 'imports')",
-                    params![file_id, imported],
-                )?;
+            let mut insert_symbol = tx.prepare_cached(
+                "INSERT OR REPLACE INTO entities VALUES (?1, ?2, 'symbol', ?3, ?4)",
+            )?;
+            let mut insert_contains = tx.prepare_cached(
+                "INSERT OR IGNORE INTO edges VALUES (?1, ?2, 'contains')",
+            )?;
+            let mut insert_imports = tx.prepare_cached(
+                "INSERT OR IGNORE INTO edges VALUES (?1, ?2, 'imports')",
+            )?;
+            for file in &files {
+                let relative = file
+                    .strip_prefix(root)
+                    .unwrap_or(file)
+                    .to_string_lossy()
+                    .to_string();
+                let file_id = format!("file:{}", relative);
+                insert_file.execute(params![file_id, relative, relative])?;
+                let Ok(text) = std::fs::read_to_string(file) else { continue };
+                for (index, capture) in symbol_pattern.captures_iter(&text).enumerate() {
+                    let Some(name) = capture.get(1) else { continue };
+                    let id = format!("{}:{}:{}", relative, name.as_str(), index);
+                    let line = text[..name.start()].bytes().filter(|b| *b == b'\n').count() + 1;
+                    insert_symbol.execute(params![id, name.as_str(), relative, line])?;
+                    insert_contains.execute(params![file_id, id])?;
+                }
+                for capture in import_pattern.captures_iter(&text) {
+                    let imported = capture.get(0).map(|m| m.as_str()).unwrap_or("");
+                    insert_imports.execute(params![file_id, imported])?;
+                }
             }
         }
+        tx.commit()?;
         Ok(files.len())
     }
 
@@ -232,6 +240,108 @@ mod tests {
         assert_eq!(found[0].kind, "symbol");
         assert!(!graph.traverse(&found[0].id, 2).unwrap().is_empty());
         assert!(!graph.slice("Beta").unwrap().is_empty());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn open_sets_wal_mode_and_indexes_on_disk() {
+        let root = std::env::temp_dir().join(format!("bark_graph_wal_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "use std::path::Path;\npub fn alpha() {}\nstruct Beta;\n",
+        )
+        .unwrap();
+
+        let graph = CodeGraph::open(&root).unwrap();
+        {
+            let conn = graph.conn.lock().unwrap();
+            let journal_mode: String = conn
+                .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+                .unwrap();
+            let synchronous: i64 = conn
+                .query_row("PRAGMA synchronous", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(journal_mode.to_lowercase(), "wal");
+            assert_eq!(synchronous, 1); // NORMAL
+        }
+
+        assert_eq!(graph.index(&root, 10).unwrap(), 1);
+        // Re-index to verify cached statements and atomic rebuilds work repeatedly.
+        assert_eq!(graph.index(&root, 10).unwrap(), 1);
+
+        let found = graph.search("alpha", 5).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, "symbol");
+        assert!(!graph.traverse(&found[0].id, 2).unwrap().is_empty());
+
+        {
+            let conn = graph.conn.lock().unwrap();
+            let entity_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM entities", [], |row| row.get(0))
+                .unwrap();
+            let contains_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM edges WHERE kind = 'contains'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let imports_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM edges WHERE kind = 'imports'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(entity_count, 3); // 1 file + 2 symbols
+            assert_eq!(contains_count, 2);
+            assert_eq!(imports_count, 1);
+        }
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn index_100_files_on_disk_within_latency_budget() {
+        use std::time::{Duration, Instant};
+
+        let root = std::env::temp_dir().join(format!("bark_graph_perf_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+
+        for i in 0..100 {
+            let mut source = String::from("use std::path::Path;\nuse std::collections::HashMap;\n");
+            for j in 0..10 {
+                source.push_str(&format!("pub fn func_{}_{}() {{}}\n", i, j));
+            }
+            std::fs::write(root.join(format!("src/mod_{:03}.rs", i)), source).unwrap();
+        }
+
+        let graph = CodeGraph::open(&root).unwrap();
+        let start = Instant::now();
+        let indexed = graph.index(&root, 100).unwrap();
+        let elapsed = start.elapsed();
+
+        assert_eq!(indexed, 100);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "indexing 100 on-disk files took {:?}, exceeding 2s budget",
+            elapsed
+        );
+
+        let conn = graph.conn.lock().unwrap();
+        let entity_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM entities", [], |row| row.get(0))
+            .unwrap();
+        let edge_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM edges", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(entity_count, 1100); // 100 files + 1000 symbols
+        assert_eq!(edge_count, 1200); // 1000 contains + 200 imports
+
+        drop(conn);
         std::fs::remove_dir_all(root).ok();
     }
 }

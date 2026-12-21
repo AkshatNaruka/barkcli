@@ -11,7 +11,10 @@ import type {
 } from "../lib/types";
 import { fetchProviders, fetchRoles } from "../lib/api";
 import { Icon } from "./Icon";
+import { FormField } from "./FormField";
+import { IconButton } from "./IconButton";
 import { QuietSelect } from "./QuietSelect";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface Props {
   card?: Card;
@@ -123,13 +126,6 @@ export function CardForm({
   const titleRef = useRef<HTMLInputElement>(null);
   const newItemRef = useRef<HTMLInputElement>(null);
   const newAcRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    titleRef.current?.focus();
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onCancel]);
 
   const toggleReveal = (k: Reveal) =>
     setReveal((s) => {
@@ -262,21 +258,26 @@ export function CardForm({
   const showMore = reveal.has("more");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] backdrop-blur-[2px]" onClick={onCancel}>
-      <div
-        className="bg-card rounded-xl shadow-[var(--shadow)] w-full max-w-lg mx-4 p-5 max-h-[88vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AccessibleDialog
+      label={card ? "Edit card" : "New card"}
+      onClose={onCancel}
+      initialFocusRef={titleRef}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
+    >
+      <div className="bg-card rounded-xl shadow-[var(--shadow)] w-[512px] max-w-full p-5 max-h-[88vh] overflow-y-auto">
         <form onSubmit={handleSubmit} onKeyDown={onKeyDown} className="flex flex-col gap-3">
           {/* Hero: title + description, placeholder-driven (Linear pattern) */}
           <input
             ref={titleRef}
+            aria-label="Card title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full bg-transparent text-base font-medium text-text placeholder:text-muted/60 focus:outline-none"
             placeholder={card ? "Title" : "Card title"}
           />
           <textarea
+            aria-label="Description"
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             className={`${field} border-0 resize-none h-16`}
@@ -303,79 +304,85 @@ export function CardForm({
                 ))}
               </div>
             </div>
-            <div>
-              <span className={fieldName}>Agent Backend</span>
-              <QuietSelect
-                aria-label="Agent backend"
-                value={backend}
-                onChange={(e) => {
-                  setBackend(e.target.value);
-                  if (!assignee || ["opencode", "board", "codex", "claude", "claude-code", "human"].includes(assignee.toLowerCase())) {
-                    setAssignee(e.target.value);
-                  }
-                }}
-                className="w-full bg-surface px-2.5 py-1.5 text-xs text-text font-mono"
-              >
-                {providers.length === 0 ? (
-                  <option value={backend}>{backend}</option>
-                ) : (
-                  providers.map((provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.name}
-                      {!provider.available
-                        ? " · not installed"
-                        : provider.runnable === false
-                          ? " · detected, not runnable yet"
-                          : ""}
-                    </option>
-                  ))
-                )}
-                <option value="board">Board Runner Pool</option>
-              </QuietSelect>
-            </div>
+            <FormField label="Agent Backend" labelClassName={fieldName} className="">
+              {({ id, labelId }) => (
+                <QuietSelect
+                  id={id}
+                  aria-labelledby={labelId}
+                  value={backend}
+                  onChange={(e) => {
+                    setBackend(e.target.value);
+                    if (!assignee || ["opencode", "board", "codex", "claude", "claude-code", "human"].includes(assignee.toLowerCase())) {
+                      setAssignee(e.target.value);
+                    }
+                  }}
+                  className="w-full bg-surface px-2.5 py-1.5 text-xs text-text font-mono"
+                >
+                  {providers.length === 0 ? (
+                    <option value={backend}>{backend}</option>
+                  ) : (
+                    providers.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name}
+                        {!provider.available
+                          ? " · not installed"
+                          : provider.runnable === false
+                            ? " · detected, not runnable yet"
+                            : ""}
+                      </option>
+                    ))
+                  )}
+                  <option value="board">Board Runner Pool</option>
+                </QuietSelect>
+              )}
+            </FormField>
           </div>
 
           {/* Meta: the four questions asked of every card */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-            <div>
-              <span className={fieldName}>Column</span>
-              <QuietSelect
-                aria-label="Column"
-                value={column}
-                onChange={(e) => setColumn(e.target.value)}
-                className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
-              >
-                {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </QuietSelect>
-            </div>
-            <div>
-              <span className={fieldName}>Priority</span>
-              <QuietSelect
-                aria-label="Priority"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-                className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </QuietSelect>
-            </div>
-            <div>
-              <span className={fieldName}>Due date</span>
+            <FormField label="Column" labelClassName={fieldName} className="">
+              {({ id, labelId }) => (
+                <QuietSelect
+                  id={id}
+                  aria-labelledby={labelId}
+                  value={column}
+                  onChange={(e) => setColumn(e.target.value)}
+                  className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
+                >
+                  {columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </QuietSelect>
+              )}
+            </FormField>
+            <FormField label="Priority" labelClassName={fieldName} className="">
+              {({ id, labelId }) => (
+                <QuietSelect
+                  id={id}
+                  aria-labelledby={labelId}
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                  className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </QuietSelect>
+              )}
+            </FormField>
+            <FormField label="Due date" labelClassName={fieldName} className="">
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)}
                 className={`${fieldSm} py-1.5`} />
-            </div>
+            </FormField>
             <div className="relative">
-              <span className={fieldName}>Assignee</span>
-              <input
-                value={assignee}
-                onChange={(e) => { setAssignee(e.target.value); setShowAuthors(true); }}
-                onFocus={() => setShowAuthors(true)}
-                onBlur={() => setTimeout(() => setShowAuthors(false), 200)}
-                className={fieldSm}
-                placeholder="Unassigned"
-              />
+              <FormField label="Assignee" labelClassName={fieldName} className="">
+                <input
+                  value={assignee}
+                  onChange={(e) => { setAssignee(e.target.value); setShowAuthors(true); }}
+                  onFocus={() => setShowAuthors(true)}
+                  onBlur={() => setTimeout(() => setShowAuthors(false), 200)}
+                  className={fieldSm}
+                  placeholder="Unassigned"
+                />
+              </FormField>
               {showAuthors && filteredAuthors.length > 0 && (
                 <div className="absolute top-full left-0 right-0 z-30 bg-card rounded-md mt-1 overflow-hidden shadow-[var(--shadow)]">
                   {filteredAuthors.map((a) => (
@@ -385,26 +392,27 @@ export function CardForm({
                 </div>
               )}
             </div>
-            <div>
-              <span className={fieldName}>Role</span>
-              <QuietSelect
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                aria-label="Work role"
-                className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
-              >
-                {roles.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </QuietSelect>
-            </div>
-            <div className="col-span-2">
-              <span className={fieldName}>Labels</span>
+            <FormField label="Role" labelClassName={fieldName} className="">
+              {({ id, labelId }) => (
+                <QuietSelect
+                  id={id}
+                  aria-labelledby={labelId}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  className="w-full bg-surface px-2.5 py-1.5 text-xs text-text"
+                >
+                  {roles.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </QuietSelect>
+              )}
+            </FormField>
+            <FormField label="Labels" labelClassName={fieldName} className="col-span-2">
               <input value={labels} onChange={(e) => setLabels(e.target.value)}
                 className={fieldSm} placeholder="bug, web, server…" />
-            </div>
+            </FormField>
           </div>
 
           {/* Rarely-needed fields behind one quiet disclosure */}
@@ -416,26 +424,22 @@ export function CardForm({
           </button>
           {showMore && (
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-              <div>
-                <span className={fieldName}>Remind at</span>
+              <FormField label="Remind at" labelClassName={fieldName} className="">
                 <input type="datetime-local" value={remindAt} onChange={(e) => setRemindAt(e.target.value)}
                   className={fieldSm} />
-              </div>
-              <div>
-                <span className={fieldName}>Effort (points)</span>
+              </FormField>
+              <FormField label="Effort (points)" labelClassName={fieldName} className="">
                 <input type="number" min={0} value={effort} onChange={(e) => setEffort(e.target.value)}
                   className={fieldSm} placeholder="—" />
-              </div>
-              <div>
-                <span className={fieldName}>Area</span>
+              </FormField>
+              <FormField label="Area" labelClassName={fieldName} className="">
                 <input value={area} onChange={(e) => setArea(e.target.value)}
                   className={fieldSm} placeholder="web, rust…" />
-              </div>
-              <div>
-                <span className={fieldName}>Spec ID</span>
+              </FormField>
+              <FormField label="Spec ID" labelClassName={fieldName} className="">
                 <input value={specId} onChange={(e) => setSpecId(e.target.value)}
                   className={fieldSm} placeholder="auto from intake" />
-              </div>
+              </FormField>
             </div>
           )}
 
@@ -449,19 +453,29 @@ export function CardForm({
               <div className="space-y-1 max-h-32 overflow-y-auto">
                 {checklist.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-2 group">
-                    <button type="button" onClick={() => toggleChecklistItem(idx)}
-                      className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center shrink-0 transition-colors ${item.done ? "bg-success text-black" : "bg-transparent ring-1 ring-inset ring-[var(--border-strong)] hover:ring-muted"}`}>
+                    <IconButton
+                      label={item.done ? `Mark "${item.text}" incomplete` : `Mark "${item.text}" complete`}
+                      aria-pressed={item.done}
+                      onClick={() => toggleChecklistItem(idx)}
+                      className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center shrink-0 transition-colors ${item.done ? "bg-success text-black" : "bg-transparent ring-1 ring-inset ring-[var(--border-strong)] hover:ring-muted"}`}
+                    >
                       {item.done && <Icon name="check" size={9} />}
-                    </button>
+                    </IconButton>
                     <span className={`flex-1 text-xs truncate ${item.done ? "text-muted line-through" : "text-text"}`}>{item.text}</span>
-                    <button type="button" onClick={() => removeChecklistItem(idx)} className={`${iconGhost} opacity-0 group-hover:opacity-100`}>
+                    <IconButton
+                      label={`Remove checklist item ${item.text}`}
+                      tooltip="Remove checklist item"
+                      onClick={() => removeChecklistItem(idx)}
+                      className={`${iconGhost} opacity-0 group-hover:opacity-100`}
+                    >
                       <Icon name="x" size={11} />
-                    </button>
+                    </IconButton>
                   </div>
                 ))}
               </div>
               <input
                 ref={newItemRef}
+                aria-label="Add checklist item"
                 value={newItem}
                 onChange={(e) => setNewItem(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addChecklistItem(); } }}
@@ -483,14 +497,20 @@ export function CardForm({
                   <div key={idx} className="flex items-start gap-2 group">
                     <span className="w-1.5 h-1.5 rounded-[2px] bg-accent mt-[5px] shrink-0" />
                     <span className="flex-1 text-xs text-text">{ac}</span>
-                    <button type="button" onClick={() => removeAc(idx)} className={`${iconGhost} opacity-0 group-hover:opacity-100`}>
+                    <IconButton
+                      label={`Remove acceptance criterion ${ac}`}
+                      tooltip="Remove acceptance criterion"
+                      onClick={() => removeAc(idx)}
+                      className={`${iconGhost} opacity-0 group-hover:opacity-100`}
+                    >
                       <Icon name="x" size={11} />
-                    </button>
+                    </IconButton>
                   </div>
                 ))}
               </div>
               <input
                 ref={newAcRef}
+                aria-label="Add acceptance criterion"
                 value={newAc}
                 onChange={(e) => setNewAc(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAc(); } }}
@@ -512,9 +532,14 @@ export function CardForm({
                   <div key={idx} className="flex items-center gap-2 group">
                     <span className="text-[10px] text-muted shrink-0">{l.ty}</span>
                     <span className="flex-1 text-xs text-text truncate">{cardTitle(l.target)}</span>
-                    <button type="button" onClick={() => removeLink(idx)} className={`${iconGhost} opacity-0 group-hover:opacity-100`}>
+                    <IconButton
+                      label={`Remove link to ${cardTitle(l.target)}`}
+                      tooltip="Remove link"
+                      onClick={() => removeLink(idx)}
+                      className={`${iconGhost} opacity-0 group-hover:opacity-100`}
+                    >
                       <Icon name="x" size={11} />
-                    </button>
+                    </IconButton>
                   </div>
                 ))}
               </div>
@@ -621,7 +646,7 @@ export function CardForm({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

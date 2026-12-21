@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { NativeDialog } from "@/components/NativeDialog";
 
 export function Footer() {
   const [cookieModalOpen, setCookieModalOpen] = useState(false);
+  const cookieButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <footer className="relative overflow-hidden border-t border-rule bg-ink text-paper">
@@ -343,6 +345,7 @@ export function Footer() {
             </li>
             <li>
               <button
+                ref={cookieButtonRef}
                 type="button"
                 onClick={() => setCookieModalOpen(true)}
                 className="text-white/50 hover:text-white transition-colors cursor-pointer"
@@ -355,39 +358,45 @@ export function Footer() {
       </div>
 
       {/* Cookie Settings Modal Dialog */}
-      {cookieModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-[#0B0D13] border border-white/15 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#f2a93b]" />
-                <h4 className="font-semibold text-white text-base">Privacy & Local Storage</h4>
-              </div>
-              <button
-                onClick={() => setCookieModalOpen(false)}
-                className="text-white/40 hover:text-white text-sm"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-sm text-white/70 leading-relaxed mb-4">
-              barkcli is strictly local-first and does not use third-party tracking cookies or behavioral ad networks. We only use local repository storage and browser localStorage for theme preferences and workspace state.
-            </p>
-            <div className="p-3 rounded-lg bg-white/5 border border-white/10 text-xs font-mono text-emerald-400 mb-6 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>No tracking cookies on this site.</span>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setCookieModalOpen(false)}
-                className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
-              >
-                Save & Close
-              </button>
-            </div>
+      <NativeDialog
+        open={cookieModalOpen}
+        onClose={() => setCookieModalOpen(false)}
+        labelledBy="cookie-dialog-title"
+        returnFocusTo={cookieButtonRef}
+      >
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#f2a93b]" aria-hidden="true" />
+            <h4 id="cookie-dialog-title" className="font-semibold text-white text-base">
+              Privacy & Local Storage
+            </h4>
           </div>
+          <button
+            type="button"
+            aria-label="Close privacy dialog"
+            onClick={() => setCookieModalOpen(false)}
+            className="text-white/40 hover:text-white text-sm cursor-pointer px-1.5 py-0.5 rounded"
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
         </div>
-      )}
+        <p className="text-sm text-white/70 leading-relaxed mb-4">
+          barkcli is strictly local-first and does not use third-party tracking cookies or behavioral ad networks. We only use local repository storage and browser localStorage for theme preferences and workspace state.
+        </p>
+        <div className="p-3 rounded-lg bg-white/5 border border-white/10 text-xs font-mono text-emerald-400 mb-6 flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+          <span>No tracking cookies on this site.</span>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setCookieModalOpen(false)}
+            className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
+          >
+            Save & Close
+          </button>
+        </div>
+      </NativeDialog>
     </footer>
   );
 }

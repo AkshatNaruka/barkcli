@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { DiscoveredSkill, RemoteSkill, SkillPreview, ToolPackage } from "../lib/types";
 import {
   fetchDiscoveredSkills,
@@ -9,6 +9,9 @@ import {
   fetchToolchain,
 } from "../lib/api";
 import { Icon, type IconName } from "./Icon";
+import { FormField as Field } from "./FormField";
+import { IconButton } from "./IconButton";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface SkillSummary {
   id: string;
@@ -93,63 +96,36 @@ function ModalShell({
   footer?: React.ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const titleId = useId();
 
   return (
-    <div
-      className="fixed inset-0 z-[55] flex items-start justify-center pt-[9vh] px-4 bg-black/60 backdrop-blur-[2px]"
-      onMouseDown={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+    <AccessibleDialog
+      variant="top-modal"
+      labelledBy={titleId}
+      onClose={onClose}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
     >
       <div
-        className={`w-full ${wide ? "max-w-2xl" : "max-w-lg"} bg-surface border border-border rounded-xl shadow-2xl overflow-hidden`}
-        onMouseDown={(e) => e.stopPropagation()}
+        className={`${wide ? "w-[672px]" : "w-[512px]"} max-w-full bg-surface border border-border rounded-xl shadow-2xl overflow-hidden`}
       >
         <header className="h-12 px-4 flex items-center gap-2 border-b border-border">
           <div className="min-w-0">
-            <h2 className="text-[13px] font-medium text-text">{title}</h2>
+            <h2 id={titleId} className="text-[13px] font-medium text-text">{title}</h2>
             {subtitle && <p className="text-[10px] text-muted truncate">{subtitle}</p>}
           </div>
-          <button
+          <IconButton
+            label="Close"
             onClick={onClose}
             className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
-            title="Close"
           >
             <Icon name="x" size={14} />
-          </button>
+          </IconButton>
         </header>
         <div className="p-4">{children}</div>
         {footer && <footer className="px-4 py-3 border-t border-border flex items-center justify-end gap-2">{footer}</footer>}
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block">
-      <span className="flex items-baseline justify-between mb-1">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-muted-strong">{label}</span>
-        {hint && <span className="text-[9.5px] text-muted/70">{hint}</span>}
-      </span>
-      {children}
-    </label>
+    </AccessibleDialog>
   );
 }
 
@@ -815,8 +791,8 @@ export function SkillsView() {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="px-4 pt-4 pb-3 border-b border-border/70 shrink-0 space-y-3">
-        <div className="flex items-start justify-between gap-4">
+      <div className="px-3 md:px-4 pt-3 md:pt-4 pb-3 border-b border-border/70 shrink-0 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 md:gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <h2 className="text-[15px] font-medium text-text">Skills & Toolchain</h2>
@@ -836,17 +812,18 @@ export function SkillsView() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0 ml-auto">
+          <div className="flex items-center gap-2 flex-wrap min-w-0 max-w-full md:shrink-0 md:ml-auto">
             {viewTab !== "toolchain" && (
-              <div className="relative">
+              <div className="relative min-w-0 max-w-full flex-1 sm:flex-initial">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted/70 pointer-events-none">
                   <Icon name="search" size={12} />
                 </span>
                 <input
+                  aria-label={viewTab === "skills_sh" ? "Search skills.sh" : "Search skills"}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={viewTab === "skills_sh" ? "Search skills.sh…" : "Search skills…"}
-                  className="h-8 w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent/60"
+                  className="h-8 w-full sm:w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent/60"
                 />
               </div>
             )}
@@ -894,7 +871,7 @@ export function SkillsView() {
         </div>
 
         {/* Subsystem Tab Navigation: fixed left-aligned position */}
-        <div className="flex items-center gap-1 p-0.5 bg-card border border-border rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-0.5 bg-card border border-border rounded-lg w-fit max-w-full">
           <button
             type="button"
             onClick={() => setViewTab("installed")}
@@ -967,7 +944,8 @@ export function SkillsView() {
         {(notice || error) && (
           <div className="ml-auto flex items-center gap-2 min-w-0">
             <span className={`text-[10.5px] truncate ${error ? "text-danger" : "text-success"}`}>{error ?? notice}</span>
-            <button
+            <IconButton
+              label="Dismiss notification"
               onClick={() => {
                 setError(null);
                 setNotice(null);
@@ -975,7 +953,7 @@ export function SkillsView() {
               className="text-muted hover:text-text"
             >
               <Icon name="x" size={10} />
-            </button>
+            </IconButton>
           </div>
         )}
       </div>
@@ -1228,18 +1206,17 @@ export function SkillsView() {
                       <span className="text-[10px] uppercase tracking-wider text-muted font-medium">Install Command:</span>
                       <div className="mt-1 flex items-center gap-1 bg-black/40 border border-border rounded px-2 py-1">
                         <code className="text-[10px] font-mono text-text truncate flex-1">{pkg.install_command}</code>
-                        <button
-                          type="button"
+                        <IconButton
+                          label="Copy install command"
                           onClick={async () => {
                             await navigator.clipboard.writeText(pkg.install_command);
                             setCopiedCmd(pkg.id);
                             window.setTimeout(() => setCopiedCmd(null), 1500);
                           }}
                           className="text-muted hover:text-text shrink-0"
-                          title="Copy install command"
                         >
                           <Icon name={copiedCmd === pkg.id ? "check" : "copy"} size={11} />
-                        </button>
+                        </IconButton>
                       </div>
 
                       <div className="mt-2 text-right">
@@ -1263,16 +1240,14 @@ export function SkillsView() {
 
       {/* Detail sheet */}
       {selectedId && (
-        <div
-          className="fixed inset-0 z-[54] flex justify-end bg-black/50 backdrop-blur-[2px]"
-          onMouseDown={() => setSelectedId(null)}
-          role="dialog"
-          aria-label="Skill detail"
+        <AccessibleDialog
+          variant="drawer"
+          label={detail ? detail.name : "Skill detail"}
+          onClose={() => setSelectedId(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="backdrop-blur-[2px]"
         >
-          <aside
-            className="h-full w-[460px] max-w-[94vw] bg-surface border-l border-border shadow-2xl flex flex-col"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
+          <aside className="h-full w-[460px] max-w-[94vw] bg-surface border-l border-border shadow-2xl flex flex-col">
             {detailLoading || !detail ? (
               <div className="flex-1 flex items-center justify-center text-[12px] text-muted">Loading skill…</div>
             ) : (
@@ -1296,13 +1271,13 @@ export function SkillsView() {
                       onClick={() => toggle(detail)}
                       title={detail.enabled ? "Disable for agents" : "Enable for agents"}
                     />
-                    <button
+                    <IconButton
+                      label="Close"
                       onClick={() => setSelectedId(null)}
                       className="w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
-                      title="Close"
                     >
                       <Icon name="x" size={14} />
-                    </button>
+                    </IconButton>
                   </div>
                   <p className="text-[11.5px] text-muted mt-3 leading-relaxed">
                     {detail.description || "No description"}
@@ -1360,7 +1335,7 @@ export function SkillsView() {
               </>
             )}
           </aside>
-        </div>
+        </AccessibleDialog>
       )}
 
       {createOpen && (

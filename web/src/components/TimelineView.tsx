@@ -127,6 +127,7 @@ export function TimelineView({ boardName }: { boardName: string | null }) {
           <div className="flex gap-2 shrink-0">
             <input
               type="text"
+              aria-label="Checkpoint label"
               value={newLabel}
               onChange={e => setNewLabel(e.target.value)}
               placeholder="Checkpoint label (optional)"
@@ -193,6 +194,7 @@ export function TimelineView({ boardName }: { boardName: string | null }) {
               <input
                 type="text"
                 id="snapshot-label"
+                aria-label="Snapshot name"
                 placeholder="Snapshot name"
                 className="flex-1 bg-card rounded px-2 py-1.5 text-xs text-text placeholder:text-muted"
               />
@@ -218,6 +220,7 @@ export function TimelineView({ boardName }: { boardName: string | null }) {
             <div className="flex gap-2">
               <input
                 type="text"
+                aria-label="Card ID"
                 value={blameCardId}
                 onChange={e => setBlameCardId(e.target.value)}
                 placeholder="Card ID"

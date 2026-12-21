@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Icon, type IconName } from "./Icon";
+import { AccessibleDialog } from "./AccessibleDialog";
 import { agentColor } from "../lib/agents";
 import { labelColor } from "../lib/labels";
 import {
@@ -320,6 +321,7 @@ function SearchBox({
         className="absolute left-2 top-1/2 -translate-y-1/2 text-muted/60 pointer-events-none"
       />
       <input
+        aria-label={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
@@ -636,7 +638,7 @@ function StreamRow({
         <button
           type="button"
           onClick={() => onOpenCard(card)}
-          className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+          className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
           title={title}
         >
           {title}
@@ -749,7 +751,7 @@ function StreamRow({
       <button
         type="button"
         onClick={() => onInspect(commit.sha)}
-        className="min-w-0 truncate text-left hover:text-accent-text transition-colors"
+        className="block max-w-full min-w-0 truncate text-left hover:text-accent-text transition-colors"
         title={title}
       >
         {title}
@@ -1245,22 +1247,13 @@ export function HistoryView({
   const [newCriterion, setNewCriterion] = useState("");
   const [assigning, setAssigning] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const assignModalTitleId = useId();
 
   useEffect(() => {
     if (!notice) return;
     const id = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(id);
   }, [notice]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setInspectSha(null);
-      setAssignModalOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1549,7 +1542,7 @@ export function HistoryView({
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="flex items-center gap-1 px-3 h-10 border-b border-border/70 shrink-0">
+      <div className="flex flex-wrap items-center gap-1 px-3 min-h-10 py-1 border-b border-border/70 shrink-0">
         {TABS.map((item) => {
           const active = tab === item.id;
           return (
@@ -1923,17 +1916,14 @@ export function HistoryView({
 
       {/* Commit diff inspector */}
       {inspectSha && (
-        <>
-          <div
-            className="fixed inset-0 z-40 bg-scrim animate-in fade-in duration-150"
-            onClick={() => setInspectSha(null)}
-          />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Commit diff"
-            className="fixed inset-y-0 right-0 z-50 w-full max-w-[640px] bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
-          >
+        <AccessibleDialog
+          variant="drawer"
+          label="Commit diff"
+          onClose={() => setInspectSha(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="animate-in fade-in duration-150"
+        >
+          <aside className="h-full w-[640px] max-w-[100vw] bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <header className="h-12 px-3 border-b border-border/80 flex items-center gap-2 shrink-0">
               <span className="font-mono text-[9px] text-accent-text bg-surface border border-border/70 rounded px-1.5 py-0.5 shrink-0">
                 {inspectSha.slice(0, 8)}
@@ -2052,28 +2042,24 @@ export function HistoryView({
               )}
             </div>
           </aside>
-        </>
+        </AccessibleDialog>
       )}
 
       {/* Assign-to-agent dialog */}
       {assignModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim animate-in fade-in duration-150"
-          onClick={() => setAssignModalOpen(false)}
+        <AccessibleDialog
+          labelledBy={assignModalTitleId}
+          onClose={() => setAssignModalOpen(false)}
+          className="bark-dialog-frameless"
+          scrimClassName="animate-in fade-in duration-150"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Assign to agent"
-            className="w-full max-w-[520px] max-h-[88vh] overflow-auto rounded-xl border border-border bg-card shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+          <div className="w-[520px] max-w-full max-h-[88vh] overflow-auto rounded-xl border border-border bg-card shadow-2xl">
             <header className="px-4 py-3 border-b border-border/80 flex items-start gap-2.5">
               <span className="w-7 h-7 rounded-md bg-accent-soft text-accent-text flex items-center justify-center shrink-0">
                 <Icon name="robot" size={13} />
               </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[13px] font-medium text-text">Assign to agent</h3>
+                <h3 id={assignModalTitleId} className="text-[13px] font-medium text-text">Assign to agent</h3>
                 <p className="mt-0.5 text-[10px] text-muted">
                   Create an isolated task with context and an acceptance gate.
                 </p>
@@ -2119,6 +2105,7 @@ export function HistoryView({
                     Agent
                   </span>
                   <QuietSelect
+                    aria-label="Agent"
                     value={assignAgentId}
                     onChange={(event) => setAssignAgentId(event.target.value)}
                     className={INPUT}
@@ -2136,6 +2123,7 @@ export function HistoryView({
                     Priority
                   </span>
                   <QuietSelect
+                    aria-label="Priority"
                     value={assignPriority}
                     onChange={(event) => setAssignPriority(event.target.value)}
                     className={INPUT}
@@ -2188,6 +2176,7 @@ export function HistoryView({
                 </div>
                 <div className="flex gap-1.5">
                   <input
+                    aria-label="Add acceptance criterion"
                     value={newCriterion}
                     onChange={(event) => setNewCriterion(event.target.value)}
                     onKeyDown={(event) => {
@@ -2241,7 +2230,7 @@ export function HistoryView({
               </button>
             </footer>
           </div>
-        </div>
+        </AccessibleDialog>
       )}
     </div>
   );

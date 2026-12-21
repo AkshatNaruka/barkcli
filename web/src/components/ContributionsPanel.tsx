@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useState } from "react";
 import {
   createContribution,
   fetchContributions,
@@ -13,6 +13,7 @@ import type {
 import { relativeTime } from "../lib/threads";
 import { Icon } from "./Icon";
 import { QuietSelect } from "./QuietSelect";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 // ── Kind / status presentation ──
 
@@ -409,20 +410,19 @@ function NewContributionDialog({
     onClose();
   };
 
+  const titleId = useId();
+
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="New contribution"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <AccessibleDialog
+      labelledBy={titleId}
+      onClose={onClose}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
     >
-      <div className="w-full max-w-[520px] rounded-[14px] border border-border bg-bg p-5 shadow-2xl">
+      <div className="w-[520px] max-w-full rounded-[14px] border border-border bg-bg p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-[15px] font-semibold text-text">Publish a contribution</h2>
+            <h2 id={titleId} className="text-[15px] font-semibold text-text">Publish a contribution</h2>
             <p className="mt-0.5 text-[11.5px] text-muted">
               An immutable node in the shared research graph.
             </p>
@@ -452,6 +452,7 @@ function NewContributionDialog({
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-muted">Kind</span>
               <QuietSelect
+                aria-label="Kind"
                 value={kind}
                 onChange={(event) => setKind(event.target.value as ContributionKind)}
                 className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-[12px] text-text"
@@ -466,6 +467,7 @@ function NewContributionDialog({
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-muted">Builds on</span>
               <QuietSelect
+                aria-label="Builds on"
                 value={parent}
                 onChange={(event) => setParent(event.target.value)}
                 className="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-[12px] text-text"
@@ -514,7 +516,7 @@ function NewContributionDialog({
           </button>
         </div>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

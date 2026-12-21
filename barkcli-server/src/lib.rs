@@ -44,11 +44,14 @@ mod auth;
 mod error;
 mod background;
 mod recent_projects;
+mod review_queue_cache;
 mod routes;
 mod state;
 #[allow(unused_imports)]
 use routes::{agents::*, boards::*, bundles::*, chat::*, checkpoints::*, git::*, memory::*, models::*, orchestration::*, project::*, review::*, runs::*, specs::*, tasks::*, threads::*, usage::*, voice::*};
 use state::*;
+#[allow(unused_imports)]
+use review_queue_cache::*;
 #[allow(unused_imports)]
 use recent_projects::*;
 #[allow(unused_imports)]
@@ -150,6 +153,7 @@ where
         tx: tx.clone(),
         thread_tx: thread_tx.clone(),
         code_cache: Arc::new(Mutex::new(None)),
+        review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
         started_at: Instant::now(),
@@ -271,6 +275,7 @@ where
         .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
         .route("/api/guard/scan", post(guard_scan_handler))
         .route("/api/review/queue", get(review_queue_handler))
+        .route("/api/review/count", get(review_count_handler))
         .route("/api/editor/detect", get(editor_detect_handler))
         .route("/api/open", post(open_file_handler))
         .route("/api/repo/tree", get(repo_tree_handler))
@@ -481,6 +486,13 @@ where
     let recon_board = board_name.map(|s| s.to_string());
     tokio::spawn(async move {
         context_reconciler_loop(recon_board).await;
+    });
+
+    // Warm the in-memory review queue cache at startup and refresh dirty
+    // projects asynchronously after reload broadcasts or local mutations.
+    let review_cache_state = state.clone();
+    tokio::spawn(async move {
+        review_queue_refresher_loop(review_cache_state).await;
     });
 
     if !is_loopback_host(host) {

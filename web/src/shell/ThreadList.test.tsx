@@ -138,4 +138,24 @@ describe("ThreadList", () => {
     });
     expect(onWidthChange).toHaveBeenCalledWith(340);
   });
+
+  it("wraps selection-mode checkboxes in native labels and toggles via keyboard Space", async () => {
+    const user = userEvent.setup();
+    render(<ThreadList boardName="dev" />);
+    await screen.findByText("Integration tests");
+
+    await user.click(screen.getByRole("button", { name: "Select multiple threads" }));
+
+    const checkbox = screen.getByRole("checkbox", { name: /Integration tests/i });
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox.closest("label")).not.toBeNull();
+    expect(checkbox.closest("button")).toBeNull();
+
+    checkbox.focus();
+    await user.keyboard(" ");
+    expect(checkbox).toBeChecked();
+
+    await user.keyboard(" ");
+    expect(checkbox).not.toBeChecked();
+  });
 });
