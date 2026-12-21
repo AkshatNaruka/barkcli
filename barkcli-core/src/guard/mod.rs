@@ -459,4 +459,13 @@ mod tests {
         assert_eq!(options.large_files, 5);
         assert_eq!(options.large_lines, 50);
     }
+
+    #[test]
+    fn branch_scope_and_merge_base_reject_leading_hyphens() {
+        let dir = std::env::temp_dir();
+        for bad in ["--help", "--all", "--octopus"] {
+            assert!(branch_scope(&dir, bad).is_err(), "branch_scope should reject {bad}");
+            assert!(merge_base(&dir, bad).is_err(), "merge_base should reject {bad}");
+        }
+    }
 }

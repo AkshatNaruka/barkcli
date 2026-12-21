@@ -505,11 +505,12 @@ fn read_from_disk(root: &Path, path: &str) -> Option<String> {
 }
 
 fn read_from_rev(root: &Path, rev: &str, path: &str) -> Option<String> {
+    crate::util::git::validate_git_ref(rev).ok()?;
     let spec = format!("{}:{}", rev, path);
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["show", &spec])
+        .args(["show", "--end-of-options", &spec])
         .output()
         .ok()?;
     if !output.status.success() || output.stdout.len() as u64 > MAX_FILE_BYTES {

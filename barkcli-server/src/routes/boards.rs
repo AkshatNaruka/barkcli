@@ -93,6 +93,7 @@ pub(crate) async fn save_board_handler(
     let tmp = path.with_extension("board.tmp");
     std::fs::write(&tmp, &req.yaml).map_err(|e| ServerError::internal(format!("write: {}", e)))?;
     std::fs::rename(&tmp, &path).map_err(|e| ServerError::internal(format!("commit: {}", e)))?;
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({"ok": true, "name": name})))
 }
@@ -482,6 +483,7 @@ pub(crate) async fn undo_handler(
         .collect();
     std::fs::write(&path, new_content).map_err(|e| ServerError::internal(e.to_string()))?;
 
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "ok": true,
@@ -587,6 +589,7 @@ pub(crate) async fn import_handler(
     board_file::write_board(&board_name, &board)
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "ok": true, "name": board_name, "cards": board.cards.len() })))
 }
@@ -601,6 +604,7 @@ pub(crate) struct CreateBoardRequest {
 }
 
 pub(crate) async fn create_board_handler(
+    State(state): State<Arc<AppState>>,
     Json(req): Json<CreateBoardRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let name = barkcli_core::util::slug::to_slug(&req.title);
@@ -625,10 +629,13 @@ pub(crate) async fn create_board_handler(
     board_file::write_board(&name, &board)
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
+    state.invalidate_review_queue_current_project();
+    let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "ok": true, "name": name })))
 }
 
 pub(crate) async fn delete_board_handler(
+    State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let name = sanitize_name(&name)?;
@@ -642,6 +649,8 @@ pub(crate) async fn delete_board_handler(
             Err(err) => return Err(ServerError::internal(err.to_string())),
         }
     }
+    state.invalidate_review_queue_current_project();
+    let _ = state.tx.send("reload".to_string());
     // Idempotent: a board that is already gone is not a server error.
     Ok(Json(serde_json::json!({ "deleted": true, "name": name })))
 }
@@ -677,6 +686,7 @@ pub(crate) async fn add_comment_handler(
     board_file::write_board(&board_name, &board)
         .map_err(|e| ServerError::internal(e.to_string()))?;
 
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -742,6 +752,7 @@ pub(crate) async fn intake_handler(
         }
     }
 
+    state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "board": board_name,
