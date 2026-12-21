@@ -1826,6 +1826,246 @@ async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
     );
 }
 
+// ── Async board watcher & worktree exclusion tests ──
+
+#[test]
+fn is_under_excluded_board_dir_uses_path_components() {
+    use std::path::Path;
+
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/worktrees/wt-1/foo.json")));
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/worktrees/wt-1/.board/config.json")));
+    assert!(is_under_excluded_board_dir(Path::new("/repo/.board/locks/dev.board.lock")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/.board/specs/worktrees.json")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/.board/specs/locks.yaml")));
+    assert!(!is_under_excluded_board_dir(Path::new("/repo/project.board")));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn watch_board_files_does_not_block_current_thread_runtime() {
+    let base = std::env::temp_dir().join(format!("bark-watch-ct-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+
+    let (tx, _rx) = broadcast::channel::<String>(16);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    // Yield so watch_board_files_at initializes its watcher and awaits watch_rx.recv().await.
+    tokio::task::yield_now().await;
+
+    let concurrent = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        let mut handles = Vec::new();
+        for i in 0..8usize {
+            handles.push(tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                i * 2
+            }));
+        }
+        let mut sum = 0;
+        for h in handles {
+            sum += h.await.unwrap();
+        }
+        sum
+    })
+    .await
+    .expect("concurrent tasks starved on current_thread runtime while board watcher awaited events");
+
+    assert_eq!(concurrent, 56);
+    assert!(!watch_handle.is_finished(), "watcher should still be awaiting events");
+
+    watch_handle.abort();
+    let err = watch_handle.await.unwrap_err();
+    assert!(err.is_cancelled());
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_reloads_board_and_metadata_and_skips_excluded_dirs() {
+    let base = std::env::temp_dir().join(format!("bark-watch-events-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    std::fs::create_dir_all(base.join(".board/worktrees/wt-1/nested")).unwrap();
+    std::fs::create_dir_all(base.join(".board/locks/active")).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 1. Root .board file write increments RELOAD_VERSION and broadcasts reload.
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(base.join("project.board"), "title: Test\ncolumns: []\ncards: []\n").unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for .board reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 2. Existing .board/specs/*.json write increments RELOAD_VERSION and broadcasts reload.
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(base.join(".board/specs/spec-1.json"), r#"{"id":"spec-1"}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for .board/specs/*.json reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 3. Newly created .board/<subdir> dynamically registers recursive watch and emits reload.
+    let dynamic_dir = base.join(".board/dynamic_meta");
+    std::fs::create_dir_all(&dynamic_dir).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    while rx.try_recv().is_ok() {}
+
+    let before = RELOAD_VERSION.load(Ordering::SeqCst);
+    std::fs::write(dynamic_dir.join("item.json"), r#"{"ok":true}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for dynamically created .board subdir reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+    assert!(RELOAD_VERSION.load(Ordering::SeqCst) > before);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    while rx.try_recv().is_ok() {}
+
+    // 4. Writes under .board/worktrees and .board/locks must not emit reloads.
+    std::fs::write(base.join(".board/worktrees/wt-1/nested/state.json"), r#"{"wt":1}"#).unwrap();
+    std::fs::write(base.join(".board/locks/active/lock.json"), r#"{"lock":1}"#).unwrap();
+    let unexpected = tokio::time::timeout(std::time::Duration::from_millis(300), rx.recv()).await;
+    assert!(
+        unexpected.is_err(),
+        "excluded .board/worktrees or .board/locks write unexpectedly triggered reload: {:?}",
+        unexpected
+    );
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_handles_board_dir_created_after_startup() {
+    let base = std::env::temp_dir().join(format!("bark-watch-late-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&base).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    // Create .board/specs after the watcher is already running.
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    while rx.try_recv().is_ok() {}
+
+    std::fs::write(base.join(".board/specs/late.json"), r#"{"late":true}"#).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for reload after late .board/ creation")
+        .unwrap();
+    assert_eq!(msg, "reload");
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn watch_board_files_respects_board_name_filter() {
+    let base = std::env::temp_dir().join(format!("bark-watch-filter-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board")).unwrap();
+
+    let (tx, mut rx) = broadcast::channel::<String>(32);
+    let watch_handle = tokio::spawn(watch_board_files_at(
+        base.clone(),
+        tx,
+        Some("alpha".to_string()),
+    ));
+
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    while rx.try_recv().is_ok() {}
+
+    std::fs::write(base.join("beta.board"), "title: Beta\n").unwrap();
+    let unexpected = tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv()).await;
+    assert!(unexpected.is_err(), "beta.board should be filtered out when watching alpha");
+
+    std::fs::write(base.join("alpha.board"), "title: Alpha\n").unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("timed out waiting for alpha.board reload")
+        .unwrap();
+    assert_eq!(msg, "reload");
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn watch_board_files_skips_os_watches_for_worktrees_and_locks() {
+    use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
+
+    fn count_inotify_watches() -> usize {
+        let Ok(entries) = std::fs::read_dir("/proc/self/fdinfo") else {
+            return 0;
+        };
+        let mut total = 0usize;
+        for entry in entries.flatten() {
+            if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                total += text.lines().filter(|l| l.starts_with("inotify wd:")).count();
+            }
+        }
+        total
+    }
+
+    let base = std::env::temp_dir().join(format!("bark-watch-wd-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(base.join(".board/specs")).unwrap();
+    for wt in 0..8 {
+        for sub in 0..10 {
+            std::fs::create_dir_all(base.join(format!(".board/worktrees/wt-{wt}/pkg-{sub}"))).unwrap();
+        }
+    }
+    for l in 0..5 {
+        std::fs::create_dir_all(base.join(format!(".board/locks/lock-{l}"))).unwrap();
+    }
+
+    // Measure old recursive watch cost on .board/
+    let before_recursive = count_inotify_watches();
+    let mut recursive_watcher = RecommendedWatcher::new(|_| {}, Config::default()).unwrap();
+    recursive_watcher.watch(&base.join(".board"), RecursiveMode::Recursive).unwrap();
+    let recursive_added = count_inotify_watches().saturating_sub(before_recursive);
+    drop(recursive_watcher);
+
+    // Measure new selective watch cost via watch_board_files_at
+    let before_selective = count_inotify_watches();
+    let (tx, _rx) = broadcast::channel::<String>(16);
+    let watch_handle = tokio::spawn(watch_board_files_at(base.clone(), tx, None));
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let selective_added = count_inotify_watches().saturating_sub(before_selective);
+
+    watch_handle.abort();
+    let _ = watch_handle.await;
+    let _ = std::fs::remove_dir_all(&base);
+
+    assert!(
+        recursive_added >= 90,
+        "expected recursive watch to register >= 90 watches across worktrees/locks, got {recursive_added}"
+    );
+    assert!(
+        selective_added < 15,
+        "expected selective watch to skip worktrees/locks (< 15 watches), got {selective_added} (vs {recursive_added} recursive)"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn code_cache_concurrent_requests_do_not_block_sibling_tokio_tasks() {
     use std::sync::atomic::AtomicUsize;
@@ -2728,4 +2968,3 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
-

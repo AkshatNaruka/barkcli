@@ -474,7 +474,7 @@ where
 
     let watch_tx = tx.clone();
     let watch_board_name = board_name.map(|s| s.to_string());
-    tokio::spawn(async move {
+    let watch_handle = tokio::spawn(async move {
         watch_board_files(watch_tx, watch_board_name).await;
     });
 
@@ -530,10 +530,13 @@ where
         }
     }
 
-    axum::serve(listener, app)
+    let serve_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
-        .await
-        .context("server error")?;
+        .await;
+
+    watch_handle.abort();
+
+    serve_result.context("server error")?;
 
     Ok(())
 }
