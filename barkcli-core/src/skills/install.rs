@@ -5,7 +5,6 @@
 //! project, and upserts `skills.lock` with the pinned revision + hash.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{anyhow, Context, Result};
 
@@ -68,9 +67,28 @@ fn is_remote_git_url(source: &str) -> bool {
 
 /// Install skills from `repo_ref`. With `dir`, only skills under that
 /// path in the source repo are considered.
+///
+/// This entry point is intended for trusted local CLI invocations where a user
+/// may point to a local skill repository anywhere on disk. Untrusted/HTTP
+/// callers MUST use [`install_from_source_confined`].
 pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallResult> {
+    install_from_source_inner(repo_ref, dir, false)
+}
+
+/// Install skills from `repo_ref`, confining any local filesystem source path
+/// to the canonical active project root. Remote git URLs (`https://`,
+/// `http://`, `ssh://`, `git@`) and `owner/repo` shorthand continue to work.
+pub fn install_from_source_confined(repo_ref: &str, dir: Option<&str>) -> Result<InstallResult> {
+    install_from_source_inner(repo_ref, dir, true)
+}
+
+fn install_from_source_inner(
+    repo_ref: &str,
+    dir: Option<&str>,
+    confine_local: bool,
+) -> Result<InstallResult> {
     let source = resolve_source(repo_ref);
-    let local = prepare_local_copy(&source)?;
+    let local = prepare_local_copy(&source, confine_local)?;
     let rev = head_rev(&local).unwrap_or_else(|_| "local".into());
 
     let skills_root = if let Some(sub) = dir {
@@ -161,19 +179,26 @@ pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallR
     Ok(res)
 }
 
-/// A shallow clone for remote sources; a workspace-confined canonical path for
-/// local dirs. Returns the local directory holding the skills.
-fn prepare_local_copy(source: &str) -> Result<PathBuf> {
+/// A shallow clone for remote sources; a local directory (confined to the
+/// canonical project root when `confine_local` is true) for local paths.
+/// Returns the local directory holding the skills.
+fn prepare_local_copy(source: &str, confine_local: bool) -> Result<PathBuf> {
     crate::util::git::validate_clone_source(source)?;
     if !is_remote_git_url(source) {
-        let project_root = crate::storage::board_dir::find_project_root()
-            .context("project root is not accessible")?;
-        let confined = crate::repo::confine_path_in_root(&project_root, source, true)
-            .map_err(|_| anyhow!("local skill source path is outside the allowed workspace"))?;
-        if !confined.is_dir() {
-            anyhow::bail!("local skill source path is not a directory");
+        if confine_local {
+            let project_root = crate::storage::board_dir::find_project_root()
+                .context("project root is not accessible")?;
+            let confined = crate::repo::confine_path_in_root(&project_root, source, true)
+                .map_err(|_| anyhow!("local skill source path is outside the allowed workspace"))?;
+            if !confined.is_dir() {
+                anyhow::bail!("local skill source path is not a directory");
+            }
+            return Ok(confined);
         }
-        return Ok(confined);
+        let local_path = Path::new(source);
+        if local_path.is_dir() {
+            return Ok(local_path.to_path_buf());
+        }
     }
     let tmp = std::env::temp_dir().join(format!(
         "bark_skill_install_{}",
@@ -311,22 +336,25 @@ mod tests {
     #[test]
     fn prepare_local_copy_rejects_leading_hyphen_and_unsupported_schemes() {
         for bad in ["--help", "--all", "--upload-pack=evil", "ext::sh -c id", "file:///etc/passwd"] {
-            let err = prepare_local_copy(bad).unwrap_err().to_string();
-            assert!(
-                !err.starts_with("git clone failed"),
-                "expected validation error before spawning git for {bad:?}, got: {err}"
-            );
+            for confine in [false, true] {
+                let err = prepare_local_copy(bad, confine).unwrap_err().to_string();
+                assert!(
+                    !err.starts_with("git clone failed"),
+                    "expected validation error before spawning git for {bad:?} (confine={confine}), got: {err}"
+                );
+            }
         }
     }
 
     #[test]
     fn resolve_source_does_not_rewrite_leading_hyphen_shorthand() {
         assert_eq!(resolve_source("-owner/repo"), "-owner/repo");
-        assert!(prepare_local_copy(&resolve_source("-owner/repo")).is_err());
+        assert!(prepare_local_copy(&resolve_source("-owner/repo"), true).is_err());
+        assert!(prepare_local_copy(&resolve_source("-owner/repo"), false).is_err());
     }
 
     #[test]
-    fn prepare_local_copy_rejects_external_local_directory() {
+    fn prepare_local_copy_rejects_external_local_directory_when_confined() {
         let outside = std::env::temp_dir().join(format!(
             "bark_skill_ext_{}",
             uuid::Uuid::new_v4().simple()
@@ -334,7 +362,7 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("sample.md"), "# Secret\nSAMPLE_MARKER_TEXT\n").unwrap();
 
-        let err = prepare_local_copy(outside.to_str().unwrap()).unwrap_err().to_string();
+        let err = prepare_local_copy(outside.to_str().unwrap(), true).unwrap_err().to_string();
         assert!(
             err.contains("outside the allowed workspace") || err.contains("project root"),
             "expected confinement error for external dir, got: {err}"

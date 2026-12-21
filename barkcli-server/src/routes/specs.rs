@@ -414,7 +414,7 @@ pub(crate) async fn install_skills_handler(
     };
 
     let result = tokio::task::spawn_blocking(move || {
-        barkcli_core::skills::install::install_from_source(&source, dir.as_deref())
+        barkcli_core::skills::install::install_from_source_confined(&source, dir.as_deref())
     })
     .await
     .map_err(|e| ServerError::internal(e.to_string()))?
