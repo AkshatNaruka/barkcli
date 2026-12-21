@@ -59,20 +59,28 @@ pub struct InstallResult {
     pub updated: Vec<String>,   // ids whose content changed
 }
 
+fn is_remote_git_url(source: &str) -> bool {
+    source.starts_with("http://")
+        || source.starts_with("https://")
+        || source.starts_with("ssh://")
+        || source.starts_with("git@")
+}
+
 /// Install skills from `repo_ref`. With `dir`, only skills under that
 /// path in the source repo are considered.
 pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallResult> {
     let source = resolve_source(repo_ref);
-    let local = prepare_local_copy(&source)
-        .with_context(|| format!("preparing source '{}'", source))?;
+    let local = prepare_local_copy(&source)?;
     let rev = head_rev(&local).unwrap_or_else(|_| "local".into());
 
-    let mut skills_root = local.clone();
-    if let Some(sub) = dir {
-        skills_root = skills_root.join(sub);
-    }
-    if !skills_root.exists() {
-        anyhow::bail!("directory '{}' not found in source '{}'", skills_root.display(), source);
+    let skills_root = if let Some(sub) = dir {
+        crate::repo::safe_join(&local, sub, true)
+            .map_err(|_| anyhow!("skill directory is outside the allowed source directory"))?
+    } else {
+        local.clone()
+    };
+    if !skills_root.is_dir() {
+        anyhow::bail!("skill directory not found in source");
     }
 
     let dest_dir = crate::storage::board_dir::find_board_dir()?.join("skills");
@@ -81,7 +89,7 @@ pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallR
     let mut files: Vec<PathBuf> = Vec::new();
     collect_md(&skills_root, 0, &mut files);
     if files.is_empty() {
-        anyhow::bail!("no skill markdown files found in '{}' of '{}'", skills_root.display(), source);
+        anyhow::bail!("no skill markdown files found in source");
     }
 
     let previous = load()?;
@@ -109,7 +117,11 @@ pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallR
             SkillSource::Project,
         );
         // parse_skill already falls back to the file stem for the id.
-        if parsed.id.is_empty() {
+        if parsed.id.is_empty()
+            || parsed.id.contains('/')
+            || parsed.id.contains('\\')
+            || parsed.id.contains("..")
+        {
             continue;
         }
         let id = parsed.id;
@@ -149,13 +161,19 @@ pub fn install_from_source(repo_ref: &str, dir: Option<&str>) -> Result<InstallR
     Ok(res)
 }
 
-/// A shallow clone for remote sources; the path as-is for local dirs.
-/// Returns the local directory holding the skills.
+/// A shallow clone for remote sources; a workspace-confined canonical path for
+/// local dirs. Returns the local directory holding the skills.
 fn prepare_local_copy(source: &str) -> Result<PathBuf> {
     crate::util::git::validate_clone_source(source)?;
-    let p = Path::new(source);
-    if p.is_dir() {
-        return Ok(p.to_path_buf());
+    if !is_remote_git_url(source) {
+        let project_root = crate::storage::board_dir::find_project_root()
+            .context("project root is not accessible")?;
+        let confined = crate::repo::confine_path_in_root(&project_root, source, true)
+            .map_err(|_| anyhow!("local skill source path is outside the allowed workspace"))?;
+        if !confined.is_dir() {
+            anyhow::bail!("local skill source path is not a directory");
+        }
+        return Ok(confined);
     }
     let tmp = std::env::temp_dir().join(format!(
         "bark_skill_install_{}",
@@ -246,6 +264,9 @@ fn collect_md(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         Err(_) => return,
     };
     for entry in entries.flatten() {
+        if entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(true) {
+            continue;
+        }
         let p = entry.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name == ".git" || name == ".board" {
@@ -302,5 +323,22 @@ mod tests {
     fn resolve_source_does_not_rewrite_leading_hyphen_shorthand() {
         assert_eq!(resolve_source("-owner/repo"), "-owner/repo");
         assert!(prepare_local_copy(&resolve_source("-owner/repo")).is_err());
+    }
+
+    #[test]
+    fn prepare_local_copy_rejects_external_local_directory() {
+        let outside = std::env::temp_dir().join(format!(
+            "bark_skill_ext_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("sample.md"), "# Secret\nSAMPLE_MARKER_TEXT\n").unwrap();
+
+        let err = prepare_local_copy(outside.to_str().unwrap()).unwrap_err().to_string();
+        assert!(
+            err.contains("outside the allowed workspace") || err.contains("project root"),
+            "expected confinement error for external dir, got: {err}"
+        );
+        let _ = std::fs::remove_dir_all(outside);
     }
 }

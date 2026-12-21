@@ -275,7 +275,12 @@ pub(crate) async fn complete_task_handler(
         .join(format!("{}.json", board_name));
 
     // The test gate decides, not the caller's own tests_passed flag.
-    let gate_path = req.path.clone().map(std::path::PathBuf::from).unwrap_or_else(project_root_or_cwd);
+    let root = project_root_or_cwd();
+    let gate_path = match req.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(candidate) => barkcli_core::repo::validate_workspace_dir(&root, candidate)
+            .map_err(|e| ServerError::bad(e.to_string()))?,
+        None => std::fs::canonicalize(&root).unwrap_or(root),
+    };
     let command = req.command.clone();
     tokio::task::spawn_blocking(move || barkcli_core::agent::gate::completion_gate(&gate_path, command.as_deref()))
         .await
