@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   AssistantMessageCard,
   LiveAgentWorkingBubble,
@@ -226,5 +227,49 @@ describe("AssistantMessageCard & LiveAgentWorkingBubble", () => {
     expect(screen.getByText("All steps (1)")).toBeInTheDocument();
     fireEvent.click(screen.getByText("All steps (1)"));
     expect(screen.getByText("Compiling barkcli v0.1.0...")).toBeInTheDocument();
+  });
+
+  it("exposes activity rows with output as expandable buttons and leaves outputless rows non-interactive", async () => {
+    const user = userEvent.setup();
+    render(
+      <LiveAgentWorkingBubble
+        backend="claude"
+        statusText="Running checks"
+        elapsedSeconds={8}
+        recentActivities={[
+          {
+            id: "act-no-output",
+            label: "Inspecting workspace",
+            icon: "eye",
+            color: "text-sky-400",
+          },
+          {
+            id: "act-with-output",
+            label: "Run vitest",
+            icon: "terminal",
+            color: "text-warning",
+            command: "npm test",
+            output: "All 12 tests passed",
+          },
+        ]}
+      />
+    );
+
+    // Row without output must not be a button or create an empty tab stop
+    expect(screen.queryByRole("button", { name: /Inspecting workspace/i })).toBeNull();
+    expect(screen.getByText("Inspecting workspace").closest("button")).toBeNull();
+
+    // Row with output is a native button with aria-expanded toggling on Enter and Space
+    const activityBtn = screen.getByRole("button", { name: /Run vitest/i });
+    expect(activityBtn.tagName).toBe("BUTTON");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "false");
+
+    activityBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("live-output-preview")).toHaveTextContent("All 12 tests passed");
+
+    await user.keyboard(" ");
+    expect(activityBtn).toHaveAttribute("aria-expanded", "false");
   });
 });

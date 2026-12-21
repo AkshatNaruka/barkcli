@@ -62,7 +62,8 @@
     "package": "npm run vscode:prepublish && npx @vscode/vsce package",
     "watch:extension": "esbuild ./src/extension.ts --bundle --outfile=./dist/extension.js --external:vscode --format=cjs --platform=node --watch",
     "watch:webview": "esbuild ./src/webview/main.tsx --bundle --outfile=./dist/webview.js --jsx=automatic --watch",
-    "watch": "npm run build:webview:css && concurrently \"npm run watch:extension\" \"npm run watch:webview\""
+    "watch": "npm run build:webview:css && concurrently \"npm run watch:extension\" \"npm run watch:webview\"",
+    "test": "node --test test/boardEditor.test.mjs"
   },
   "devDependencies": {
     "@types/react": "^18.3.0",

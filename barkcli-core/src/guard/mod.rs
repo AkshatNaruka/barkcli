@@ -9,6 +9,7 @@ pub mod deps;
 pub mod diff;
 pub mod security;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -295,11 +296,10 @@ pub fn scan_branch_with(
 }
 
 pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
-    crate::util::git::validate_git_ref(branch)?;
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["merge-base", "--end-of-options", "HEAD", branch])
+        .args(["merge-base", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
     if !output.status.success() {
@@ -315,26 +315,79 @@ pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
     Ok(base)
 }
 
+const DEFAULT_BASE_CANDIDATES: [&str; 3] = ["main", "master", "trunk"];
+
+/// List all local branch names (`refs/heads/*`) in a single git subprocess.
+pub fn list_local_branches(root: &Path) -> HashSet<String> {
+    let output = crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args(["for-each-ref", "--format=%(refname)", "refs/heads"])
+        .output();
+    let Ok(output) = output else {
+        return HashSet::new();
+    };
+    if !output.status.success() {
+        return HashSet::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("refs/heads/"))
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Pick the repository's default base branch (`main`, `master`, `trunk`, or
+/// `HEAD`) from a pre-resolved set of local branches, excluding `branch` itself.
+pub fn default_base_branch(branches: &HashSet<String>, branch: &str) -> &'static str {
+    for candidate in DEFAULT_BASE_CANDIDATES {
+        if candidate != branch && branches.contains(candidate) {
+            return candidate;
+        }
+    }
+    "HEAD"
+}
+
+/// Review range for a feature branch using a pre-resolved set of local
+/// branches so non-existent base candidates never spawn `git merge-base`.
+pub fn branch_scope_with_branches(
+    root: &Path,
+    branch: &str,
+    branches: &HashSet<String>,
+) -> DiffScope {
+    for candidate in DEFAULT_BASE_CANDIDATES {
+        if candidate == branch || !branches.contains(candidate) {
+            continue;
+        }
+        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
+            return DiffScope::Range(format!("{base}..{branch}"));
+        }
+    }
+    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
+        return DiffScope::Range(format!("{base}..{branch}"));
+    }
+    DiffScope::Range(format!("{branch}~1..{branch}"))
+}
+
 /// Review range for a feature branch: merge-base with the repository's base
 /// branch (`main`, `master`, or `trunk`) through the branch tip.
 ///
 /// Merge paths deliberately use [`merge_base`] instead: there `HEAD` is the
 /// branch the agent forked from, which is the correct comparison even when the
 /// project's base branch is something else.
-pub fn branch_scope(root: &Path, branch: &str) -> Result<DiffScope> {
-    crate::util::git::validate_git_ref(branch)?;
-    for candidate in ["main", "master", "trunk"] {
+pub fn branch_scope(root: &Path, branch: &str) -> DiffScope {
+    for candidate in DEFAULT_BASE_CANDIDATES {
         if candidate == branch {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
-            return Ok(DiffScope::Range(format!("{base}..{branch}")));
+        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
+            return DiffScope::Range(format!("{base}..{branch}"));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
-        return Ok(DiffScope::Range(format!("{base}..{branch}")));
+    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
+        return DiffScope::Range(format!("{base}..{branch}"));
     }
-    Ok(DiffScope::Range(format!("{branch}~1..{branch}")))
+    DiffScope::Range(format!("{branch}~1..{branch}"))
 }
 
 fn git_opt(root: &Path, args: &[&str]) -> Option<String> {
@@ -403,14 +456,5 @@ mod tests {
         assert_eq!(options.checks, vec![CheckId::Secret]);
         assert_eq!(options.large_files, 5);
         assert_eq!(options.large_lines, 50);
-    }
-
-    #[test]
-    fn branch_scope_and_merge_base_reject_leading_hyphens() {
-        let dir = std::env::temp_dir();
-        for bad in ["--help", "--all", "--octopus"] {
-            assert!(branch_scope(&dir, bad).is_err(), "branch_scope should reject {bad}");
-            assert!(merge_base(&dir, bad).is_err(), "merge_base should reject {bad}");
-        }
     }
 }

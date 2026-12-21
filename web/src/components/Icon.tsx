@@ -43,6 +43,7 @@ import {
   List,
   ListFilter,
   ListTree,
+  Menu,
   MessageSquare,
   Mic,
   MicOff,
@@ -85,7 +86,7 @@ export type IconName =
   | "x" | "users" | "inbox" | "arrowUp" | "arrowFlat" | "arrowDown" | "arrowLeft"
   | "download" | "palette" | "eye" | "eyeOff" | "plus" | "stop" | "dots" | "grid" | "folder" | "filter" | "branch" | "pr" | "terminal" | "list" | "sliders" | "grip"
   | "play" | "wrap" | "globe" | "filePlus" | "checkSquare" | "folderPlus" | "key"
-  | "paperclip" | "mic" | "micOff" | "speaker" | "volumeX" | "image" | "file";
+  | "paperclip" | "mic" | "micOff" | "speaker" | "volumeX" | "image" | "file" | "menu";
 
 const GLYPHS: Record<IconName, LucideIcon> = {
   search: Search,
@@ -162,6 +163,7 @@ const GLYPHS: Record<IconName, LucideIcon> = {
   volumeX: VolumeX,
   image: LucideImage,
   file: FileText,
+  menu: Menu,
 };
 
 /**

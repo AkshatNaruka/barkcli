@@ -20,10 +20,16 @@ export function ProjectToolsSidebar({
   currentRoute,
   cardsCount = 0,
   agentsCount = 0,
+  variant = "sidebar",
+  id,
+  onSelect,
 }: {
   currentRoute: Route;
   cardsCount?: number;
   agentsCount?: number;
+  variant?: "sidebar" | "drawer";
+  id?: string;
+  onSelect?: () => void;
 }) {
   const [width, setWidth] = useState(() => {
     const saved = Number(readLocal("bark:project-tools-width"));
@@ -46,9 +52,16 @@ export function ProjectToolsSidebar({
     { route: "operations", label: "Operations", icon: "code" },
   ];
 
+  const isDrawer = variant === "drawer";
+
   return (
-    <nav className="project-tools-nav relative" aria-label="Project tools" style={{ width }}>
-      <p className="project-tools-nav-label">Project tools</p>
+    <nav
+      id={id}
+      className={`project-tools-nav relative ${isDrawer ? "is-drawer" : ""}`.trim()}
+      aria-label="Project tools"
+      style={isDrawer ? undefined : { width }}
+    >
+      {!isDrawer && <p className="project-tools-nav-label">Project tools</p>}
       {tools.map((tool) => {
         const active = currentRoute === tool.route;
         return (
@@ -57,7 +70,10 @@ export function ProjectToolsSidebar({
             type="button"
             aria-current={active ? "page" : undefined}
             className={`project-tools-item ${active ? "is-active" : ""}`}
-            onClick={() => navigate(tool.route)}
+            onClick={() => {
+              navigate(tool.route);
+              onSelect?.();
+            }}
           >
             <Icon name={tool.icon} size={14} />
             <span>{tool.label}</span>
@@ -65,14 +81,16 @@ export function ProjectToolsSidebar({
           </button>
         );
       })}
-      <PaneResizeHandle
-        label="Project tools sidebar width"
-        width={width}
-        min={160}
-        max={320}
-        onChange={handleWidthChange}
-        onReset={() => handleWidthChange(186)}
-      />
+      {!isDrawer && (
+        <PaneResizeHandle
+          label="Project tools sidebar width"
+          width={width}
+          min={160}
+          max={320}
+          onChange={handleWidthChange}
+          onReset={() => handleWidthChange(186)}
+        />
+      )}
     </nav>
   );
 }

@@ -199,60 +199,128 @@ pub(crate) fn project_board_files(root: &std::path::Path) -> Vec<(String, Board)
     boards
 }
 
+fn collect_project_roots() -> Vec<std::path::PathBuf> {
+    let current = project_root_or_cwd()
+        .canonicalize()
+        .unwrap_or_else(|_| project_root_or_cwd());
+    let mut roots = vec![current];
+    for root in read_desktop_recent_project_roots() {
+        let canonical = root.canonicalize().unwrap_or(root);
+        if !roots.iter().any(|known| known == &canonical) {
+            roots.push(canonical);
+        }
+    }
+    roots
+}
+
+fn count_board_review_cards(board: &Board, include_doing: bool) -> (usize, usize) {
+    let mut review = 0usize;
+    let mut doing = 0usize;
+    for card in &board.cards {
+        if card.column == "review" {
+            review += 1;
+        } else if include_doing && card.column == "doing" {
+            doing += 1;
+        }
+    }
+    (review, doing)
+}
+
+pub(crate) async fn review_count_handler(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ReviewQueueQuery>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    let payload = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        if query.all_projects.unwrap_or(false) {
+            let mut review = 0usize;
+            let mut doing = 0usize;
+            for root in collect_project_roots() {
+                for (_board_name, board) in project_board_files(&root) {
+                    let (r, d) = count_board_review_cards(&board, true);
+                    review += r;
+                    doing += d;
+                }
+            }
+            return Ok(serde_json::json!({
+                "count": review + doing,
+                "review": review,
+                "doing": doing,
+            }));
+        }
+
+        let board_name = resolve_board_name(&state, query.board)?;
+        let board = barkcli_core::storage::board_file::read_board(&board_name)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let include_doing = query.all.unwrap_or(false);
+        let (review, doing) = count_board_review_cards(&board, include_doing);
+        Ok(serde_json::json!({
+            "count": review + doing,
+            "review": review,
+            "doing": doing,
+        }))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("review count task failed: {e}")))??;
+
+    Ok(Json(payload))
+}
+
 pub(crate) async fn review_queue_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ReviewQueueQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    if query.all_projects.unwrap_or(false) {
-        let current = project_root_or_cwd()
-            .canonicalize()
-            .unwrap_or_else(|_| project_root_or_cwd());
-        let mut roots = vec![current];
-        for root in read_desktop_recent_project_roots() {
-            let canonical = root.canonicalize().unwrap_or(root);
-            if !roots.iter().any(|known| known == &canonical) {
-                roots.push(canonical);
-            }
-        }
-        let mut items: Vec<serde_json::Value> = Vec::new();
-        for root in roots {
-            let name = project_display_name(&root);
-            for (board_name, board) in project_board_files(&root) {
-                let Ok(queue) =
-                    barkcli_core::commands::review_queue::build_queue(&root, &board, &board_name, true)
-                else {
-                    continue;
-                };
-                for item in queue {
-                    let mut value = serde_json::to_value(&item).unwrap_or_default();
-                    if let Some(obj) = value.as_object_mut() {
-                        obj.insert("project_root".into(), serde_json::json!(root.display().to_string()));
-                        obj.insert("project_name".into(), serde_json::json!(name));
-                        obj.insert("board".into(), serde_json::json!(board_name));
+    let payload = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        if query.all_projects.unwrap_or(false) {
+            let mut items: Vec<serde_json::Value> = Vec::new();
+            for root in collect_project_roots() {
+                let name = project_display_name(&root);
+                for (board_name, board) in project_board_files(&root) {
+                    let Ok(queue) = barkcli_core::commands::review_queue::build_queue(
+                        &root,
+                        &board,
+                        &board_name,
+                        true,
+                    ) else {
+                        continue;
+                    };
+                    for item in queue {
+                        let mut value = serde_json::to_value(&item).unwrap_or_default();
+                        if let Some(obj) = value.as_object_mut() {
+                            obj.insert(
+                                "project_root".into(),
+                                serde_json::json!(root.display().to_string()),
+                            );
+                            obj.insert("project_name".into(), serde_json::json!(name));
+                            obj.insert("board".into(), serde_json::json!(board_name));
+                        }
+                        items.push(value);
                     }
-                    items.push(value);
                 }
             }
+            if let Some(limit) = query.limit {
+                items.truncate(limit);
+            }
+            return Ok(serde_json::json!({ "items": items }));
         }
+        let board_name = resolve_board_name(&state, query.board)?;
+        let board = barkcli_core::storage::board_file::read_board(&board_name)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let root = barkcli_core::storage::board_dir::find_project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let mut items = barkcli_core::commands::review_queue::build_queue(
+            &root,
+            &board,
+            &board_name,
+            query.all.unwrap_or(false),
+        )
+        .map_err(|e| ServerError::internal(e.to_string()))?;
         if let Some(limit) = query.limit {
             items.truncate(limit);
         }
-        return Ok(Json(serde_json::json!({ "items": items })));
-    }
-    let board_name = resolve_board_name(&state, query.board)?;
-    let board = barkcli_core::storage::board_file::read_board(&board_name)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let root = barkcli_core::storage::board_dir::find_project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let mut items = barkcli_core::commands::review_queue::build_queue(
-        &root,
-        &board,
-        &board_name,
-        query.all.unwrap_or(false),
-    )
-    .map_err(|e| ServerError::internal(e.to_string()))?;
-    if let Some(limit) = query.limit {
-        items.truncate(limit);
-    }
-    Ok(Json(serde_json::json!({ "items": items })))
+        Ok(serde_json::json!({ "items": items }))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("review queue task failed: {e}")))??;
+
+    Ok(Json(payload))
 }

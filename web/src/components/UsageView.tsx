@@ -493,6 +493,7 @@ export function UsageView({ embedded = false }: { embedded?: boolean } = {}) {
               <div className="flex items-center gap-2">
                 <Icon name="search" size={12} className="text-muted" />
                 <input
+                  aria-label="Filter models or providers"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Filter models or providers…"

@@ -149,6 +149,7 @@ function CommentComposer({
       </div>
       <textarea
         autoFocus={autoFocus}
+        aria-label={`Comment on ${label}`}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {

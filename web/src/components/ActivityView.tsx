@@ -134,6 +134,7 @@ export function ActivityView({ boardName }: { boardName: string | null }) {
             <div className="relative">
               <input
                 type="text"
+                aria-label="Search activity, agent, or card"
                 placeholder="Search activity, agent, or card..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

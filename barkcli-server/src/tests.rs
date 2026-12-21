@@ -531,6 +531,7 @@ fn trust_router(state: Arc<AppState>) -> Router {
         .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
         .route("/api/guard/scan", post(guard_scan_handler))
         .route("/api/review/queue", get(review_queue_handler))
+        .route("/api/review/count", get(review_count_handler))
         .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
         .with_state(state)
 }
@@ -576,6 +577,7 @@ async fn receipt_routes_require_auth() {
         ("POST", "/api/receipts/rcpt_deadbeef0000/verify"),
         ("POST", "/api/guard/scan"),
         ("GET", "/api/review/queue"),
+        ("GET", "/api/review/count"),
     ] {
         let app = trust_router(test_state(Some("secret")));
         let request = if method == "POST" {
@@ -651,6 +653,104 @@ cards:
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["card_id"], "card-1");
     assert_eq!(items[0]["column"], "review");
+}
+
+#[tokio::test]
+async fn review_count_matches_review_queue_for_board_and_all_projects() {
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("work.board"),
+        r#"title: work
+columns:
+- id: todo
+  name: Todo
+- id: doing
+  name: Doing
+- id: review
+  name: Review
+- id: done
+  name: Done
+cards:
+- id: card-todo
+  title: Todo card
+  column: todo
+- id: card-doing
+  title: Doing card
+  column: doing
+- id: card-review-1
+  title: Review card 1
+  column: review
+- id: card-review-2
+  title: Review card 2
+  column: review
+- id: card-done
+  title: Done card
+  column: done
+"#,
+    )
+    .unwrap();
+
+    // Single board (review only)
+    let app = trust_router(test_state(None));
+    let count_res = app
+        .clone()
+        .oneshot(get_request("/api/review/count?board=work"))
+        .await
+        .unwrap();
+    assert_eq!(count_res.status(), StatusCode::OK);
+    let count_val = json_body(count_res).await;
+    let queue_res = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=work"))
+        .await
+        .unwrap();
+    let queue_val = json_body(queue_res).await;
+    assert_eq!(count_val["count"], 2);
+    assert_eq!(count_val["review"], 2);
+    assert_eq!(count_val["doing"], 0);
+    assert_eq!(
+        count_val["count"].as_u64().unwrap() as usize,
+        queue_val["items"].as_array().unwrap().len()
+    );
+
+    // Single board with all=true (review + doing)
+    let count_all_res = app
+        .clone()
+        .oneshot(get_request("/api/review/count?board=work&all=true"))
+        .await
+        .unwrap();
+    let count_all_val = json_body(count_all_res).await;
+    let queue_all_res = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=work&all=true"))
+        .await
+        .unwrap();
+    let queue_all_val = json_body(queue_all_res).await;
+    assert_eq!(count_all_val["count"], 3);
+    assert_eq!(count_all_val["review"], 2);
+    assert_eq!(count_all_val["doing"], 1);
+    assert_eq!(
+        count_all_val["count"].as_u64().unwrap() as usize,
+        queue_all_val["items"].as_array().unwrap().len()
+    );
+
+    // Cross-project count matches cross-project queue total
+    let count_proj_res = app
+        .clone()
+        .oneshot(get_request("/api/review/count?all_projects=true"))
+        .await
+        .unwrap();
+    assert_eq!(count_proj_res.status(), StatusCode::OK);
+    let count_proj_val = json_body(count_proj_res).await;
+    let queue_proj_res = app
+        .oneshot(get_request("/api/review/queue?all_projects=true"))
+        .await
+        .unwrap();
+    let queue_proj_val = json_body(queue_proj_res).await;
+    assert_eq!(
+        count_proj_val["count"].as_u64().unwrap() as usize,
+        queue_proj_val["items"].as_array().unwrap().len()
+    );
 }
 
 fn project_router(state: Arc<AppState>) -> Router {

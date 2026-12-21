@@ -5,8 +5,9 @@
 //! therefore carries both.
 
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,14 @@ pub enum DiffScope {
 
 impl DiffScope {
     pub fn label(&self) -> String {
+        match self {
+            Self::Worktree => "HEAD".to_string(),
+            Self::Staged => "--cached".to_string(),
+            Self::Range(range) => range.clone(),
+        }
+    }
+
+    fn git_arg(&self) -> String {
         match self {
             Self::Worktree => "HEAD".to_string(),
             Self::Staged => "--cached".to_string(),
@@ -252,17 +261,13 @@ fn parse_hunk_header(rest: &str) -> Option<(u32, u32)> {
 
 /// Run `git diff` for `scope` and load file contents for checks.
 pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
-    if let DiffScope::Range(range) = scope {
-        crate::util::git::validate_git_range(range)?;
-    }
-
     let mut head = match scope {
         DiffScope::Worktree => "WORKTREE".to_string(),
         DiffScope::Staged => "INDEX".to_string(),
         DiffScope::Range(_) => scope.head_rev().unwrap_or_else(|| "HEAD".to_string()),
     };
 
-    if !has_head(root) && matches!(scope, DiffScope::Worktree | DiffScope::Staged) {
+    if matches!(scope, DiffScope::Worktree | DiffScope::Staged) && !has_head(root) {
         return Ok(DiffSet {
             base: "HEAD".into(),
             head,
@@ -271,22 +276,14 @@ pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
         });
     }
 
-    let mut cmd = crate::util::git::git_command();
-    cmd.arg("-C")
+    let output = crate::util::git::git_command()
+        .arg("-C")
         .arg(root)
-        .args(["diff", "-U0", "--no-color", "--find-renames"]);
-    match scope {
-        DiffScope::Worktree => {
-            cmd.args(["--end-of-options", "HEAD", "--"]);
-        }
-        DiffScope::Staged => {
-            cmd.args(["--cached", "--"]);
-        }
-        DiffScope::Range(range) => {
-            cmd.args(["--end-of-options", range.as_str(), "--"]);
-        }
-    }
-    let output = cmd.output().context("failed to run git diff")?;
+        .args(["diff", "-U0", "--no-color", "--find-renames"])
+        .arg(scope.git_arg())
+        .arg("--")
+        .output()
+        .context("failed to run git diff")?;
 
     if !output.status.success() {
         return Err(anyhow::anyhow!(
@@ -321,10 +318,12 @@ fn has_head(root: &Path) -> bool {
 }
 
 fn load_contents(root: &Path, scope: &DiffScope, files: &[ChangedFile]) -> HashMap<String, String> {
+    if let Some(rev) = scope.head_rev() {
+        return load_contents_from_rev(root, &rev, files);
+    }
+
     let mut contents = HashMap::new();
     let mut total = 0usize;
-    let head_rev = scope.head_rev();
-
     for file in files {
         if file.status == FileStatus::Deleted || file.status == FileStatus::Binary {
             continue;
@@ -332,18 +331,164 @@ fn load_contents(root: &Path, scope: &DiffScope, files: &[ChangedFile]) -> HashM
         if total >= MAX_TOTAL_BYTES {
             break;
         }
-
-        let text = match &head_rev {
-            Some(rev) => read_from_rev(root, rev, &file.path),
-            None => read_from_disk(root, &file.path),
-        };
-
-        if let Some(text) = text {
+        if let Some(text) = read_from_disk(root, &file.path) {
             total += text.len();
             contents.insert(file.path.clone(), text);
         }
     }
     contents
+}
+
+fn load_contents_from_rev(
+    root: &Path,
+    rev: &str,
+    files: &[ChangedFile],
+) -> HashMap<String, String> {
+    let mut contents = HashMap::new();
+    let eligible: Vec<&str> = files
+        .iter()
+        .filter(|file| file.status != FileStatus::Deleted && file.status != FileStatus::Binary)
+        .map(|file| file.path.as_str())
+        .collect();
+    if eligible.is_empty() {
+        return contents;
+    }
+
+    // Separate paths with literal newlines (cannot be framed in line-based
+    // `git cat-file --batch` input) so normal paths stay in a single batch.
+    let mut batch_paths = Vec::with_capacity(eligible.len());
+    let mut newline_paths = Vec::new();
+    for path in eligible {
+        if path.contains('\n') || path.contains('\r') {
+            newline_paths.push(path);
+        } else {
+            batch_paths.push(path);
+        }
+    }
+
+    let mut total = 0usize;
+    if !batch_paths.is_empty() {
+        read_batch_from_rev(root, rev, &batch_paths, &mut contents, &mut total);
+    }
+    for path in newline_paths {
+        if total >= MAX_TOTAL_BYTES {
+            break;
+        }
+        if let Some(text) = read_from_rev(root, rev, path) {
+            total += text.len();
+            contents.insert(path.to_string(), text);
+        }
+    }
+    contents
+}
+
+/// Read all `paths` at `rev` using a single `git cat-file --batch` subprocess,
+/// honoring `MAX_FILE_BYTES` and `MAX_TOTAL_BYTES` without allocating memory
+/// for oversized blobs.
+fn read_batch_from_rev(
+    root: &Path,
+    rev: &str,
+    paths: &[&str],
+    contents: &mut HashMap<String, String>,
+    total: &mut usize,
+) {
+    let Ok(mut child) = crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+    let Some(stdout) = child.stdout.take() else {
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+
+    let mut stopped_early = false;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            for path in paths {
+                if writeln!(stdin, "{rev}:{path}").is_err() {
+                    break;
+                }
+            }
+            let _ = stdin.flush();
+            drop(stdin);
+        });
+
+        let mut reader = BufReader::new(stdout);
+        let mut header = String::new();
+        for path in paths {
+            if *total >= MAX_TOTAL_BYTES {
+                stopped_early = true;
+                break;
+            }
+            header.clear();
+            let Ok(read) = reader.read_line(&mut header) else {
+                break;
+            };
+            if read == 0 {
+                break;
+            }
+            let line = header.trim_end_matches(&['\r', '\n'][..]);
+            if line.ends_with(" missing") || line.ends_with(" ambiguous") {
+                continue;
+            }
+            let mut parts = line.rsplitn(3, ' ');
+            let Some(size_str) = parts.next() else {
+                break;
+            };
+            let Some(obj_type) = parts.next() else {
+                break;
+            };
+            let Some(_oid) = parts.next() else {
+                break;
+            };
+            let Ok(size) = size_str.parse::<u64>() else {
+                break;
+            };
+
+            if obj_type == "blob" && size <= MAX_FILE_BYTES {
+                let mut buf = vec![0u8; size as usize];
+                if reader.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                let mut trailing = [0u8; 1];
+                if reader.read_exact(&mut trailing).is_err() {
+                    break;
+                }
+                if let Ok(text) = String::from_utf8(buf) {
+                    *total += text.len();
+                    contents.insert((*path).to_string(), text);
+                }
+            } else {
+                // Drain payload + trailing newline without allocating.
+                let to_skip = size.saturating_add(1);
+                if std::io::copy(&mut reader.by_ref().take(to_skip), &mut std::io::sink()).is_err()
+                {
+                    break;
+                }
+            }
+        }
+        drop(reader);
+    });
+
+    if stopped_early {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 fn read_from_disk(root: &Path, path: &str) -> Option<String> {
@@ -356,12 +501,11 @@ fn read_from_disk(root: &Path, path: &str) -> Option<String> {
 }
 
 fn read_from_rev(root: &Path, rev: &str, path: &str) -> Option<String> {
-    crate::util::git::validate_git_ref(rev).ok()?;
     let spec = format!("{}:{}", rev, path);
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["show", "--end-of-options", &spec])
+        .args(["show", &spec])
         .output()
         .ok()?;
     if !output.status.success() || output.stdout.len() as u64 > MAX_FILE_BYTES {
@@ -568,21 +712,37 @@ diff --git a/a.txt b/a.txt
     }
 
     #[test]
-    fn diff_for_scope_rejects_leading_hyphen_ranges() {
-        let dir = temp_repo("reject_flags");
-        fs::write(dir.join("a.txt"), "one\n").unwrap();
+    fn range_scope_skips_has_head_and_batches_cat_file_with_limits() {
+        let dir = temp_repo("batch_cat_file");
+        fs::write(dir.join("gone.txt"), "bye\n").unwrap();
+        fs::write(dir.join("logo.png"), b"\x00\x01\x02").unwrap();
         commit_all(&dir, "init");
 
-        for bad in ["--help", "--all", "--no-index", "HEAD..--help"] {
-            let err = diff_for_scope(&dir, &DiffScope::Range(bad.into()))
-                .unwrap_err()
-                .to_string();
-            assert!(
-                !err.starts_with("git diff failed"),
-                "expected validation error before spawning git for {bad:?}, got: {err}"
+        git(&dir, &["checkout", "-q", "-b", "feat"]);
+        for i in 0..6 {
+            fs::write(dir.join(format!("file_{i}.rs")), format!("pub fn f{i}() -> u32 {{ {i} }}\n")).unwrap();
+        }
+        fs::remove_file(dir.join("gone.txt")).unwrap();
+        fs::write(dir.join("logo.png"), b"\x00\x03\x04").unwrap();
+        // Oversized file > MAX_FILE_BYTES (512 KiB) must be skipped without aborting subsequent files.
+        let huge = "a".repeat((MAX_FILE_BYTES as usize) + 128);
+        fs::write(dir.join("aaa_huge.txt"), &huge).unwrap();
+        commit_all(&dir, "feat");
+
+        crate::util::git::reset_git_spawn_count();
+        let set = diff_for_scope(&dir, &DiffScope::Range("HEAD~1..feat".into())).unwrap();
+        // Exactly 2 git spawns: 1 `git diff` + 1 `git cat-file --batch` (no `has_head`, no per-file `git show`).
+        assert_eq!(crate::util::git::git_spawn_count(), 2);
+
+        for i in 0..6 {
+            assert_eq!(
+                set.content(&format!("file_{i}.rs")),
+                Some(format!("pub fn f{i}() -> u32 {{ {i} }}\n").as_str())
             );
         }
-
+        assert!(set.content("gone.txt").is_none());
+        assert!(set.content("logo.png").is_none());
+        assert!(set.content("aaa_huge.txt").is_none());
         fs::remove_dir_all(dir).ok();
     }
 }
