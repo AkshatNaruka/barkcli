@@ -6,7 +6,7 @@ use anyhow::{bail, Result};
 
 use crate::hooks::{HookContext, HookEvent, HookRunner};
 use crate::policy::Policy;
-use crate::sandbox::{SandboxPlan, SandboxBackend};
+use crate::sandbox::SandboxPlan;
 
 const HELP: &str = "\
 barkcli sandbox — Phase 1 pre-execution security
@@ -57,13 +57,13 @@ pub fn run(args: &[String]) -> Result<()> {
         },
         "argv" => {
             let command: Vec<String> = args.iter().skip(1).cloned().collect();
-            let plan = SandboxPlan::from_env(policy.readonly_paths);
-            match plan.command_argv(&command) {
+            if command.is_empty() {
+                bail!("usage: barkcli sandbox argv <command> [args...]");
+            }
+            let plan = SandboxPlan::from_env(&root, policy.readonly_paths);
+            match plan.command_argv(&command)? {
                 Some(argv) => println!("{}", serde_json::to_string(&argv)?),
-                None => println!(
-                    "[] // sandbox disabled (backend {:?})",
-                    SandboxBackend::detect()
-                ),
+                None => println!("[] // sandbox disabled (backend {:?})", plan.backend),
             }
         }
         other => bail!("unknown sandbox subcommand '{}'", other),
