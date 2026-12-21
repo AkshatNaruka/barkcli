@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-export function AccessibleDialog({ label, onClose, children, className = "" }: { label: string; onClose: () => void; children: React.ReactNode; className?: string }) {
+export function AccessibleDialog({ label, onClose, children, className = "", scrimClassName = "" }: { label: string; onClose: () => void; children: React.ReactNode; className?: string; scrimClassName?: string }) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
@@ -25,5 +25,5 @@ export function AccessibleDialog({ label, onClose, children, className = "" }: {
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("keydown", key); saved.forEach(([element, wasInert]) => { if (!wasInert) element.removeAttribute("inert"); }); if (previous?.isConnected) previous.focus(); };
   }, []);
-  return createPortal(<div className="bark-dialog-scrim" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><div ref={dialog} className={`bark-dialog ${className}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>{children}</div></div>, document.body);
+  return createPortal(<div className={`bark-dialog-scrim ${scrimClassName}`.trim()} onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><div ref={dialog} className={`bark-dialog ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>{children}</div></div>, document.body);
 }

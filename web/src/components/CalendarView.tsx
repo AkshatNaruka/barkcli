@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { Board as BoardType, Card, Sprint } from "../lib/types";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 
 interface Props {
   board: BoardType;
@@ -219,27 +220,36 @@ export function CalendarView({ board, sprints, onEditCard, onAddCard }: Props) {
             return (
               <div
                 key={i}
-                onClick={() => onAddCard(dateStr)}
-                className={`min-h-[90px] border rounded p-1 cursor-pointer transition-colors ${
+                className={`min-h-[90px] border rounded p-1 transition-colors ${
                   isToday
                     ? "bg-accent-soft border-accent"
                     : hasOverdue
                       ? "bg-danger-soft border-danger/30 hover:border-danger"
                       : "bg-surface border-border hover:border-border-strong"
                 }`}
-                title="Click to add a card on this date"
               >
-                <div className={`text-xs mb-1 inline-flex items-center gap-1 ${isToday ? "text-accent font-bold" : hasOverdue ? "text-danger font-semibold" : "text-muted"}`}>
-                  {day}
-                  {hasOverdue && <Icon name="warn" size={11} />}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onAddCard(dateStr)}
+                  aria-label={`Add card on ${dateStr}`}
+                  title={`Add card on ${dateStr}`}
+                  className={`w-full text-left text-xs mb-1 inline-flex items-center justify-between gap-1 rounded px-1 py-0.5 cursor-pointer bg-transparent border-0 font-[inherit] hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 transition-colors ${
+                    isToday ? "text-accent font-bold" : hasOverdue ? "text-danger font-semibold" : "text-muted hover:text-text"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    {day}
+                    {hasOverdue && <Icon name="warn" size={11} />}
+                  </span>
+                </button>
                 {visible.map((c) => (
                   <CardChip key={c.id} card={c} todayStr={todayStr} sprints={sprints} onEditCard={onEditCard} />
                 ))}
                 {more > 0 && (
                   <button
-                    onClick={(e) => { e.stopPropagation(); setDayModal(dateStr); }}
-                    className="block w-full text-left text-[10px] text-muted hover:text-accent pl-1.5 py-0.5 transition-colors"
+                    type="button"
+                    onClick={() => setDayModal(dateStr)}
+                    className="block w-full text-left text-[10px] text-muted hover:text-accent pl-1.5 py-0.5 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                   >
                     +{more} more
                   </button>
@@ -294,7 +304,7 @@ export function CalendarView({ board, sprints, onEditCard, onAddCard }: Props) {
           <div className="bg-card rounded-xl shadow-[var(--shadow)] w-full max-w-md mx-4 max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-4 py-3 border-b border-border">
               <h3 className="font-semibold text-text">{dayModal}</h3>
-              <button onClick={() => setDayModal(null)} className="text-muted hover:text-text" title="Close"><Icon name="x" size={13} /></button>
+              <IconButton label="Close" onClick={() => setDayModal(null)} className="text-muted hover:text-text"><Icon name="x" size={13} /></IconButton>
             </div>
             <div className="p-4 space-y-2">
               {modalCards.length === 0 ? (
@@ -340,8 +350,9 @@ function CardChip({ card, todayStr, sprints, onEditCard }: { card: Card; todaySt
   const color = sprintColor(sprintNameOf(card), sprints);
   return (
     <button
-      onClick={(e) => { e.stopPropagation(); onEditCard(card); }}
-      className={`block w-full text-left text-[10px] font-medium rounded px-1.5 py-0.5 mb-0.5 truncate transition-colors border border-transparent ${
+      type="button"
+      onClick={() => onEditCard(card)}
+      className={`block w-full text-left text-[10px] font-medium rounded px-1.5 py-0.5 mb-0.5 truncate transition-colors border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
         done ? "text-muted line-through opacity-60" : overdue ? "text-danger" : "text-text"
       } hover:border-border-strong`}
       title={`${card.title}${card.remind_at ? " · reminder " + card.remind_at : ""}`}

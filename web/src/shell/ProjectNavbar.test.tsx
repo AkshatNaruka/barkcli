@@ -1,9 +1,11 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ProjectNavbar } from "./ProjectNavbar";
 
-vi.mock("../lib/hashnav", () => ({ navigate: vi.fn() }));
+const navigateMock = vi.fn();
+vi.mock("../lib/hashnav", () => ({ navigate: (...args: unknown[]) => navigateMock(...args) }));
 vi.mock("../lib/api", () => ({
   openInEditor: vi.fn(async () => true),
   fetchReviewQueue: vi.fn(async () => ({ items: [] })),
@@ -22,6 +24,28 @@ vi.mock("../lib/desktop", () => ({
   currentProject: vi.fn(async () => null),
   recentProjects: vi.fn(async () => []),
 }));
+
+function mockNarrowViewport(matches: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+  delete (window as { matchMedia?: unknown }).matchMedia;
+});
 
 const base = {
   projectName: "barkcli",
@@ -62,8 +86,39 @@ describe("ProjectNavbar scope", () => {
     expect(screen.getByTitle("Switch project (⌘1…)")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Project tools" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Global navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open project tools" })).not.toBeInTheDocument();
     // Project tools still own their git/editor affordances.
     expect(screen.getByTitle(/Git branch:/)).toBeInTheDocument();
     expect(screen.getByText("Open in VS Code")).toBeInTheDocument();
+  });
+
+  it("opens Project tools in an AccessibleDialog drawer below 768px and restores focus on Escape", async () => {
+    mockNarrowViewport(true);
+    const user = userEvent.setup();
+
+    render(<ProjectNavbar {...base} currentRoute="board" scope="project" cardsCount={5} agentsCount={2} />);
+
+    const trigger = screen.getByRole("button", { name: "Open project tools" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-controls", "project-tools-drawer");
+
+    await user.click(trigger);
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const dialog = screen.getByRole("dialog", { name: "Project tools" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const nav = within(dialog).getByRole("navigation", { name: "Project tools" });
+    expect(within(nav).getAllByRole("button")).toHaveLength(7);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Project tools" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Selecting a tool closes the drawer and navigates
+    await user.click(trigger);
+    await user.click(within(screen.getByRole("dialog", { name: "Project tools" })).getByRole("button", { name: /Skills/ }));
+    expect(navigateMock).toHaveBeenCalledWith("skills");
+    expect(screen.queryByRole("dialog", { name: "Project tools" })).not.toBeInTheDocument();
   });
 });

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Icon } from "./Icon";
+import { InteractiveRow } from "./InteractiveRow";
 import { ProjectAvatar } from "./ProjectAvatar";
 import { ProjectSourcesModal } from "./ProjectSourcesModal";
 import {
@@ -99,9 +100,13 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
       {/* Breadcrumb Header */}
       <header className="flex items-center justify-between px-6 py-4 border-b border-border">
         <div className="flex items-center gap-2 text-[14px]">
-          <span className="text-muted-dim hover:text-text cursor-pointer transition-colors" onClick={() => setSelectedProject(null)}>
+          <button
+            type="button"
+            className="text-muted-dim hover:text-text cursor-pointer transition-colors rounded bg-transparent border-0 p-0 font-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+            onClick={() => setSelectedProject(null)}
+          >
             Settings
-          </span>
+          </button>
           <span className="text-muted-dim">/</span>
           <span className="font-semibold text-text">Projects</span>
           {selectedProject && (
@@ -221,6 +226,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
               <span>Applying settings for</span>
               <div className="relative inline-block">
                 <select
+                  aria-label="Project scope"
                   value={projectScope}
                   onChange={(e) => setProjectScope(e.target.value)}
                   className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus:outline-none"
@@ -235,6 +241,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
               <span>across</span>
               <div className="relative inline-block">
                 <select
+                  aria-label="Environment scope"
                   value={envScope}
                   onChange={(e) => setEnvScope(e.target.value)}
                   className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus:outline-none"
@@ -267,8 +274,9 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
             {/* Project Cards Container */}
             <div className="bg-[#101014] border border-[#27272a] rounded-xl overflow-hidden divide-y divide-[#1e1e24] shadow-sm">
               {projects.map((proj) => (
-                <div
+                <InteractiveRow
                   key={proj.path || proj.name}
+                  interactive={!proj.isScratch}
                   onClick={() => handleSelectProject(proj)}
                   className={`w-full flex items-center justify-between px-4 py-3 text-left transition-colors ${
                     proj.isScratch ? "cursor-default" : "hover:bg-[#16161c] cursor-pointer"
@@ -288,7 +296,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
                   {!proj.isScratch && (
                     <Icon name="chevR" size={14} className="text-muted-dim shrink-0 ml-3" />
                   )}
-                </div>
+                </InteractiveRow>
               ))}
             </div>
           </>

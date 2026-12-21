@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
+import { IconButton } from "./IconButton";
 import { agentColor } from "../lib/agents";
 import { isReplayMode, restartReplay } from "../lib/replay";
 import { cardPlanAndRun } from "../lib/api";
@@ -334,17 +335,16 @@ function WorkerRow({
             {worker.title}
           </span>
           {canStop && worker.session && (
-            <button
-              type="button"
+            <IconButton
+              label="Stop this attempt"
               onClick={(e) => {
                 e.stopPropagation();
                 onStop(worker.session!);
               }}
-              title="Stop this attempt"
               className="ml-auto p-0.5 rounded text-muted/70 hover:text-danger hover:bg-danger/10 transition-colors"
             >
               <Icon name="stop" size={10} />
-            </button>
+            </IconButton>
           )}
           <span className={`${canStop ? "" : "ml-auto"} text-[8.5px] font-mono text-muted/80 uppercase shrink-0`}>
             {worker.backend}
@@ -607,6 +607,7 @@ function RegisterAgentModal({
             <span className="block text-[9px] uppercase tracking-[0.14em] text-muted mb-1">Role</span>
             <div className="relative">
               <QuietSelect
+                aria-label="Role"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 className={`${field} appearance-none cursor-pointer pr-8`}

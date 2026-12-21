@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import type { MemoryEntry, ProjectFact, MemoryTier } from "../lib/types";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { fetchMemory, addMemory, deleteMemory, fetchMemoryStats, addFact, fetchFacts, ingestMemory, consolidateMemory } from "../lib/api";
 import { QuietSelect } from "./QuietSelect";
 
@@ -196,6 +197,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
             <div className="relative flex-1">
               <input
                 type="text"
+                aria-label="Search memories"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search memories..."
@@ -206,6 +208,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
               </span>
             </div>
             <QuietSelect
+              aria-label="Filter by memory tier"
               value={filterTier}
               onChange={e => setFilterTier(e.target.value)}
               className="bg-card border border-border rounded-lg px-3 py-2 text-sm text-text focus:outline-none focus:ring-1 focus:ring-accent"
@@ -221,6 +224,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
           {/* Add Memory */}
           <div className="bg-surface border border-border rounded-lg p-3 shrink-0">
             <textarea
+              aria-label="Memory content"
               value={newContent}
               onChange={e => setNewContent(e.target.value)}
               placeholder="Add a memory to preserve cross-session context..."
@@ -229,6 +233,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
             />
             <div className="flex items-center gap-2 mt-2">
               <QuietSelect
+                aria-label="Memory tier"
                 value={newTier}
                 onChange={e => setNewTier(e.target.value as MemoryTier)}
                 className="bg-card border border-border rounded px-2 py-1 text-xs text-text"
@@ -240,6 +245,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
               </QuietSelect>
               <input
                 type="text"
+                aria-label="Memory tags"
                 value={newTags}
                 onChange={e => setNewTags(e.target.value)}
                 placeholder="tags (comma-separated)"
@@ -273,13 +279,13 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
                 <div key={m.id} className="bg-surface border border-border rounded-lg p-3 group hover:border-border-strong transition-colors">
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-sm text-text flex-1 whitespace-pre-wrap">{m.content}</p>
-                    <button
+                    <IconButton
+                      label="Delete memory"
                       onClick={() => handleDelete(m.id)}
                       className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 transition-opacity p-1"
-                      title="Delete memory"
                     >
                       <Icon name="x" size={13} />
-                    </button>
+                    </IconButton>
                   </div>
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
                     <span className="inline-flex items-center gap-1 text-[10px] text-muted bg-card px-1.5 py-0.5 rounded border border-border">
@@ -318,6 +324,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
               <div className="relative flex-1">
                 <input
                   type="text"
+                  aria-label="Search project facts"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search project facts..."
@@ -372,6 +379,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
                 <span className="text-[11px] text-muted">Injects into compiler context pack</span>
               </div>
               <textarea
+                aria-label="Project fact"
                 value={factText}
                 onChange={e => setFactText(e.target.value)}
                 placeholder="Project fact (e.g. 'All API routes require authentication header except /api/ping')"
@@ -382,6 +390,7 @@ export function MemoryView({ boardName }: { boardName: string | null }) {
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-muted">Category:</span>
                   <QuietSelect
+                    aria-label="Fact category"
                     value={factCategory}
                     onChange={e => setFactCategory(e.target.value)}
                     className="bg-card border border-border rounded px-2 py-1 text-xs text-text capitalize"

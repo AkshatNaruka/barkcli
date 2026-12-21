@@ -3,6 +3,7 @@ import { fetchPullRequestDetail } from "../lib/api";
 import type { PullRequestDetail, PullRequestItem } from "../lib/types";
 import { UnifiedDiff } from "../components/UnifiedDiff";
 import { Icon } from "../components/Icon";
+import { InteractiveRow } from "../components/InteractiveRow";
 import { Tab, TabList } from "../components/TabList";
 
 function ago(iso?: string): string {
@@ -269,7 +270,7 @@ export function PullRequestDetailView({
                 {detail.files.length > 0 ? (
                   <div className="pr-file-list">
                     {detail.files.map((file) => (
-                      <div
+                      <InteractiveRow
                         key={file.path}
                         className="pr-file-row"
                         onClick={() => {
@@ -292,7 +293,7 @@ export function PullRequestDetailView({
                           <span className="review-stat-del">−{file.deletions}</span>
                           <Icon name="chevR" size={12} className="text-muted" />
                         </div>
-                      </div>
+                      </InteractiveRow>
                     ))}
                   </div>
                 ) : (

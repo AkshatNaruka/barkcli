@@ -60,6 +60,11 @@ pub fn read_commits(
     since: Option<&str>,
     max: usize,
 ) -> Result<Vec<RawCommit>> {
+    crate::util::git::validate_git_ref(branch)?;
+    if let Some(sha) = since {
+        crate::util::git::validate_git_sha(sha)?;
+    }
+
     // Two-pass approach: first get basic commit info (no body), then fetch body+trailers per commit.
     // This avoids separator issues with newlines in commit messages.
 
@@ -67,7 +72,7 @@ pub fn read_commits(
     let mut cmd = crate::util::git::git_command();
     cmd.arg("-C")
         .arg(root)
-        .args(["log", "--format=%H\t%P\t%s\t%an\t%ae\t%aI"])
+        .args(["log", "--format=%H\t%P\t%s\t%an\t%ae\t%aI", "--end-of-options"])
         .arg(branch);
 
     if let Some(sha) = since {
@@ -360,10 +365,13 @@ fn parse_lines(output: std::io::Result<std::process::Output>) -> Vec<String> {
 
 /// Check if a SHA exists in the repository.
 pub fn commit_exists(root: &Path, sha: &str) -> bool {
+    if crate::util::git::validate_git_sha(sha).is_err() {
+        return false;
+    }
     crate::util::git::git_command()
         .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["cat-file", "-e", &format!("{}^{{commit}}", sha)])
+        .arg(root.to_str().unwrap_or("."))
+        .args(["cat-file", "-e", "--end-of-options", &format!("{}^{{commit}}", sha)])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -460,32 +468,36 @@ pub fn remap_sha_by_metadata(
 
 /// Get the diff for a commit (used for LLM input, with redaction applied
 /// by the caller).
-pub fn commit_diff(root: &Path, sha: &str) -> String {
+pub fn commit_diff(root: &Path, sha: &str) -> Result<String> {
+    crate::util::git::validate_git_sha(sha)?;
     let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
             "diff",
+            "--end-of-options",
             &format!("{0}^..{1}", sha, sha),
+            "--",
         ])
         .output();
-    match output {
+    Ok(match output {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
         _ => String::new(),
-    }
+    })
 }
 
 /// Get the full commit message (subject + body) for a commit.
-pub fn commit_message(root: &Path, sha: &str) -> String {
+pub fn commit_message(root: &Path, sha: &str) -> Result<String> {
+    crate::util::git::validate_git_sha(sha)?;
     let output = crate::util::git::git_command()
         .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["log", "-1", "--format=%B", sha])
+        .arg(root.to_str().unwrap_or("."))
+        .args(["log", "-1", "--format=%B", "--end-of-options", sha])
         .output();
-    match output {
+    Ok(match output {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
         _ => String::new(),
-    }
+    })
 }
 
 /// Collect all unique authors across a set of commits.
@@ -639,6 +651,22 @@ mod tests {
         let dir = tmp_repo();
         let branch = current_branch(&dir);
         assert_eq!(branch, "main");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_history_wrappers_reject_leading_hyphens() {
+        let dir = tmp_repo();
+        commit_file(&dir, "a.rs", "fn a() {}", "feat: init");
+
+        for bad in ["--help", "--all"] {
+            assert!(read_commits(&dir, bad, None, 10).is_err());
+            assert!(read_commits(&dir, "main", Some(bad), 10).is_err());
+            assert!(!commit_exists(&dir, bad));
+            assert!(commit_diff(&dir, bad).is_err());
+            assert!(commit_message(&dir, bad).is_err());
+        }
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

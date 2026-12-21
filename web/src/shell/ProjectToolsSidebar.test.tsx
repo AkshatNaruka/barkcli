@@ -31,4 +31,19 @@ describe("ProjectToolsSidebar", () => {
     await user.click(screen.getByRole("button", { name: /Agents/ }));
     expect(navigate).toHaveBeenCalledWith("agents");
   });
+
+  it("omits inline width and resize handle in drawer variant and calls onSelect", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<ProjectToolsSidebar currentRoute="board" variant="drawer" id="project-tools-drawer" onSelect={onSelect} />);
+
+    const nav = screen.getByRole("navigation", { name: "Project tools" });
+    expect(nav).toHaveAttribute("id", "project-tools-drawer");
+    expect(nav.style.width).toBe("");
+    expect(screen.queryByRole("separator", { name: "Project tools sidebar width" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Skills/ }));
+    expect(navigate).toHaveBeenCalledWith("skills");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
 });

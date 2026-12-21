@@ -128,6 +128,7 @@
 "/api/repo/tree", get(repo_tree_handler)
 "/api/reports", get(reports_handler)
 "/api/review", post(review_handler)
+"/api/review/count", get(review_count_handler)
 "/api/review/queue", get(review_queue_handler)
 "/api/reviews/{id}", get(review_state_handler)
 "/api/reviews/{id}/comments", post(review_add_comment_handler),

@@ -4,8 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { moveGroup, resetSidebarLayout, setItemHidden, updateSidebarLayout } from "../lib/sidebarLayout";
 
+const { fetchReviewCount } = vi.hoisted(() => ({
+  fetchReviewCount: vi.fn().mockResolvedValue(0),
+}));
+
 vi.mock("../lib/api", () => ({
-  fetchReviewQueue: vi.fn().mockResolvedValue({ items: [] }),
+  fetchReviewCount,
   connectWs: vi.fn(() => () => {}),
 }));
 
@@ -39,6 +43,7 @@ describe("WorkspaceSidebar layout", () => {
 
   it("shows the project card and New thread without a Recent folders disclosure", async () => {
     await act(async () => { render(<WorkspaceSidebar {...props} />); });
+    expect(fetchReviewCount).toHaveBeenCalledWith("dev");
     expect(screen.getByRole("region", { name: "Project folder" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /New thread/ })).toBeInTheDocument();
     expect(screen.queryByText(/Recent folders/i)).not.toBeInTheDocument();

@@ -314,6 +314,7 @@ export function ThreadComposer({
         <input
           ref={fileInputRef}
           type="file"
+          aria-label="Attach files"
           multiple
           className="sr-only"
           tabIndex={-1}
