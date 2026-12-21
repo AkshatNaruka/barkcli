@@ -68,7 +68,7 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
         token: token.map(str::to_string),
         tx,
         thread_tx,
-        code_cache: Arc::new(Mutex::new(None)),
+        code_cache: Arc::new(CodeCacheState::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
         started_at: Instant::now(),
@@ -1639,6 +1639,8 @@ async fn git_endpoints_reject_leading_hyphen_arguments() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "export-branch should reject {body}");
     }
+}
+
 // ── Voice helper path restriction (CWE-427 regression) ──
 
 #[test]
@@ -1821,4 +1823,337 @@ async fn voice_endpoints_never_select_or_execute_cwd_helpers() {
         !record_marker.exists(),
         "CWD bark-record script was executed"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_concurrent_requests_do_not_block_sibling_tokio_tasks() {
+    use std::sync::atomic::AtomicUsize;
+
+    // 1. Deterministic single-thread Tokio worker responsiveness check:
+    //    a blocking rebuild (120 ms) must run on the blocking pool so a sibling
+    //    Tokio task on the sole worker thread keeps ticking with low latency.
+    let cache = Arc::new(CodeCacheState::new());
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let max_jitter_ms = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let ticks_bg = ticks.clone();
+    let max_jitter_bg = max_jitter_ms.clone();
+    let done_bg = done.clone();
+    let sibling = tokio::spawn(async move {
+        let mut last = Instant::now();
+        while !done_bg.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let elapsed_ms = last.elapsed().as_millis() as u64;
+            let _ = max_jitter_bg.fetch_max(elapsed_ms, Ordering::Relaxed);
+            ticks_bg.fetch_add(1, Ordering::Relaxed);
+            last = Instant::now();
+        }
+    });
+
+    let c1 = cache.clone();
+    let c2 = cache.clone();
+    let (r1, r2) = tokio::join!(
+        async move {
+            c1.get_or_rebuild_with("/tmp/project-a", |_| {
+                std::thread::sleep(Duration::from_millis(120));
+                SymbolIndex::default()
+            })
+            .await
+        },
+        async move {
+            c2.get_or_rebuild_with("/tmp/project-a", |_| {
+                std::thread::sleep(Duration::from_millis(120));
+                SymbolIndex::default()
+            })
+            .await
+        }
+    );
+    done.store(true, Ordering::Relaxed);
+    sibling.await.unwrap();
+
+    assert!(r1.is_ok());
+    assert!(r2.is_ok());
+    assert!(
+        ticks.load(Ordering::Relaxed) >= 5,
+        "sibling Tokio task should have ticked multiple times during blocking rebuild, got {}",
+        ticks.load(Ordering::Relaxed)
+    );
+    assert!(
+        max_jitter_ms.load(Ordering::Relaxed) < 100,
+        "Tokio worker was stalled for {} ms during a 120 ms rebuild",
+        max_jitter_ms.load(Ordering::Relaxed)
+    );
+
+    // 2. End-to-end concurrent `GET /api/code` requests against a temp project.
+    let project = with_temp_project();
+    std::fs::write(
+        project.root().join("demo.board"),
+        "title: demo\ncolumns:\n- id: todo\n  name: Todo\ncards: []\n",
+    )
+    .unwrap();
+    let src_dir = project.root().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    for i in 0..120 {
+        std::fs::write(
+            src_dir.join(format!("mod_{i}.rs")),
+            format!("pub fn unique_symbol_{i}() -> usize {{ {i} }}\n"),
+        )
+        .unwrap();
+    }
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/code", get(code_handler))
+        .with_state(state);
+
+    let (res1, res2, res3) = tokio::join!(
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_42")),
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_99")),
+        app.clone()
+            .oneshot(get_request("/api/code?name=demo&q=unique_symbol_1")),
+    );
+
+    for (res, expected_path) in [
+        (res1.unwrap(), "src/mod_42.rs"),
+        (res2.unwrap(), "src/mod_99.rs"),
+        (res3.unwrap(), "src/mod_1.rs"),
+    ] {
+        let status = res.status();
+        let body = json_body(res).await;
+        assert_eq!(status, StatusCode::OK, "unexpected response body: {body}");
+        let results = body["results"].as_array().expect("results array");
+        assert!(
+            results
+                .iter()
+                .any(|hit| hit["path"].as_str() == Some(expected_path)),
+            "expected {expected_path} in {body}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_benchmark_tokio_worker_latency_before_and_after() {
+    let project = with_temp_project();
+    let src_dir = project.root().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    // Match the 840-file scale from the cold-handler benchmark.
+    for i in 0..840 {
+        std::fs::write(
+            src_dir.join(format!("bench_mod_{i}.rs")),
+            format!(
+                "pub struct BenchItem{i} {{ pub id: usize }}\n\
+                 pub fn bench_fn_{i}(x: usize) -> usize {{ x + {i} }}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let root = project.root().to_string_lossy().into_owned();
+
+    // Measure sibling Tokio task wakeup latency under the old synchronous pattern
+    // (blocking `SymbolIndex::build` directly on the Tokio worker thread).
+    let before_max_stall_ms = {
+        let max_stall = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let max_stall_bg = max_stall.clone();
+        let done_bg = done.clone();
+        let probe = tokio::spawn(async move {
+            let mut last = Instant::now();
+            while !done_bg.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                let _ = max_stall_bg.fetch_max(last.elapsed().as_millis() as u64, Ordering::Relaxed);
+                last = Instant::now();
+            }
+        });
+        // Yield once so the probe arms its timer before the synchronous build starts.
+        tokio::task::yield_now().await;
+        let _idx = SymbolIndex::build(std::path::Path::new(&root));
+        done.store(true, Ordering::Relaxed);
+        probe.await.unwrap();
+        max_stall.load(Ordering::Relaxed)
+    };
+
+    // Measure sibling Tokio task wakeup latency with `CodeCacheState::get_or_rebuild`
+    // (offloaded to `spawn_blocking` with single-flight locking).
+    let after_max_stall_ms = {
+        let cache = Arc::new(CodeCacheState::new());
+        let max_stall = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let max_stall_bg = max_stall.clone();
+        let done_bg = done.clone();
+        let probe = tokio::spawn(async move {
+            let mut last = Instant::now();
+            while !done_bg.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                let _ = max_stall_bg.fetch_max(last.elapsed().as_millis() as u64, Ordering::Relaxed);
+                last = Instant::now();
+            }
+        });
+        tokio::task::yield_now().await;
+        let _idx = cache.get_or_rebuild(&root).await.unwrap();
+        done.store(true, Ordering::Relaxed);
+        probe.await.unwrap();
+        max_stall.load(Ordering::Relaxed)
+    };
+
+    eprintln!(
+        "[code_cache benchmark] 840 files max Tokio worker wakeup latency: before={before_max_stall_ms}ms, after={after_max_stall_ms}ms"
+    );
+    assert!(
+        after_max_stall_ms < before_max_stall_ms || after_max_stall_ms <= 25,
+        "offloaded rebuild should reduce Tokio worker stall (before={before_max_stall_ms}ms, after={after_max_stall_ms}ms)"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_concurrent_expired_requests_share_one_rebuild() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(CodeCacheState::new());
+    let root = "/tmp/expired-project";
+
+    // Seed an expired cache entry (> CODE_CACHE_TTL_SECS old).
+    if let Some(expired_at) = Instant::now().checked_sub(Duration::from_secs(CODE_CACHE_TTL_SECS + 2)) {
+        let mut guard = cache.cache.lock().unwrap();
+        *guard = Some(CodeCache {
+            root: root.to_string(),
+            built_at: expired_at,
+            index: Arc::new(SymbolIndex::default()),
+        });
+    }
+
+    let builds = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = cache.clone();
+        let builds = builds.clone();
+        handles.push(tokio::spawn(async move {
+            cache
+                .get_or_rebuild_with(root, move |_| {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(60));
+                    SymbolIndex::default()
+                })
+                .await
+                .unwrap()
+        }));
+    }
+
+    let mut indices = Vec::with_capacity(handles.len());
+    for h in handles {
+        indices.push(h.await.unwrap());
+    }
+
+    assert_eq!(
+        builds.load(Ordering::SeqCst),
+        1,
+        "concurrent expired requests must share a single rebuild"
+    );
+    for idx in &indices[1..] {
+        assert!(
+            Arc::ptr_eq(&indices[0], idx),
+            "all concurrent callers should receive the same rebuilt Arc<SymbolIndex>"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_fresh_reads_do_not_wait_for_rebuild_lock() {
+    let cache = Arc::new(CodeCacheState::new());
+    let root = "/tmp/fresh-project";
+    let expected = Arc::new(SymbolIndex::default());
+    {
+        let mut guard = cache.cache.lock().unwrap();
+        *guard = Some(CodeCache {
+            root: root.to_string(),
+            built_at: Instant::now(),
+            index: expected.clone(),
+        });
+    }
+
+    // Hold the async rebuild mutex; a fresh reader must still succeed immediately
+    // without touching rebuild_lock.
+    let _held = cache.rebuild_lock.lock().await;
+    let got = tokio::time::timeout(
+        Duration::from_millis(100),
+        cache.get_or_rebuild_with(root, |_| panic!("should not rebuild fresh cache")),
+    )
+    .await
+    .expect("fresh cache read must not block on rebuild_lock")
+    .unwrap();
+    assert!(Arc::ptr_eq(&expected, &got));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn code_cache_handles_root_change_join_error_and_poisoned_mutex() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(CodeCacheState::new());
+    let builds = Arc::new(AtomicUsize::new(0));
+
+    // Initial build for root A.
+    let b1 = builds.clone();
+    let idx_a = cache
+        .get_or_rebuild_with("/tmp/root-a", move |_| {
+            b1.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+
+    // Switching to root B within TTL must rebuild.
+    let b2 = builds.clone();
+    let idx_b = cache
+        .get_or_rebuild_with("/tmp/root-b", move |_| {
+            b2.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 2);
+    assert!(!Arc::ptr_eq(&idx_a, &idx_b));
+
+    // A panic in spawn_blocking must map to ServerError::internal (500),
+    // release rebuild_lock, and allow subsequent rebuilds to succeed.
+    let err = cache
+        .get_or_rebuild_with("/tmp/root-c", |_| -> SymbolIndex {
+            panic!("simulated index panic");
+        })
+        .await
+        .expect_err("panicking builder must return ServerError");
+    assert_eq!(err.into_response().status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let b3 = builds.clone();
+    cache
+        .get_or_rebuild_with("/tmp/root-c", move |_| {
+            b3.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    // Poison the StdMutex intentionally and verify recovery.
+    let cache_for_poison = cache.clone();
+    let _ = std::thread::spawn(move || {
+        let _guard = cache_for_poison.cache.lock().unwrap();
+        panic!("poison code_cache StdMutex");
+    })
+    .join();
+    assert!(cache.cache.is_poisoned());
+
+    // Subsequent fresh read and rebuild must recover from poisoning.
+    assert!(cache.get_fresh("/tmp/root-c").is_some());
+    let b4 = builds.clone();
+    cache
+        .get_or_rebuild_with("/tmp/root-d", move |_| {
+            b4.fetch_add(1, Ordering::SeqCst);
+            SymbolIndex::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 4);
 }
