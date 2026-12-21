@@ -152,7 +152,7 @@ export function ThreadTerminalDrawer({ project, onClose }: ThreadTerminalDrawerP
 
   return (
     <div
-      className="thread-terminal-drawer relative flex flex-col border-t border-border/70 bg-[#0c0c0e] font-mono text-[12px] text-text select-text"
+      className="thread-terminal-drawer relative flex flex-col border-t border-border/70 bg-bg font-mono text-[12px] text-text select-text"
       style={{
         height: "190px",
         fontFamily: `"${terminalPrefs.fontFamily}", ui-monospace, monospace`,
@@ -162,7 +162,7 @@ export function ThreadTerminalDrawer({ project, onClose }: ThreadTerminalDrawerP
       onClick={() => inputRef.current?.focus()}
     >
       {/* Top right toolbar matching Screenshot 2 */}
-      <div className="absolute right-3 top-2 z-10 flex items-center gap-1 rounded-md bg-[#18181b]/90 p-0.5 shadow-sm border border-border/50 backdrop-blur-sm select-none">
+      <div className="absolute right-3 top-2 z-10 flex items-center gap-1 rounded-md bg-card/90 p-0.5 shadow-sm border border-border/50 backdrop-blur-sm select-none">
         {/* Split [||] */}
         <IconButton
           label={isSplit ? "Single pane" : "Split terminal"}

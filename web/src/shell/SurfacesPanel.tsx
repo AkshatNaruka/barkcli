@@ -722,7 +722,7 @@ export function SurfacesPanel({
             </button>
 
             {surfaceMenuOpen && (
-              <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+              <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
                 <div className="flex flex-col gap-0.5">
                   {surfaceLauncherItems.map((item) => (
                     <button

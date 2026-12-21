@@ -529,13 +529,13 @@ export function ProjectNavbar({
                   </button>
 
                   {showCommitInput && (
-                    <form onSubmit={handleCommit} className="rounded-lg border border-border bg-[#1a1a1d] p-2 space-y-2 mt-1 shadow-md">
+                    <form onSubmit={handleCommit} className="rounded-lg border border-border bg-card p-2 space-y-2 mt-1 shadow-md">
                       <div className="text-[11px] font-medium text-text flex items-center justify-between">
                         <span>Commit changes</span>
                         <span className="text-[10px] text-muted font-mono">{changesCount} modified</span>
                       </div>
                       {gitChanges.length > 0 && (
-                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px] font-mono text-muted/80 bg-[#121214] p-1.5 rounded border border-border/40">
+                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px] font-mono text-muted/80 bg-surface p-1.5 rounded border border-border/40">
                           {gitChanges.slice(0, 6).map((ch, idx) => (
                             <div key={idx} className="truncate flex items-center justify-between">
                               <span className="truncate">{ch.path}</span>

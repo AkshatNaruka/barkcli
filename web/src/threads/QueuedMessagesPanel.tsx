@@ -28,7 +28,7 @@ export function QueuedMessagesPanel({
 
   return (
     <div
-      className="mx-auto mb-2.5 w-full max-w-3xl rounded-2xl border border-border/80 bg-[#12110f]/95 px-4 py-2.5 shadow-lg backdrop-blur-md transition-all"
+      className="mx-auto mb-2.5 w-full max-w-3xl rounded-2xl border border-border/80 bg-bg/95 px-4 py-2.5 shadow-lg backdrop-blur-md transition-all"
       data-testid="queued-messages-panel"
     >
       {/* Header */}
