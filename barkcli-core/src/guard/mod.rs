@@ -296,10 +296,11 @@ pub fn scan_branch_with(
 }
 
 pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
+    crate::util::git::validate_git_ref(branch)?;
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["merge-base", "HEAD", branch])
+        .args(["merge-base", "--end-of-options", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
     if !output.status.success() {
@@ -375,19 +376,20 @@ pub fn branch_scope_with_branches(
 /// Merge paths deliberately use [`merge_base`] instead: there `HEAD` is the
 /// branch the agent forked from, which is the correct comparison even when the
 /// project's base branch is something else.
-pub fn branch_scope(root: &Path, branch: &str) -> DiffScope {
+pub fn branch_scope(root: &Path, branch: &str) -> Result<DiffScope> {
+    crate::util::git::validate_git_ref(branch)?;
     for candidate in DEFAULT_BASE_CANDIDATES {
         if candidate == branch {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", candidate, branch]) {
-            return DiffScope::Range(format!("{base}..{branch}"));
+        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
+            return Ok(DiffScope::Range(format!("{base}..{branch}")));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "HEAD", branch]) {
-        return DiffScope::Range(format!("{base}..{branch}"));
+    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
+        return Ok(DiffScope::Range(format!("{base}..{branch}")));
     }
-    DiffScope::Range(format!("{branch}~1..{branch}"))
+    Ok(DiffScope::Range(format!("{branch}~1..{branch}")))
 }
 
 fn git_opt(root: &Path, args: &[&str]) -> Option<String> {

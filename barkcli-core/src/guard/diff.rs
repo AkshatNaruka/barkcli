@@ -36,14 +36,6 @@ impl DiffScope {
         }
     }
 
-    fn git_arg(&self) -> String {
-        match self {
-            Self::Worktree => "HEAD".to_string(),
-            Self::Staged => "--cached".to_string(),
-            Self::Range(range) => range.clone(),
-        }
-    }
-
     /// The revision whose file contents should be read for `Range` scopes.
     fn head_rev(&self) -> Option<String> {
         match self {
@@ -261,6 +253,10 @@ fn parse_hunk_header(rest: &str) -> Option<(u32, u32)> {
 
 /// Run `git diff` for `scope` and load file contents for checks.
 pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
+    if let DiffScope::Range(range) = scope {
+        crate::util::git::validate_git_range(range)?;
+    }
+
     let mut head = match scope {
         DiffScope::Worktree => "WORKTREE".to_string(),
         DiffScope::Staged => "INDEX".to_string(),
@@ -276,14 +272,22 @@ pub fn diff_for_scope(root: &Path, scope: &DiffScope) -> Result<DiffSet> {
         });
     }
 
-    let output = crate::util::git::git_command()
-        .arg("-C")
+    let mut cmd = crate::util::git::git_command();
+    cmd.arg("-C")
         .arg(root)
-        .args(["diff", "-U0", "--no-color", "--find-renames"])
-        .arg(scope.git_arg())
-        .arg("--")
-        .output()
-        .context("failed to run git diff")?;
+        .args(["diff", "-U0", "--no-color", "--find-renames"]);
+    match scope {
+        DiffScope::Worktree => {
+            cmd.args(["--end-of-options", "HEAD", "--"]);
+        }
+        DiffScope::Staged => {
+            cmd.args(["--cached", "--"]);
+        }
+        DiffScope::Range(range) => {
+            cmd.args(["--end-of-options", range.as_str(), "--"]);
+        }
+    }
+    let output = cmd.output().context("failed to run git diff")?;
 
     if !output.status.success() {
         return Err(anyhow::anyhow!(
