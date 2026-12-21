@@ -172,34 +172,146 @@ pub(crate) async fn handle_socket(socket: WebSocket, tx: broadcast::Sender<Strin
     }
 }
 
-pub(crate) async fn watch_board_files(tx: broadcast::Sender<String>, board_name: Option<String>) {
-    use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-    use std::sync::mpsc;
+fn is_excluded_board_dir_name(name: &str) -> bool {
+    matches!(name, "worktrees" | "locks")
+}
 
-    let board_dir = match barkcli_core::storage::board_dir::find_project_root() {
-        Ok(dir) => dir, Err(_) => return,
+/// Defensive component-based guard ensuring events under `.board/worktrees`
+/// or `.board/locks` are always ignored regardless of platform path separators.
+pub(crate) fn is_under_excluded_board_dir(path: &std::path::Path) -> bool {
+    let mut components = path.components().peekable();
+    while let Some(comp) = components.next() {
+        if let std::path::Component::Normal(name) = comp {
+            if name == ".board" {
+                if let Some(std::path::Component::Normal(next)) = components.peek() {
+                    if next.to_str().is_some_and(is_excluded_board_dir_name) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns true when `path` is a metadata file (`.json`, `.jsonl`, `.yaml`)
+/// inside a `.board` directory and not under an excluded subdirectory.
+fn is_board_metadata_file(path: &std::path::Path) -> bool {
+    if is_under_excluded_board_dir(path) {
+        return false;
+    }
+    let has_meta_ext = matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("json") | Some("jsonl") | Some("yaml")
+    );
+    if !has_meta_ext {
+        return false;
+    }
+    path.parent().is_some_and(|parent| {
+        parent
+            .components()
+            .any(|c| matches!(c, std::path::Component::Normal(n) if n == ".board"))
+    })
+}
+
+/// Register a non-recursive watch on `.board/` and recursive watches on all
+/// immediate child directories except `worktrees` and `locks`. Transient
+/// filesystem errors on fast-deleted directories are ignored.
+fn register_board_meta_watches(
+    watcher: &mut notify::RecommendedWatcher,
+    board_meta_dir: &std::path::Path,
+) {
+    use notify::{RecursiveMode, Watcher};
+
+    if watcher
+        .watch(board_meta_dir, RecursiveMode::NonRecursive)
+        .is_err()
+    {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(board_meta_dir) else {
+        return;
     };
-    let (watch_tx, watch_rx) = mpsc::channel::<Result<Event, notify::Error>>();
-    let mut watcher: RecommendedWatcher = match Watcher::new(watch_tx, Config::default()) {
-        Ok(w) => w, Err(_) => return,
+    for entry in entries.flatten() {
+        let child = entry.path();
+        if !child.is_dir() {
+            continue;
+        }
+        if child
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_excluded_board_dir_name)
+        {
+            continue;
+        }
+        let _ = watcher.watch(&child, RecursiveMode::Recursive);
+    }
+}
+
+pub(crate) async fn watch_board_files(tx: broadcast::Sender<String>, board_name: Option<String>) {
+    let board_dir = match barkcli_core::storage::board_dir::find_project_root() {
+        Ok(dir) => dir,
+        Err(_) => return,
+    };
+    watch_board_files_at(board_dir, tx, board_name).await;
+}
+
+pub(crate) async fn watch_board_files_at(
+    board_dir: std::path::PathBuf,
+    tx: broadcast::Sender<String>,
+    board_name: Option<String>,
+) {
+    use notify::event::ModifyKind;
+    use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+
+    let board_dir = std::fs::canonicalize(&board_dir).unwrap_or(board_dir);
+    let (watch_tx, mut watch_rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<Event, notify::Error>>();
+    let mut watcher: RecommendedWatcher = match RecommendedWatcher::new(
+        move |res| {
+            let _ = watch_tx.send(res);
+        },
+        Config::default(),
+    ) {
+        Ok(w) => w,
+        Err(_) => return,
     };
     // Watch both the project root (for .board files) and .board/ dir (for metadata)
     if let Err(e) = watcher.watch(&board_dir, RecursiveMode::NonRecursive) {
-        eprintln!("Failed to watch board directory: {}", e); return;
+        eprintln!("Failed to watch board directory: {}", e);
+        return;
     }
     let board_meta_dir = board_dir.join(".board");
-    if board_meta_dir.exists() {
-        let _ = watcher.watch(&board_meta_dir, RecursiveMode::Recursive);
+    if board_meta_dir.is_dir() {
+        register_board_meta_watches(&mut watcher, &board_meta_dir);
     }
-    for event in watch_rx {
+    while let Some(event) = watch_rx.recv().await {
         match event {
-            Ok(Event { kind: EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_), paths, .. }) => {
+            Ok(Event {
+                kind: kind @ (EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)),
+                paths,
+                ..
+            }) => {
+                if matches!(kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))) {
+                    for path in &paths {
+                        if path == &board_meta_dir && path.is_dir() {
+                            register_board_meta_watches(&mut watcher, &board_meta_dir);
+                        } else if path.parent() == Some(board_meta_dir.as_path())
+                            && path.is_dir()
+                            && !path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(is_excluded_board_dir_name)
+                        {
+                            let _ = watcher.watch(path, RecursiveMode::Recursive);
+                        }
+                    }
+                }
+
                 let mut should_reload = false;
                 for path in &paths {
-                    if let Some(path_str) = path.to_str() {
-                        if path_str.contains(".board/worktrees") || path_str.contains(".board/locks") {
-                            continue;
-                        }
+                    if is_under_excluded_board_dir(path) {
+                        continue;
                     }
                     let ext = path.extension().and_then(|e| e.to_str());
                     // Board files
@@ -214,14 +326,8 @@ pub(crate) async fn watch_board_files(tx: broadcast::Sender<String>, board_name:
                         }
                     }
                     // Metadata files (specs, memory, tasks, etc.)
-                    if let Some(path_str) = path.to_str() {
-                        if path_str.contains(".board/") && (
-                            path_str.ends_with(".json") ||
-                            path_str.ends_with(".jsonl") ||
-                            path_str.ends_with(".yaml")
-                        ) {
-                            should_reload = true;
-                        }
+                    if is_board_metadata_file(path) {
+                        should_reload = true;
                     }
                 }
                 if should_reload {
