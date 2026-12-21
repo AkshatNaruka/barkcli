@@ -16,7 +16,7 @@ const BREAKDOWN = [
 
 export default function BenchmarkPage() {
   return (
-    <main className="min-h-screen bg-[#0b0c0e] text-white antialiased">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0b0c0e] text-white antialiased">
       <div className="max-w-4xl mx-auto px-6 py-20">
         <Link href="/" className="text-white/40 hover:text-white/70 text-xs font-mono transition-colors">
           ← barkcli

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = generatePageMetadata({
@@ -40,7 +41,11 @@ export default function CodeContextPage() {
 
       <div className="mb-12">
         <h2 className="mb-3 text-xl font-semibold">Quick Start</h2>
-        <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+        <ScrollRegion
+          as="pre"
+          label="Code context quick start commands"
+          className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+        >
           <code>{`# Scan your codebase and link files to cards
 barkcli context scan
 
@@ -49,7 +54,7 @@ barkcli context status
 
 # Search for code
 barkcli code "authentication"`}</code>
-        </pre>
+        </ScrollRegion>
       </div>
 
       <div className="mb-12 space-y-8">
@@ -58,11 +63,15 @@ barkcli code "authentication"`}</code>
           <p className="mb-3 text-white/60">
             Search symbols and files, then see which cards are linked.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli code query examples"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli code "login"              # find login-related code
 barkcli code "UserService"        # find a class
 barkcli code "src/api"            # find files in a path`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -70,7 +79,11 @@ barkcli code "src/api"            # find files in a path`}</code>
           <p className="mb-3 text-white/60">
             Automatically map cards to code files using fuzzy title matching.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli context scan example"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli context scan
 
 # How it works:
@@ -78,7 +91,7 @@ barkcli code "src/api"            # find files in a path`}</code>
 # 2. Scans your codebase for files and symbols
 # 3. Matches titles to code using fuzzy scoring
 # 4. Updates the context with matched files`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -86,10 +99,14 @@ barkcli code "src/api"            # find files in a path`}</code>
           <p className="mb-3 text-white/60">
             Manually pin a file or symbol to a card.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli context link examples"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli context link jwt-login src/auth/login.ts
 barkcli context link jwt-login UserService`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -97,14 +114,18 @@ barkcli context link jwt-login UserService`}</code>
           <p className="mb-3 text-white/60">
             Show coverage and staleness of your code context.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli context status example"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli context status
 
 # Output:
 # Board: main
 # Coverage: 67% (12/18 files linked)
 # Stale files: 3 (not updated in >7 days)`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -113,14 +134,18 @@ barkcli context link jwt-login UserService`}</code>
             Git-aware refresh of your context. Updates last commit info and
             dirty state.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli context sync example"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli context sync
 
 # This command:
 # - Checks which files have been modified since last commit
 # - Updates the last_commit field for each file
 # - Marks files as dirty or clean`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -128,10 +153,14 @@ barkcli context link jwt-login UserService`}</code>
           <p className="mb-3 text-white/60">
             Automatically run context sync after each git commit.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli context autosync examples"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli context autosync on       # enable
 barkcli context autosync off      # disable`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
 
         <div>
@@ -139,7 +168,11 @@ barkcli context autosync off      # disable`}</code>
           <p className="mb-3 text-white/60">
             Inspect the repository&apos;s architectural knowledge graph and governing invariants. Discovers subsystems, modules, services, domain models, and APIs with source evidence.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="barkcli brain commands"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`# Inspect node kinds and edge connectivity
 barkcli brain stats
 
@@ -148,7 +181,7 @@ barkcli brain graph
 
 # Launch interactive 2D & 3D Force-Directed Graph Visualizer
 barkcli serve --open`}</code>
-          </pre>
+          </ScrollRegion>
         </div>
       </div>
 

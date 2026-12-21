@@ -296,10 +296,11 @@ pub fn scan_branch_with(
 }
 
 pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
+    crate::util::git::validate_git_ref(branch)?;
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["merge-base", "HEAD", branch])
+        .args(["merge-base", "--end-of-options", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
     if !output.status.success() {

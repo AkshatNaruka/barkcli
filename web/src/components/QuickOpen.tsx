@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleDialog } from "./AccessibleDialog";
 import type { RepoEntry, RepoFile } from "../lib/types";
-import ReactMarkdown from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
+import { LazyMarkdown } from "./LazyMarkdown";
 import { fetchRepoFile, fetchRepoTree, openInEditor } from "../lib/api";
 
 const EXT_LANG: Record<string, string> = {
@@ -265,9 +264,9 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                     {lines.slice(0, 800).map((_, i) => i + 1).join("\n")}
                   </div>
                   <div data-testid="quick-open-code" className="code-preview min-w-0 flex-1 px-3 text-muted-strong">
-                    <ReactMarkdown rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}>
+                    <LazyMarkdown highlightOptions={{ detect: true, ignoreMissing: true }}>
                       {fenced(lines.slice(0, 800).join("\n"), selected)}
-                    </ReactMarkdown>
+                    </LazyMarkdown>
                   </div>
                 </div>
                 {(longFile || file.truncated) && (
