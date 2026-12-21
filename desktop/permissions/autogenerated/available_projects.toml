@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-available-projects"
+description = "Enables the available_projects command without any pre-configured scope."
+commands.allow = ["available_projects"]
+
+[[permission]]
+identifier = "deny-available-projects"
+description = "Denies the available_projects command without any pre-configured scope."
+commands.deny = ["available_projects"]
