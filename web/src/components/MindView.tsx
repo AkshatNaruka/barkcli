@@ -4,6 +4,7 @@ import type { AutopilotStatus, PlanProposal } from "../lib/api";
 import type { Board, Card } from "../lib/types";
 import { navigate } from "../lib/hashnav";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { AgentRail, type RailAgent } from "./AgentRail";
 import { isReplayMode, replaySessions, restartReplay } from "../lib/replay";
 import { QuietSelect } from "./QuietSelect";
@@ -118,7 +119,8 @@ export function MindView({ boardName, board }: { boardName: string | null; board
   const [replayNonce, setReplayNonce] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isCancelled?: () => boolean) => {
+    if (typeof isCancelled === "function" && isCancelled()) return;
     const params = boardName ? `?name=${encodeURIComponent(boardName)}` : "";
     const token = new URLSearchParams(window.location.search).get("token");
     const q = params + (token ? `${params ? "&" : "?"}token=${encodeURIComponent(token)}` : "");
@@ -130,6 +132,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
       fetch(`/api/tasks${boardName ? `?name=${encodeURIComponent(boardName)}` : ""}`).then(r => r.json()).then(j => j.tasks || []).catch(() => []),
       fetch("/api/agents").then(r => r.json()).then(j => j.agents || []).catch(() => []),
     ]);
+    if (typeof isCancelled === "function" && isCancelled()) return;
     if (a && !a.error) setSnap(a);
     if (b && b.digest) setDigest(b.digest);
     if (c) setAuto(c);
@@ -140,11 +143,26 @@ export function MindView({ boardName, board }: { boardName: string | null; board
   }, [boardName]);
 
   useEffect(() => {
+    let cancelled = false;
+    const checkCancelled = () => cancelled;
     setLoading(true);
-    load();
+    void load(checkCancelled);
     // Live reload via WebSocket (mind sync triggers ws reload)
-    const clean = connectWs(() => load());
-    return clean;
+    let timer: number | null = null;
+    const clean = connectWs(() => {
+      if (cancelled) return;
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (cancelled) return;
+        void load(checkCancelled);
+      }, 150);
+    });
+    return () => {
+      cancelled = true;
+      if (timer != null) window.clearTimeout(timer);
+      clean();
+    };
   }, [load]);
 
   // Replay mode: re-render on a 500ms tick so agent rows animate as a pure
@@ -288,18 +306,18 @@ export function MindView({ boardName, board }: { boardName: string | null; board
                 {copied ? "Copied" : "Copy digest"}
               </button>
             )}
-            <button
+            <IconButton
+              label="Sync"
               onClick={async () => {
                 setSyncing(true);
                 await load();
                 setSyncing(false);
               }}
-              title="Sync"
               className="p-2 rounded-md text-muted hover:text-text hover:bg-white/[0.04] disabled:opacity-50"
               disabled={syncing}
             >
               <Icon name="refresh" size={14} />
-            </button>
+            </IconButton>
           </div>
         </div>
 
@@ -308,6 +326,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
           <div className="bg-card rounded-lg border border-border focus-within:border-accent/50 flex items-center gap-2 p-1.5 pl-3">
             <input
               type="text"
+              aria-label="Work intent"
               value={intent}
               onChange={e => setIntent(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submit(); }}
@@ -315,6 +334,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
               className="flex-1 bg-transparent text-sm text-text placeholder:text-muted/70 focus:outline-none min-w-0"
             />
             <QuietSelect
+              aria-label="Work item type"
               value={intentKind}
               onChange={e => setIntentKind(e.target.value)}
               title="Work item type"
@@ -325,6 +345,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
               <option value="bug">Bug</option>
             </QuietSelect>
             <QuietSelect
+              aria-label="Agent backend"
               value={backend}
               onChange={e => setBackend(e.target.value)}
               title="Agent backend"

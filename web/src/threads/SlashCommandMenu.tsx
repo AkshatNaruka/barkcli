@@ -41,7 +41,7 @@ export function SlashCommandMenu({
     return (
       <div
         className="slash-palette absolute bottom-full left-0 right-0 z-50 mb-2 rounded-[14px] border border-border/70 bg-card py-3 text-[12px] text-muted shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
-        role="menu"
+        role="status"
       >
         <span className="px-4">No slash commands matching &ldquo;{query}&rdquo;</span>
       </div>

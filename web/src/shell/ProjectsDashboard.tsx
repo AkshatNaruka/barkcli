@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, ProjectSummary } from "../lib/types";
 import {
   forgetProject,
@@ -15,6 +15,7 @@ import {
 import { navigate } from "../lib/hashnav";
 import { Icon, type IconName } from "../components/Icon";
 import { AccessibleDialog } from "../components/AccessibleDialog";
+import { ActionMenu } from "../components/ActionMenu";
 
 type ProjectFilter = "all" | "review" | "dirty" | "setup";
 
@@ -176,6 +177,7 @@ export function ProjectsDashboard({
   const [switching, setSwitching] = useState<string | null>(null);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [renameTarget, setRenameTarget] = useState<ProjectSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
@@ -725,63 +727,63 @@ export function ProjectsDashboard({
                       aria-label={`Manage ${project.name}`}
                       aria-haspopup="menu"
                       aria-expanded={menuFor === project.path}
-                      onClick={() => setMenuFor(menuFor === project.path ? null : project.path)}
+                      onClick={(event) => {
+                        menuTriggerRef.current = event.currentTarget;
+                        setMenuFor(menuFor === project.path ? null : project.path);
+                      }}
                     >
                       <Icon name="dots" size={14} />
                     </button>
 
                     {menuFor === project.path && (
-                      <>
-                        <div className="project-card-scrim" onClick={() => setMenuFor(null)} />
-                        <div
-                          className="project-card-menu"
-                          role="menu"
-                          aria-label={`Manage ${project.name}`}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") setMenuFor(null);
-                          }}
+                      <ActionMenu
+                        className="project-card-menu"
+                        label={`Manage ${project.name}`}
+                        onClose={() => setMenuFor(null)}
+                        triggerRef={menuTriggerRef}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          tabIndex={-1}
+                          disabled={!project.available}
+                          onClick={() => { setMenuFor(null); void openProject(project); }}
                         >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={!project.available}
-                            onClick={() => { setMenuFor(null); void openProject(project); }}
-                          >
-                            <Icon name="play" size={13} />
-                            Open project
+                          <Icon name="play" size={13} />
+                          Open project
+                        </button>
+                        <button type="button" role="menuitem" tabIndex={-1} onClick={() => startRename(project)}>
+                          <Icon name="pencil" size={13} />
+                          Rename…
+                        </button>
+                        {!project.available && (
+                          <button type="button" role="menuitem" tabIndex={-1} onClick={() => void locateProject(project)}>
+                            <Icon name="folderPlus" size={13} />
+                            Locate folder…
                           </button>
-                          <button type="button" role="menuitem" onClick={() => startRename(project)}>
-                            <Icon name="pencil" size={13} />
-                            Rename…
-                          </button>
-                          {!project.available && (
-                            <button type="button" role="menuitem" onClick={() => void locateProject(project)}>
-                              <Icon name="folderPlus" size={13} />
-                              Locate folder…
-                            </button>
-                          )}
-                          <button type="button" role="menuitem" onClick={() => void revealInFinder(project)}>
-                            <Icon name="folder" size={13} />
-                            Show in Finder
-                          </button>
-                          <button type="button" role="menuitem" onClick={() => void openProjectTerminal(project)}>
-                            <Icon name="terminal" size={13} />
-                            Open terminal
-                          </button>
-                          <div className="project-menu-sep" role="separator" />
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="is-danger"
-                            disabled={project.current || managing}
-                            title={project.current ? "Switch to another project before removing this one" : undefined}
-                            onClick={() => { setMenuFor(null); setRemoveTarget(project); }}
-                          >
-                            <Icon name="trash" size={13} />
-                            Remove project…
-                          </button>
-                        </div>
-                      </>
+                        )}
+                        <button type="button" role="menuitem" tabIndex={-1} onClick={() => void revealInFinder(project)}>
+                          <Icon name="folder" size={13} />
+                          Show in Finder
+                        </button>
+                        <button type="button" role="menuitem" tabIndex={-1} onClick={() => void openProjectTerminal(project)}>
+                          <Icon name="terminal" size={13} />
+                          Open terminal
+                        </button>
+                        <div className="project-menu-sep" role="separator" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          tabIndex={-1}
+                          className="is-danger"
+                          disabled={project.current || managing}
+                          title={project.current ? "Switch to another project before removing this one" : undefined}
+                          onClick={() => { setMenuFor(null); setRemoveTarget(project); }}
+                        >
+                          <Icon name="trash" size={13} />
+                          Remove project…
+                        </button>
+                      </ActionMenu>
                     )}
                   </div>
                 );

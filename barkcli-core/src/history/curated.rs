@@ -36,15 +36,26 @@ pub fn export_curated_branch(
     new_branch: &str,
     bundles: &[Bundle],
 ) -> Result<String> {
+    crate::util::git::validate_git_ref(branch)?;
+    crate::util::git::validate_git_ref(new_branch)?;
     if bundles.is_empty() {
         anyhow::bail!("no bundles to export");
+    }
+    for bundle in bundles {
+        if let Some(range) = &bundle.range {
+            crate::util::git::validate_git_sha(&range.first_sha)?;
+            crate::util::git::validate_git_sha(&range.last_sha)?;
+        }
+        for commit in &bundle.commits {
+            crate::util::git::validate_git_sha(&commit.sha)?;
+        }
     }
 
     // Verify the new branch name doesn't already exist
     let existing = crate::util::git::git_command()
         .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["rev-parse", "--verify", new_branch])
+        .arg(root.to_str().unwrap_or("."))
+        .args(["rev-parse", "--verify", "--end-of-options", new_branch])
         .output()?;
     if existing.status.success() {
         anyhow::bail!(
@@ -131,8 +142,8 @@ pub fn export_curated_branch(
                     .output();
                 let _ = crate::util::git::git_command()
                     .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["checkout", branch])
+                    .arg(root.to_str().unwrap_or("."))
+                    .args(["checkout", "--end-of-options", branch])
                     .output();
                 let _ = crate::util::git::git_command()
                     .arg("-C")
@@ -191,8 +202,8 @@ pub fn export_curated_branch(
     // Go back to the original branch (never leave the user on the new branch)
     crate::util::git::git_command()
         .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["checkout", branch])
+        .arg(root.to_str().unwrap_or("."))
+        .args(["checkout", "--end-of-options", branch])
         .output()?;
 
     // Restore stash if we created one
@@ -207,8 +218,8 @@ pub fn export_curated_branch(
     // Return the SHA of the tip of the new branch
     let output = crate::util::git::git_command()
         .arg("-C")
-            .arg(root.to_str().unwrap_or("."))
-            .args(["rev-parse", new_branch])
+        .arg(root.to_str().unwrap_or("."))
+        .args(["rev-parse", "--verify", "--end-of-options", new_branch])
         .output()?;
     let tip_sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
 
@@ -217,11 +228,14 @@ pub fn export_curated_branch(
 
 /// Get the parent SHA of a commit, or None if it's a root commit.
 fn get_parent(root: &Path, sha: &str) -> Result<Option<String>> {
+    crate::util::git::validate_git_sha(sha)?;
     let output = crate::util::git::git_command()
         .args([
             "-C",
             root.to_str().unwrap_or("."),
             "rev-parse",
+            "--verify",
+            "--end-of-options",
             &format!("{}^", sha),
         ])
         .output()?;
@@ -357,6 +371,41 @@ mod tests {
         let bundle = Bundle::new("test", "Test", "main");
         let result = export_curated_branch(&dir, "main", "main", &[bundle]);
         assert!(result.is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_rejects_leading_hyphen_args() {
+        let dir = tmp_repo();
+        commit_file(&dir, "base.rs", "fn base() {}", "chore: init");
+        let sha = commit_file(&dir, "a.rs", "fn a() {}", "feat: add a");
+
+        let mut valid_bundle = Bundle::new("test", "Test", "main");
+        valid_bundle.commits.push(crate::models::bundle::CommitRef {
+            sha,
+            patch_id: None,
+            subject: "feat: add a".into(),
+            author: "Test".into(),
+            date: chrono::Utc::now(),
+        });
+        valid_bundle.recompute_stats();
+
+        for bad in ["--help", "--all"] {
+            assert!(export_curated_branch(&dir, bad, "curated-test", &[valid_bundle.clone()]).is_err());
+            assert!(export_curated_branch(&dir, "main", bad, &[valid_bundle.clone()]).is_err());
+
+            let mut bad_bundle = Bundle::new("bad", "Bad", "main");
+            bad_bundle.commits.push(crate::models::bundle::CommitRef {
+                sha: bad.into(),
+                patch_id: None,
+                subject: "bad".into(),
+                author: "Test".into(),
+                date: chrono::Utc::now(),
+            });
+            bad_bundle.recompute_stats();
+            assert!(export_curated_branch(&dir, "main", "curated-bad", &[bad_bundle]).is_err());
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

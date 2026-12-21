@@ -167,6 +167,7 @@ export function AutomationsView({ boardName, projectName }: Props) {
             <label className="w-[150px]">
               <span className="mb-1 block text-[10px] uppercase tracking-wider text-muted">Backend</span>
               <QuietSelect
+                aria-label="Backend"
                 value={backend}
                 onChange={(event) => setBackend(event.target.value)}
                 className="w-full rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm text-text"

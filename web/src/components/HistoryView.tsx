@@ -320,6 +320,7 @@ function SearchBox({
         className="absolute left-2 top-1/2 -translate-y-1/2 text-muted/60 pointer-events-none"
       />
       <input
+        aria-label={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
@@ -2119,6 +2120,7 @@ export function HistoryView({
                     Agent
                   </span>
                   <QuietSelect
+                    aria-label="Agent"
                     value={assignAgentId}
                     onChange={(event) => setAssignAgentId(event.target.value)}
                     className={INPUT}
@@ -2136,6 +2138,7 @@ export function HistoryView({
                     Priority
                   </span>
                   <QuietSelect
+                    aria-label="Priority"
                     value={assignPriority}
                     onChange={(event) => setAssignPriority(event.target.value)}
                     className={INPUT}
@@ -2188,6 +2191,7 @@ export function HistoryView({
                 </div>
                 <div className="flex gap-1.5">
                   <input
+                    aria-label="Add acceptance criterion"
                     value={newCriterion}
                     onChange={(event) => setNewCriterion(event.target.value)}
                     onKeyDown={(event) => {

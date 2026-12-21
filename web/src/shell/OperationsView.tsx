@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Icon, type IconName } from "../components/Icon";
+import { Tab, TabList } from "../components/TabList";
 import { ContextView } from "../components/ContextView";
 import { CodeView } from "../components/CodeView";
 import { TimelineView } from "../components/TimelineView";
@@ -111,6 +112,7 @@ export function OperationsView({
   onOpenBrain: () => void;
 }) {
   const location = useRouteState();
+  const labelId = useId();
   const [fallbackTab, setFallbackTab] = useState<OpTab>(initialTab);
   const tab: OpTab = TABS.some((item) => item.id === location.tool) ? location.tool as OpTab : fallbackTab;
   const setTab = (next: OpTab) => { setFallbackTab(next); updateRouteState({ tool: next }); };
@@ -126,20 +128,20 @@ export function OperationsView({
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="surface-tabs overflow-x-auto" role="tablist" aria-label="Operations views">
-        <span className="surface-tabs-label">Operations</span>
-        {VISIBLE_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-          >
-            <Icon name={t.icon} size={12} />
-            <span>{t.label}</span>
-          </button>
-        ))}
+      <div className="surface-tabs overflow-x-auto">
+        <span id={labelId} className="surface-tabs-label">Operations</span>
+        <TabList labelledBy={labelId} className="surface-tabs-list">
+          {VISIBLE_TABS.map((t) => (
+            <Tab
+              key={t.id}
+              selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+            >
+              <Icon name={t.icon} size={12} />
+              <span>{t.label}</span>
+            </Tab>
+          ))}
+        </TabList>
       </div>
       <div className="flex-1 overflow-hidden min-h-0">
         {tab === "rules" && <RulesView boardName={boardName} projectName={projectName} />}

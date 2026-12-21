@@ -1,5 +1,6 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useId } from "react";
 import { navigate, useRouteState } from "../lib/hashnav";
+import { Tab, TabList } from "../components/TabList";
 import { MemoryView } from "../components/MemoryView";
 import { ContextView } from "../components/ContextView";
 
@@ -22,25 +23,26 @@ const VIEWS: { id: BrainViewId; label: string }[] = [
  */
 export function BrainSurface({ boardName }: { boardName: string | null }) {
   const location = useRouteState();
+  const labelId = useId();
   const active = VIEWS.some((view) => view.id === location.tool)
     ? (location.tool as BrainViewId)
     : "graph";
 
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div className="surface-tabs" role="tablist" aria-label="Brain views">
-        <span className="surface-tabs-label">Brain</span>
-        {VIEWS.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            role="tab"
-            aria-selected={active === view.id}
-            onClick={() => navigate("brain", { tool: view.id })}
-          >
-            {view.label}
-          </button>
-        ))}
+      <div className="surface-tabs">
+        <span id={labelId} className="surface-tabs-label">Brain</span>
+        <TabList labelledBy={labelId} className="surface-tabs-list">
+          {VIEWS.map((view) => (
+            <Tab
+              key={view.id}
+              selected={active === view.id}
+              onClick={() => navigate("brain", { tool: view.id })}
+            >
+              {view.label}
+            </Tab>
+          ))}
+        </TabList>
       </div>
       <div className="flex-1 min-h-0 overflow-hidden">
         {active === "graph" && (

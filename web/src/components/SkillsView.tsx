@@ -9,6 +9,8 @@ import {
   fetchToolchain,
 } from "../lib/api";
 import { Icon, type IconName } from "./Icon";
+import { FormField as Field } from "./FormField";
+import { IconButton } from "./IconButton";
 
 interface SkillSummary {
   id: string;
@@ -118,38 +120,18 @@ function ModalShell({
             <h2 className="text-[13px] font-medium text-text">{title}</h2>
             {subtitle && <p className="text-[10px] text-muted truncate">{subtitle}</p>}
           </div>
-          <button
+          <IconButton
+            label="Close"
             onClick={onClose}
             className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
-            title="Close"
           >
             <Icon name="x" size={14} />
-          </button>
+          </IconButton>
         </header>
         <div className="p-4">{children}</div>
         {footer && <footer className="px-4 py-3 border-t border-border flex items-center justify-end gap-2">{footer}</footer>}
       </div>
     </div>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block">
-      <span className="flex items-baseline justify-between mb-1">
-        <span className="text-[10px] uppercase tracking-[0.12em] text-muted-strong">{label}</span>
-        {hint && <span className="text-[9.5px] text-muted/70">{hint}</span>}
-      </span>
-      {children}
-    </label>
   );
 }
 
@@ -843,6 +825,7 @@ export function SkillsView() {
                   <Icon name="search" size={12} />
                 </span>
                 <input
+                  aria-label={viewTab === "skills_sh" ? "Search skills.sh" : "Search skills"}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={viewTab === "skills_sh" ? "Search skills.sh…" : "Search skills…"}
@@ -967,7 +950,8 @@ export function SkillsView() {
         {(notice || error) && (
           <div className="ml-auto flex items-center gap-2 min-w-0">
             <span className={`text-[10.5px] truncate ${error ? "text-danger" : "text-success"}`}>{error ?? notice}</span>
-            <button
+            <IconButton
+              label="Dismiss notification"
               onClick={() => {
                 setError(null);
                 setNotice(null);
@@ -975,7 +959,7 @@ export function SkillsView() {
               className="text-muted hover:text-text"
             >
               <Icon name="x" size={10} />
-            </button>
+            </IconButton>
           </div>
         )}
       </div>
@@ -1025,16 +1009,7 @@ export function SkillsView() {
                 return (
                   <div
                     key={s.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedId(s.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedId(s.id);
-                      }
-                    }}
-                    className={`group text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                    className={`group relative text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all focus-within:ring-1 focus-within:ring-accent ${
                       s.enabled
                         ? "bg-card border-border hover:border-border-strong"
                         : "bg-card/40 border-border/60 opacity-60 hover:opacity-80"
@@ -1050,18 +1025,26 @@ export function SkillsView() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[12.5px] font-medium text-text truncate">{s.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(s.id)}
+                            className="text-left text-[12.5px] font-medium text-text truncate focus:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-lg"
+                          >
+                            {s.name}
+                          </button>
                         </div>
                         <span className="text-[9.5px] font-mono text-muted/70">{s.id}</span>
                       </div>
-                      <Toggle
-                        enabled={s.enabled}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggle(s);
-                        }}
-                        title={s.enabled ? "Disable for agents" : "Enable for agents"}
-                      />
+                      <div className="relative z-10 shrink-0">
+                        <Toggle
+                          enabled={s.enabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggle(s);
+                          }}
+                          title={s.enabled ? "Disable for agents" : "Enable for agents"}
+                        />
+                      </div>
                     </div>
 
                     <p
@@ -1229,18 +1212,17 @@ export function SkillsView() {
                       <span className="text-[10px] uppercase tracking-wider text-muted font-medium">Install Command:</span>
                       <div className="mt-1 flex items-center gap-1 bg-black/40 border border-border rounded px-2 py-1">
                         <code className="text-[10px] font-mono text-text truncate flex-1">{pkg.install_command}</code>
-                        <button
-                          type="button"
+                        <IconButton
+                          label="Copy install command"
                           onClick={async () => {
                             await navigator.clipboard.writeText(pkg.install_command);
                             setCopiedCmd(pkg.id);
                             window.setTimeout(() => setCopiedCmd(null), 1500);
                           }}
                           className="text-muted hover:text-text shrink-0"
-                          title="Copy install command"
                         >
                           <Icon name={copiedCmd === pkg.id ? "check" : "copy"} size={11} />
-                        </button>
+                        </IconButton>
                       </div>
 
                       <div className="mt-2 text-right">
@@ -1297,13 +1279,13 @@ export function SkillsView() {
                       onClick={() => toggle(detail)}
                       title={detail.enabled ? "Disable for agents" : "Enable for agents"}
                     />
-                    <button
+                    <IconButton
+                      label="Close"
                       onClick={() => setSelectedId(null)}
                       className="w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
-                      title="Close"
                     >
                       <Icon name="x" size={14} />
-                    </button>
+                    </IconButton>
                   </div>
                   <p className="text-[11.5px] text-muted mt-3 leading-relaxed">
                     {detail.description || "No description"}

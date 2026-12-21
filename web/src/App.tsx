@@ -393,16 +393,21 @@ export function App() {
     fetchReviewQueue(undefined, false, false, true)
       .then(({ items }) => setReviewCount(items.length))
       .catch(() => {});
+    let timer: number | null = null;
     const cleanWs = connectWs((version) => {
       if (seenReloadVersionsRef.current.has(version)) return;
       seenReloadVersionsRef.current.add(version);
       if (skipReloadRef.current) return; // our own debounced save
-      loadBoard(boardName, false);
-      fetchReviewQueue(undefined, false, false, true)
-        .then(({ items }) => setReviewCount(items.length))
-        .catch(() => {});
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        void loadBoard(boardName, false);
+        fetchReviewQueue(undefined, false, false, true)
+          .then(({ items }) => setReviewCount(items.length))
+          .catch(() => {});
+      }, 150);
     });
-    return cleanWs;
+    return () => { if (timer != null) window.clearTimeout(timer); cleanWs(); };
   }, [boardName, loadBoard]);
 
   // Opening a folder is setup, not a checklist the user has to remember. The

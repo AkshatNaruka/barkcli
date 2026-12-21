@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { IconButton } from "../components/IconButton";
 import { SURFACES, isHouseSurface, railSequence, type Surface } from "../lib/surfaces";
 import { useTheme } from "../lib/theme";
 import {
@@ -158,17 +159,16 @@ export function AppRail({
       data-tauri-drag-region
     >
       <div className="app-rail-project">
-        <button
-          type="button"
+        <IconButton
+          label={projectName ? `${projectName} — switch project` : "Choose a project"}
           className="app-rail-brand"
           aria-haspopup="menu"
           aria-expanded={projectOpen}
-          title={projectName ? `${projectName} — switch project` : "Choose a project"}
           onClick={() => setProjectOpen((open) => !open)}
         >
           <img className="app-rail-appicon" src="./icon-192.png" alt="" draggable={false} />
           <span className="app-rail-presence" aria-hidden="true" />
-        </button>
+        </IconButton>
         {labels && (
           <button type="button" className="app-rail-project-copy" onClick={() => setProjectOpen((open) => !open)}>
             <strong>{projectName || (projectReady ? "Current project" : "No project")}</strong>
