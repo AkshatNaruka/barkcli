@@ -331,7 +331,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
               onChange={e => setIntent(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submit(); }}
               placeholder="What should get done?"
-              className="flex-1 bg-transparent text-sm text-text placeholder:text-muted/70 min-w-0"
+              className="flex-1 bg-transparent text-sm text-text placeholder:text-muted-subtle min-w-0"
             />
             <QuietSelect
               aria-label="Work item type"
@@ -459,7 +459,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
                     <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
                       {col.name}
                     </span>
-                    <span className="text-[10px] font-mono text-muted/80">{colCards.length}</span>
+                    <span className="text-[10px] font-mono text-muted">{colCards.length}</span>
                   </div>
                   <div className="px-2.5 pb-3 space-y-2 overflow-y-auto column-scroll min-h-[40px]">
                     {colCards.slice(0, 4).map((c) => (
@@ -474,7 +474,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
                       </button>
                     )}
                     {colCards.length === 0 && (
-                      <p className="text-[11px] text-muted/70 text-center py-4">No cards</p>
+                      <p className="text-[11px] text-muted-subtle text-center py-4">No cards</p>
                     )}
                   </div>
                 </section>

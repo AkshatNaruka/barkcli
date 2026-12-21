@@ -384,7 +384,7 @@ export function ProjectNavbar({
               <span className="font-semibold text-text text-[13px] tracking-tight truncate">
                 {globalTitle}
               </span>
-              <span className="hidden sm:inline text-muted/40 font-light text-sm">/</span>
+              <span className="hidden sm:inline text-muted-subtle font-light text-sm">/</span>
               <span className="hidden sm:inline text-muted-strong text-xs font-medium truncate">{globalHint}</span>
             </>
           ) : (
@@ -443,8 +443,8 @@ export function ProjectNavbar({
             >
               <Icon name="branch" size={12} className="text-muted group-hover:text-text transition-colors" />
               <span className="text-text font-medium">{branchName}</span>
-              <span className="text-muted/40">•</span>
-              <span className={isClean ? "text-emerald-400" : "text-amber-400"}>
+              <span className="text-muted-subtle">•</span>
+              <span className={isClean ? "text-success" : "text-warning"}>
                 {isClean ? "Clean" : `${changesCount} modified`}
               </span>
             </button>
@@ -485,7 +485,7 @@ export function ProjectNavbar({
                       className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-muted-strong hover:bg-white/[0.06] hover:text-text cursor-pointer"
                     >
                       <span>git pull</span>
-                      <span className="font-mono text-[9.5px] text-muted/60">merge</span>
+                      <span className="font-mono text-[9.5px] text-muted-subtle">merge</span>
                     </button>
                     <button
                       type="button"
@@ -496,7 +496,7 @@ export function ProjectNavbar({
                       className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-muted-strong hover:bg-white/[0.06] hover:text-text cursor-pointer"
                     >
                       <span>git pull --rebase</span>
-                      <span className="font-mono text-[9.5px] text-muted/60">rebase</span>
+                      <span className="font-mono text-[9.5px] text-muted-subtle">rebase</span>
                     </button>
                     <button
                       type="button"
@@ -507,7 +507,7 @@ export function ProjectNavbar({
                       className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-muted-strong hover:bg-white/[0.06] hover:text-text cursor-pointer"
                     >
                       <span>git fetch origin</span>
-                      <span className="font-mono text-[9.5px] text-muted/60">fetch</span>
+                      <span className="font-mono text-[9.5px] text-muted-subtle">fetch</span>
                     </button>
                   </div>
                 )}
@@ -535,7 +535,7 @@ export function ProjectNavbar({
                         <span className="text-[10px] text-muted font-mono">{changesCount} modified</span>
                       </div>
                       {gitChanges.length > 0 && (
-                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px] font-mono text-muted/80 bg-[#121214] p-1.5 rounded border border-border/40">
+                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px] font-mono text-muted bg-[#121214] p-1.5 rounded border border-border/40">
                           {gitChanges.slice(0, 6).map((ch, idx) => (
                             <div key={idx} className="truncate flex items-center justify-between">
                               <span className="truncate">{ch.path}</span>
@@ -543,7 +543,7 @@ export function ProjectNavbar({
                             </div>
                           ))}
                           {gitChanges.length > 6 && (
-                            <div className="text-[9.5px] text-muted/60 italic">+{gitChanges.length - 6} more files</div>
+                            <div className="text-[9.5px] text-muted-subtle italic">+{gitChanges.length - 6} more files</div>
                           )}
                         </div>
                       )}
@@ -553,7 +553,7 @@ export function ProjectNavbar({
                         value={commitMessage}
                         onChange={(e) => setCommitMessage(e.target.value)}
                         placeholder="Commit message..."
-                        className="w-full rounded border border-border/80 bg-bg px-2 py-1 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent"
+                        className="w-full rounded border border-border/80 bg-bg px-2 py-1 text-[11.5px] text-text placeholder:text-muted-subtle outline-none focus:border-accent"
                         autoFocus
                       />
                       <div className="flex items-center justify-end gap-1.5 pt-0.5">
@@ -615,7 +615,7 @@ export function ProjectNavbar({
                       {changesCount || 1} uncommitted file{changesCount === 1 ? "" : "s"}.
                     </p>
                   ) : (
-                    <p className="text-muted/80">
+                    <p className="text-muted">
                       Working tree clean. Up to date.
                     </p>
                   )}

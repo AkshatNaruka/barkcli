@@ -122,19 +122,19 @@ function QueueRow({
         <span className="block truncate text-[11.5px] font-medium text-text">
           {item.title}
         </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9px] text-muted/70">
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9px] text-muted-subtle">
           <span>{item.card_id}</span>
           {item.branch && (
             <>
-              <span className="text-muted/35">·</span>
+              <span className="text-muted-subtle">·</span>
               <span className="truncate">{item.branch}</span>
             </>
           )}
-          <span className="text-muted/35">·</span>
+          <span className="text-muted-subtle">·</span>
           <span>
             {item.files} files · +{item.additions} −{item.deletions}
           </span>
-          {lines === 0 && <span className="text-muted/50">no diff resolved</span>}
+          {lines === 0 && <span className="text-muted-subtle">no diff resolved</span>}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-2">
           <CheckChip item={item} />
@@ -143,7 +143,7 @@ function QueueRow({
           {topReason || "No risk signals yet."}
         </span>
       </span>
-      <Icon name="chevR" size={12} className="mt-1 shrink-0 text-muted/50" />
+      <Icon name="chevR" size={12} className="mt-1 shrink-0 text-muted-subtle" />
     </button>
   );
 }
@@ -194,7 +194,7 @@ export function ReviewQueuePanel({
               {mustCount} must
             </span>
           )}
-          <span className="ml-auto font-mono text-[9px] text-muted/60">
+          <span className="ml-auto font-mono text-[9px] text-muted-subtle">
             risk-ranked
           </span>
           <button
@@ -232,7 +232,7 @@ export function ReviewQueuePanel({
           )}
         </div>
 
-        <div className="border-t border-border/70 px-4 py-2.5 text-[9.5px] leading-relaxed text-muted/60">
+        <div className="border-t border-border/70 px-4 py-2.5 text-[9.5px] leading-relaxed text-muted-subtle">
           “Checks” is the last recorded acceptance gate for the card. “No checks yet”
           means no build receipt exists. Score combines security-sensitive paths,
           complexity, missing tests, churn, public API changes, and size.

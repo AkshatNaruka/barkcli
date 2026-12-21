@@ -107,4 +107,33 @@ describe("SkillsView", () => {
     expect(screen.queryByRole("dialog", { name: "New skill" })).not.toBeInTheDocument();
     expect(newSkillBtn).toHaveFocus();
   });
+
+  it("renders disabled skill cards without opacity-60 and with recessed dashed styling", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async (url: any) => {
+      if (String(url).includes("/api/skills")) {
+        return {
+          ok: true,
+          json: async () => ({
+            skills: [
+              { ...mockSkills[0], enabled: true },
+              { ...mockSkills[1], enabled: false },
+            ],
+          }),
+        } as any;
+      }
+      return { ok: true, json: async () => ({}) } as any;
+    });
+
+    const { container } = render(<SkillsView />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Test Driven Development")).toBeInTheDocument();
+    });
+
+    const disabledCard = container.querySelector('[data-skill-enabled="false"]');
+    expect(disabledCard).not.toBeNull();
+    expect(disabledCard?.className).toContain("border-dashed");
+    expect(disabledCard?.className).toContain("bg-surface");
+    expect(disabledCard?.className).not.toContain("opacity-60");
+  });
 });

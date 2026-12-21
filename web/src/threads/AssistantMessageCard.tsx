@@ -12,7 +12,7 @@ function EventTime({ iso }: { iso: string }) {
   return (
     <time
       dateTime={iso}
-      className="font-mono text-[9.5px] text-muted/65 tabular-nums"
+      className="font-mono text-[9.5px] text-muted-subtle tabular-nums"
       title={date.toLocaleString()}
     >
       {absolute} · {relativeTime(iso)}
@@ -309,7 +309,7 @@ export function LiveAgentWorkingBubble({
         <div className="flex items-center gap-2.5 text-muted-strong font-mono text-[11.5px]">
           <span className="w-2 h-2 rounded-full bg-accent animate-ping shrink-0" />
           <span className="truncate flex-1 font-medium text-text">{statusText}</span>
-          <span className="text-muted/50 text-[10px] ml-auto shrink-0 font-mono">
+          <span className="text-muted-subtle text-[10px] ml-auto shrink-0 font-mono">
             {totalSteps > 0 ? `${totalSteps} ${totalSteps === 1 ? "step" : "steps"}` : "Live execution"}
           </span>
         </div>
@@ -334,11 +334,11 @@ export function LiveAgentWorkingBubble({
                   <Icon name={act.icon} size={12} className={act.color} />
                   <span className="truncate flex-1 font-sans text-[11.5px]">{act.label}</span>
                   {hasOutput && (
-                    <span className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-surface/80 text-muted/70 border border-border/40">
+                    <span className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-surface/80 text-muted-subtle border border-border/40">
                       output
                     </span>
                   )}
-                  {act.time && <span className="text-[10px] text-muted/50 ml-auto shrink-0 font-mono">{act.time}</span>}
+                  {act.time && <span className="text-[10px] text-muted-subtle ml-auto shrink-0 font-mono">{act.time}</span>}
                 </InteractiveRow>
               );
             })}
@@ -353,7 +353,7 @@ export function LiveAgentWorkingBubble({
                 <Icon name="terminal" size={11} className="text-accent shrink-0" />
                 <span className="font-semibold text-text truncate max-w-[320px]">{displayCommand || "Command Output"}</span>
               </div>
-              <span className="text-[9px] uppercase font-mono tracking-wider text-muted/60 shrink-0">Live Output</span>
+              <span className="text-[9px] uppercase font-mono tracking-wider text-muted-subtle shrink-0">Live Output</span>
             </div>
             <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap text-muted-strong text-[10.5px] leading-relaxed scrollbar-thin">
               {displayOutput.length > 2500 ? `…\n${displayOutput.slice(-2500)}` : displayOutput}
@@ -376,7 +376,7 @@ export function LiveAgentWorkingBubble({
               <Icon
                 name="chevR"
                 size={10}
-                className={`transition-transform duration-150 ${stepsOpen ? "rotate-90" : ""} text-muted/60`}
+                className={`transition-transform duration-150 ${stepsOpen ? "rotate-90" : ""} text-muted-subtle`}
               />
             </button>
             {stepsOpen && (

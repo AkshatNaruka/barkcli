@@ -785,7 +785,7 @@ export function SettingsView({
             aria-label="Search settings"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-7 py-1.5 text-xs bg-bg border border-border rounded-lg text-text placeholder:text-muted/60 focus:outline-none focus:border-border-strong focus:ring-1 focus:ring-accent/30 transition-all"
+            className="w-full pl-8 pr-7 py-1.5 text-xs bg-bg border border-border rounded-lg text-text placeholder:text-muted-subtle focus:outline-none focus:border-border-strong focus:ring-1 focus:ring-accent/30 transition-all"
           />
           {searchQuery ? (
             <button
@@ -798,7 +798,7 @@ export function SettingsView({
               <Icon name="x" size={12} />
             </button>
           ) : (
-            <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted/60 font-mono px-1 py-0.2 rounded border border-border/60">
+            <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-subtle font-mono px-1 py-0.2 rounded border border-border/60">
               /
             </kbd>
           )}
@@ -826,7 +826,7 @@ export function SettingsView({
 
           return (
             <div key={group.name} className="space-y-0.5">
-              <div className="px-2.5 py-1 text-[10px] font-semibold text-muted/70 uppercase tracking-wider">
+              <div className="px-2.5 py-1 text-[10px] font-semibold text-muted-subtle uppercase tracking-wider">
                 {group.name}
               </div>
               {groupItems.map((item) => {
@@ -882,7 +882,7 @@ export function SettingsView({
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
           v{serverVersion}
         </span>
-        <span className="font-mono text-[10px] text-muted/60">
+        <span className="font-mono text-[10px] text-muted-subtle">
           {serverBuild ? serverBuild.slice(0, 7) : "local build"}
         </span>
       </div>
@@ -932,12 +932,12 @@ export function SettingsView({
             )}
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 sm:gap-2 text-xs min-w-0">
               <span className="hidden sm:inline text-muted">Settings</span>
-              <span className="hidden sm:inline text-muted/40 font-mono">/</span>
+              <span className="hidden sm:inline text-muted-subtle font-mono">/</span>
               <span className="text-text font-semibold truncate">{currentSection?.label}</span>
               {board && currentSection?.id === "project" && (
                 <>
-                  <span className="hidden sm:inline text-muted/40 font-mono">/</span>
-                  <span className="hidden sm:inline text-muted/80 truncate max-w-[160px]">{board.title}</span>
+                  <span className="hidden sm:inline text-muted-subtle font-mono">/</span>
+                  <span className="hidden sm:inline text-muted truncate max-w-[160px]">{board.title}</span>
                 </>
               )}
             </nav>
@@ -1175,7 +1175,7 @@ export function SettingsView({
                       </div>
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-mono ${
-                          isHidden ? "text-muted/60" : "bg-white/[0.06] text-muted-strong"
+                          isHidden ? "text-muted-subtle" : "bg-white/[0.06] text-muted-strong"
                         }`}
                       >
                         {isHidden ? "Hidden" : pos + 1}
@@ -1216,7 +1216,7 @@ export function SettingsView({
                   );
                 })}
               </div>
-              <p className="mt-2 text-[10.5px] text-muted/70">
+              <p className="mt-2 text-[10.5px] text-muted-subtle">
                 At least one destination always stays on the rail. Docs, Search, Usage and Settings
                 live in the rail footer and stay put.
               </p>
@@ -1276,7 +1276,7 @@ export function SettingsView({
                     spellCheck={false}
                     placeholder="Paste a Bark preset link or JSON"
                     aria-label="Appearance preset"
-                    className="w-full resize-y rounded-lg border border-border bg-bg px-3 py-2 font-mono text-[11px] text-text placeholder:text-muted/60 focus:border-accent focus:outline-none"
+                    className="w-full resize-y rounded-lg border border-border bg-bg px-3 py-2 font-mono text-[11px] text-text placeholder:text-muted-subtle focus:border-accent focus:outline-none"
                   />
                   {appearanceImportError && (
                     <p className="mt-1.5 text-[11px] text-danger">{appearanceImportError}</p>

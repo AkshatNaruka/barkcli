@@ -93,7 +93,7 @@ function Stat({
     <div className="rounded-lg border border-border bg-card/40 px-4 py-3">
       <div className="font-mono text-[19px] leading-none text-text">{value}</div>
       <div className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-muted">{label}</div>
-      {hint ? <div className="mt-1 text-[10.5px] text-muted/80">{hint}</div> : null}
+      {hint ? <div className="mt-1 text-[10.5px] text-muted">{hint}</div> : null}
     </div>
   );
 }
@@ -497,7 +497,7 @@ export function UsageView({ embedded = false }: { embedded?: boolean } = {}) {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Filter models or providers…"
-                  className="w-52 rounded border border-border bg-bg/40 px-2 py-1 text-[11px] text-text placeholder:text-muted/70 focus:border-border-strong focus:outline-none"
+                  className="w-52 rounded border border-border bg-bg/40 px-2 py-1 text-[11px] text-text placeholder:text-muted-subtle focus:border-border-strong focus:outline-none"
                 />
               </div>
             </div>

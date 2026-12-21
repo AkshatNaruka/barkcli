@@ -28,7 +28,7 @@ export function GlobalUsageModal({ open, onClose }: GlobalUsageModalProps) {
         <header className="h-12 px-4 flex items-center gap-2.5 border-b border-border shrink-0 bg-surface">
           <Icon name="chart" size={16} className="text-accent-text" />
           <h2 className="text-[13px] font-medium text-text">Usage &amp; Limits</h2>
-          <span className="text-[10px] text-muted/70 font-mono">⌘U</span>
+          <span className="text-[10px] text-muted-subtle font-mono">⌘U</span>
           <button
             type="button"
             onClick={onClose}

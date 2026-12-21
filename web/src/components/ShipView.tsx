@@ -241,10 +241,10 @@ export function ShipView({
             {status?.branch || "no branch"}
           </span>
           {status?.head && (
-            <span className="font-mono text-[9.5px] text-muted/60">{status.head}</span>
+            <span className="font-mono text-[9.5px] text-muted-subtle">{status.head}</span>
           )}
           {status?.upstream && (
-            <span className="font-mono text-[9px] text-muted/50">
+            <span className="font-mono text-[9px] text-muted-subtle">
               ↑{status.ahead} ↓{status.behind}
             </span>
           )}
@@ -287,7 +287,7 @@ export function ShipView({
 
         {worktrees.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2">
-            <span className="text-[9px] uppercase tracking-wide text-muted/60">
+            <span className="text-[9px] uppercase tracking-wide text-muted-subtle">
               Worktrees
             </span>
             {worktrees.map((worktree) => (
@@ -298,7 +298,7 @@ export function ShipView({
               >
                 <Icon name="branch" size={8} />
                 {worktree.branch || (worktree.detached ? "detached" : "HEAD")}
-                <span className="text-muted/40">
+                <span className="text-muted-subtle">
                   {worktree.path.split("/").filter(Boolean).pop()}
                 </span>
               </span>
@@ -334,7 +334,7 @@ export function ShipView({
             <div className="flex items-center gap-2 border-b border-border px-3 py-2">
               <Icon name="layers" size={11} className="text-muted" />
               <span className="text-[11px] font-medium text-text">Repository</span>
-              <span className="ml-auto font-mono text-[9px] text-muted/50">
+              <span className="ml-auto font-mono text-[9px] text-muted-subtle">
                 {tree.length} entries
               </span>
             </div>
@@ -367,11 +367,11 @@ export function ShipView({
                     <Icon
                       name={entry.kind === "dir" ? (isCollapsed ? "chevR" : "arrowDown") : "doc"}
                       size={9}
-                      className="shrink-0 text-muted/55"
+                      className="shrink-0 text-muted-subtle"
                     />
                     <span className="truncate">{entry.name}</span>
                     {entry.kind === "file" && entry.size != null && (
-                      <span className="ml-auto shrink-0 font-mono text-[8px] text-muted/35">
+                      <span className="ml-auto shrink-0 font-mono text-[8px] text-muted-subtle">
                         {entry.size > 1024
                           ? `${Math.round(entry.size / 1024)}k`
                           : `${entry.size}b`}
@@ -418,7 +418,7 @@ export function ShipView({
                   <div className="min-w-max py-2 font-mono text-[10.5px] leading-[1.6]">
                     {file.content.split("\n").map((line, index) => (
                       <div key={index} className="flex hover:bg-white/[0.03]">
-                        <span className="w-10 shrink-0 select-none pr-2 text-right text-[9px] text-muted/35">
+                        <span className="w-10 shrink-0 select-none pr-2 text-right text-[9px] text-muted-subtle">
                           {index + 1}
                         </span>
                         <code className="whitespace-pre pr-4 text-text">
@@ -448,7 +448,7 @@ export function ShipView({
               <div className="flex items-center gap-2 border-b border-border px-3 py-2">
                 <Icon name="branch" size={11} className="text-muted" />
                 <span className="text-[11px] font-medium text-text">Commit</span>
-                <span className="ml-auto font-mono text-[9px] text-muted/50">
+                <span className="ml-auto font-mono text-[9px] text-muted-subtle">
                   {status?.clean ? "nothing to commit" : `${changedPaths.length} changed`}
                 </span>
               </div>
@@ -561,7 +561,7 @@ export function ShipView({
                 </button>
 
                 {status?.upstream && (
-                  <p className="text-[9px] text-muted/55">
+                  <p className="text-[9px] text-muted-subtle">
                     Upstream: <span className="font-mono">{status.upstream}</span>
                     {status.ahead > 0 && ` · ${status.ahead} ahead`}
                     {status.behind > 0 && ` · ${status.behind} behind`}
@@ -569,7 +569,7 @@ export function ShipView({
                 )}
 
                 <div className="border-t border-border/60 pt-2">
-                  <div className="text-[9px] uppercase tracking-wide text-muted/60">
+                  <div className="text-[9px] uppercase tracking-wide text-muted-subtle">
                     Pull request
                   </div>
                   <input
@@ -622,7 +622,7 @@ export function ShipView({
                 </div>
 
                 <div className="border-t border-border/60 pt-2">
-                  <div className="text-[9px] uppercase tracking-wide text-muted/60">
+                  <div className="text-[9px] uppercase tracking-wide text-muted-subtle">
                     Merge branch
                   </div>
                   <div className="mt-1 flex items-center gap-1.5">
@@ -642,7 +642,7 @@ export function ShipView({
                       Merge
                     </button>
                   </div>
-                  <p className="mt-1 text-[9px] leading-relaxed text-muted/55">
+                  <p className="mt-1 text-[9px] leading-relaxed text-muted-subtle">
                     Requires a clean working tree. Run merges stay human-approved in the
                     Chat review.
                   </p>
@@ -670,7 +670,7 @@ export function ShipView({
                     <span className="min-w-0 flex-1 truncate text-[10px] text-text">
                       {commit.subject}
                     </span>
-                    <span className="shrink-0 font-mono text-[8.5px] text-muted/45">
+                    <span className="shrink-0 font-mono text-[8.5px] text-muted-subtle">
                       {commit.author}
                     </span>
                   </div>

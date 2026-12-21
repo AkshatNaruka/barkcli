@@ -38,7 +38,7 @@ export function FormField({
   className = "block",
   headerClassName = "flex items-baseline justify-between mb-1",
   labelClassName = "text-[10px] uppercase tracking-[0.12em] text-muted-strong",
-  hintClassName = "text-[9.5px] text-muted/70",
+  hintClassName = "text-[9.5px] text-muted-subtle",
   children,
 }: FormFieldProps) {
   const generatedId = useId();

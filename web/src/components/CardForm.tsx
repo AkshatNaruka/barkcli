@@ -32,9 +32,9 @@ interface Props {
 
 // ── Field language: ghost fields (no borders), soft focus ring ─────────────
 const field =
-  "w-full bg-surface rounded-md px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:ring-1 focus:ring-accent transition-shadow";
+  "w-full bg-surface rounded-md px-3 py-2 text-sm text-text placeholder:text-muted-subtle focus:outline-none focus:ring-1 focus:ring-accent transition-shadow";
 const fieldSm =
-  "w-full bg-surface rounded-md px-2.5 py-1.5 text-xs text-text placeholder:text-muted/70 focus:outline-none focus:ring-1 focus:ring-accent transition-shadow";
+  "w-full bg-surface rounded-md px-2.5 py-1.5 text-xs text-text placeholder:text-muted-subtle focus:outline-none focus:ring-1 focus:ring-accent transition-shadow";
 const fieldName =
   "block text-[11px] text-muted mb-1.5";
 const secLabel =
@@ -273,7 +273,7 @@ export function CardForm({
             aria-label="Card title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full rounded-md bg-transparent text-base font-medium text-text placeholder:text-muted/60 focus-ring"
+            className="w-full rounded-md bg-transparent text-base font-medium text-text placeholder:text-muted-subtle focus-ring"
             placeholder={card ? "Title" : "Card title"}
           />
           <textarea

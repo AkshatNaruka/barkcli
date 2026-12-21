@@ -460,7 +460,7 @@ export function Brain3DGraph({
             <span>Recenter</span>
           </button>
           <div className="h-3 w-[1px] bg-border/60 mx-0.5" />
-          <span className="px-2 text-[11px] font-mono text-muted/70">
+          <span className="px-2 text-[11px] font-mono text-muted-subtle">
             {filteredNodes.length} nodes · {filteredEdges.length} links
           </span>
         </div>
@@ -499,7 +499,7 @@ export function Brain3DGraph({
               <h3 className="text-sm font-semibold text-text leading-snug break-words">
                 {selectedNode.label}
               </h3>
-              <p className="text-[11.5px] font-mono text-muted/60 mt-1 break-all">
+              <p className="text-[11.5px] font-mono text-muted-subtle mt-1 break-all">
                 {selectedNode.id}
               </p>
               {selectedNode.description && (
@@ -538,7 +538,7 @@ export function Brain3DGraph({
                   </div>
                 )}
                 {selectedNode.evidence.commit_sha && (
-                  <div className="text-[10px] font-mono text-muted/70">
+                  <div className="text-[10px] font-mono text-muted-subtle">
                     Commit: <span className="text-text">{selectedNode.evidence.commit_sha.slice(0, 8)}</span>
                   </div>
                 )}
@@ -589,7 +589,7 @@ export function Brain3DGraph({
               </div>
 
               {activeNeighbors.length === 0 ? (
-                <p className="text-[11.5px] text-muted/60 italic p-2 rounded bg-card/40">
+                <p className="text-[11.5px] text-muted-subtle italic p-2 rounded bg-card/40">
                   No direct connections linked yet.
                 </p>
               ) : (
@@ -613,7 +613,7 @@ export function Brain3DGraph({
                             {n.label}
                           </span>
                         </div>
-                        <span className="text-[10px] font-mono text-muted/60 uppercase ml-2 shrink-0">
+                        <span className="text-[10px] font-mono text-muted-subtle uppercase ml-2 shrink-0">
                           {n.kind}
                         </span>
                       </button>

@@ -43,10 +43,12 @@ summary::marker {
   --border-strong-rgb: 56 56 56;
   --text: #ededed;
   --text-rgb: 237 237 237;
-  --muted: #8a8a8a;
-  --muted-rgb: 138 138 138;
-  --muted-strong: #b8b8b8;
-  --muted-strong-rgb: 184 184 184;
+  --muted: #a3a3a3;
+  --muted-rgb: 163 163 163;
+  --muted-subtle: #8e8e8e;
+  --muted-subtle-rgb: 142 142 142;
+  --muted-strong: #c4c4c4;
+  --muted-strong-rgb: 196 196 196;
 
   --accent: #e6e6e6;
   --accent-rgb: 230 230 230;
@@ -68,25 +70,45 @@ summary::marker {
 
   --priority-high: #ef4444;
   --priority-med: #f59e0b;
-  --priority-low: #71717a;
+  --priority-low: #8e8e8e;
 
-  /* Label palette (10 colors, readable on black & white, zero purple) */
-  --label-0: #ef4444;
-  --label-1: #f97316;
-  --label-2: #f59e0b;
-  --label-3: #10b981;
-  --label-4: #14b8a6;
+  /* Label palette (10 contrast-verified colors, zero purple; theme-aware via theme.tsx) */
+  --label-0: #ff7b7b;
+  --label-1: #fb923c;
+  --label-2: #fbbf24;
+  --label-3: #34d399;
+  --label-4: #2dd4bf;
   --label-5: #38bdf8;
-  --label-6: #71717a;
-  --label-7: #a1a1aa;
+  --label-6: #a1a1aa;
+  --label-7: #c4c4cc;
   --label-8: #94a3b8;
-  --label-9: #52525b;
+  --label-9: #b4b8c2;
 
   --scrim: rgba(0, 0, 0, 0.72);
   --shadow: 0 16px 42px rgba(0, 0, 0, 0.6);
   --scrollbar: #333333;
 
   color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --muted: #595249;
+  --muted-rgb: 89 82 73;
+  --muted-subtle: #6b6359;
+  --muted-subtle-rgb: 107 99 89;
+  --muted-strong: #3d3832;
+  --muted-strong-rgb: 61 56 50;
+
+  --label-0: #a61b1b;
+  --label-1: #9a3412;
+  --label-2: #854d0e;
+  --label-3: #065f46;
+  --label-4: #115e59;
+  --label-5: #075985;
+  --label-6: #52525b;
+  --label-7: #4b5563;
+  --label-8: #475569;
+  --label-9: #3f3f46;
 }
 
 /* Light and system palettes are applied from the single map in lib/theme.tsx. */

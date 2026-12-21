@@ -670,7 +670,7 @@ export function SurfacesPanel({
                   onClick={() => setDockView("launcher")}
                   title="Close Browser tab"
                   aria-label="Close Browser tab"
-                  className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text cursor-pointer transition-colors"
+                  className="ml-0.5 rounded p-0.5 text-muted-subtle opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text cursor-pointer transition-colors"
                 >
                   <Icon name="x" size={10} />
                 </button>
@@ -739,7 +739,7 @@ export function SurfacesPanel({
                       </span>
                       <span className="flex-1 text-left font-medium">{item.label}</span>
                       {item.hasDropdown && (
-                        <Icon name="chevDown" size={12} className="text-muted/60 mr-1" />
+                        <Icon name="chevDown" size={12} className="text-muted-subtle mr-1" />
                       )}
                       <kbd className="flex h-5 w-5 items-center justify-center rounded border border-border/80 bg-surface/50 font-mono text-[9px] font-semibold uppercase text-muted">
                         {item.letter}
@@ -843,7 +843,7 @@ export function SurfacesPanel({
                 onChange={(e) => setBrowserInput(e.target.value)}
                 placeholder="Search or enter URL"
                 aria-label="Browser URL"
-                className="h-6 w-full rounded-md border border-transparent bg-surface/40 px-2.5 text-[11.5px] text-text outline-none transition-colors placeholder:text-muted/60 hover:border-border/60 focus:border-border-strong focus:bg-surface"
+                className="h-6 w-full rounded-md border border-transparent bg-surface/40 px-2.5 text-[11.5px] text-text outline-none transition-colors placeholder:text-muted-subtle hover:border-border/60 focus:border-border-strong focus:bg-surface"
               />
             </form>
 
@@ -1041,7 +1041,7 @@ export function SurfacesPanel({
                   <Icon name={item.icon!} size={15} className="shrink-0 text-muted group-hover:text-text transition-colors" />
                   <span className="flex-1 text-left font-normal">{item.label}</span>
                   {item.hasDropdown && (
-                    <Icon name="chevDown" size={13} className="mr-0.5 shrink-0 text-muted/70" />
+                    <Icon name="chevDown" size={13} className="mr-0.5 shrink-0 text-muted-subtle" />
                   )}
                   <kbd className="flex h-5 w-5 items-center justify-center rounded border border-border/80 bg-surface/50 font-mono text-[9.5px] font-semibold uppercase text-muted">
                     {item.letter}
@@ -1053,7 +1053,7 @@ export function SurfacesPanel({
         )}
       </div>
 
-      <footer className="surfaces-list-foot flex items-center justify-between border-t border-border/50 bg-surface/40 px-3.5 py-2 text-[10.5px] text-muted/70">
+      <footer className="surfaces-list-foot flex items-center justify-between border-t border-border/50 bg-surface/40 px-3.5 py-2 text-[10.5px] text-muted-subtle">
         <span className="truncate">{boardName ? `${boardName}.board` : "Project"}</span>
         <span>⌘J to close</span>
       </footer>

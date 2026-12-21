@@ -61,7 +61,7 @@ export function EmptyState({
         </button>
       )}
       {hint && (
-        <p className="text-[10.5px] text-muted/70 font-mono">{hint}</p>
+        <p className="text-[10.5px] text-muted-subtle font-mono">{hint}</p>
       )}
     </div>
   );

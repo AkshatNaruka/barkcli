@@ -217,7 +217,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted/70">
+    <div className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted-subtle">
       {children}
     </div>
   );
@@ -1016,7 +1016,7 @@ export function InspectorPane({
                 {info.icon}
                 <span className="truncate max-w-[120px]">{info.label}</span>
                 {count != null && (
-                  <span className="font-mono text-[9px] text-muted/55">{count}</span>
+                  <span className="font-mono text-[9px] text-muted-subtle">{count}</span>
                 )}
                 {tabId === "gate" && gateVerdict && (
                   <span
@@ -1036,7 +1036,7 @@ export function InspectorPane({
             onClick={() => handleCloseTab(activeTab)}
             aria-label={`Close ${getTabDisplay(activeTab).label} tab`}
             title={`Close ${getTabDisplay(activeTab).label}`}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted/60 transition-colors hover:bg-surface/60 hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-subtle transition-colors hover:bg-surface/60 hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
           >
             <Icon name="x" size={11} />
           </button>
@@ -1080,7 +1080,7 @@ export function InspectorPane({
                     </span>
                     <span className="flex-1 text-left font-medium">{item.label}</span>
                     {item.hasDropdown && (
-                      <Icon name="chevDown" size={12} className="text-muted/60 mr-1" />
+                      <Icon name="chevDown" size={12} className="text-muted-subtle mr-1" />
                     )}
                     <kbd className="flex h-5 w-5 items-center justify-center rounded border border-border/80 bg-surface/50 font-mono text-[9px] font-semibold uppercase text-muted">
                       {item.letter}
@@ -1177,7 +1177,7 @@ export function InspectorPane({
                 <div className="rounded-xl border border-border/80 bg-card p-3 shadow-xs">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-semibold text-text">Proposed Plan</span>
-                    <span className="font-mono text-[9.5px] text-muted/60">
+                    <span className="font-mono text-[9.5px] text-muted-subtle">
                       {(planEvent?.created_at || new Date().toISOString()).slice(0, 19)}Z
                     </span>
                   </div>
@@ -1236,13 +1236,13 @@ export function InspectorPane({
                     <h2 className="mt-1 text-[13px] font-medium leading-snug text-text">
                       {card?.title || "No card selected"}
                     </h2>
-                    <div className="mt-1 flex items-center gap-2 font-mono text-[9.5px] text-muted/65">
+                    <div className="mt-1 flex items-center gap-2 font-mono text-[9.5px] text-muted-subtle">
                       <span>{card?.id || "—"}</span>
-                      <span className="text-muted/35">·</span>
+                      <span className="text-muted-subtle">·</span>
                       <span>{card?.column || "draft"}</span>
                       {card?.assignee && (
                         <>
-                          <span className="text-muted/35">·</span>
+                          <span className="text-muted-subtle">·</span>
                           <span>{card.assignee}</span>
                         </>
                       )}
@@ -1259,7 +1259,7 @@ export function InspectorPane({
             <div className="mt-4 rounded-md border border-border/70 bg-surface/35 p-2.5">
               <div className="flex items-center justify-between">
                 <SectionLabel>Delegate</SectionLabel>
-                <span className="font-mono text-[8.5px] uppercase tracking-wide text-muted/60">
+                <span className="font-mono text-[8.5px] uppercase tracking-wide text-muted-subtle">
                   {profiles.length} active
                 </span>
               </div>
@@ -1308,7 +1308,7 @@ export function InspectorPane({
                     onChange={(event) => setDelegatePrompt(event.target.value)}
                     rows={2}
                     placeholder="Optional instruction for this card…"
-                    className="mt-2 w-full resize-none rounded border border-border bg-bg px-2 py-1.5 text-[10.5px] leading-relaxed text-text outline-none placeholder:text-muted/60 focus:border-accent"
+                    className="mt-2 w-full resize-none rounded border border-border bg-bg px-2 py-1.5 text-[10.5px] leading-relaxed text-text outline-none placeholder:text-muted-subtle focus:border-accent"
                   />
                   <button
                     type="button"
@@ -1330,7 +1330,7 @@ export function InspectorPane({
 
             <div className="mt-5 flex items-center justify-between">
               <SectionLabel>Plan</SectionLabel>
-              <span className="font-mono text-[9px] text-muted/55">
+              <span className="font-mono text-[9px] text-muted-subtle">
                 {proposal?.children?.length
                   ? `${proposal.children.length} tasks`
                   : planApproved
@@ -1348,7 +1348,7 @@ export function InspectorPane({
                 {proposal.children.map((child: any, index: number) => (
                   <li key={`${child.title}-${index}`} className="py-3">
                     <div className="flex items-start gap-2">
-                      <span className="mt-0.5 font-mono text-[9px] text-muted/50">
+                      <span className="mt-0.5 font-mono text-[9px] text-muted-subtle">
                         {String(index + 1).padStart(2, "0")}
                       </span>
                       <div className="min-w-0 flex-1">
@@ -1373,7 +1373,7 @@ export function InspectorPane({
                           )}
                       </div>
                       {child.priority && (
-                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-muted/55">
+                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-muted-subtle">
                           {child.priority}
                         </span>
                       )}
@@ -1389,7 +1389,7 @@ export function InspectorPane({
               <div className="flex items-center justify-between">
                 <SectionLabel>Team plan</SectionLabel>
                 {teamPlan && (
-                  <span className="font-mono text-[8.5px] uppercase tracking-wide text-muted/60">
+                  <span className="font-mono text-[8.5px] uppercase tracking-wide text-muted-subtle">
                     {teamPlan.status.replace(/_/g, " ")}
                   </span>
                 )}
@@ -1403,11 +1403,11 @@ export function InspectorPane({
                 <>
                   <div className="mt-2 flex items-center gap-2 text-[9.5px] text-muted">
                     <span>{teamPlan.tasks.length} tasks</span>
-                    <span className="text-muted/35">·</span>
+                    <span className="text-muted-subtle">·</span>
                     <span>
                       {teamPlan.tasks.filter((task) => task.status === "merged").length} merged
                     </span>
-                    <span className="text-muted/35">·</span>
+                    <span className="text-muted-subtle">·</span>
                     <span>
                       {teamPlan.tasks.filter((task) => task.status === "running").length} running
                     </span>
@@ -1434,7 +1434,7 @@ export function InspectorPane({
                         <span className="min-w-0 flex-1 truncate text-[10.5px] text-text">
                           {task.title}
                         </span>
-                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-muted/60">
+                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-muted-subtle">
                           {task.status}
                         </span>
                       </div>
@@ -1468,7 +1468,7 @@ export function InspectorPane({
                         {teamPlan.status === "approved" ? "Dispatch" : "Fill slots"}
                       </button>
                     )}
-                    <span className="ml-auto text-[9px] text-muted/50">
+                    <span className="ml-auto text-[9px] text-muted-subtle">
                       review in Agents → Orchestra
                     </span>
                   </div>
@@ -1514,23 +1514,23 @@ export function InspectorPane({
                   <div className="truncate font-mono text-[10px] text-text">
                     {diffData?.branch || taskEvent?.data?.branch || latestRun?.branch || "worktree"}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[9px] text-muted/60">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[9px] text-muted-subtle">
                     <span>{currentTaskId || "no worker"}</span>
                     {latestRun?.head_sha ? (
                       <>
-                        <span className="text-muted/30">·</span>
+                        <span className="text-muted-subtle">·</span>
                         <span title={`Head ${latestRun.head_sha}`}>@ {latestRun.head_sha.slice(0, 8)}</span>
                       </>
                     ) : null}
                     {gateVerification?.tested_head ? (
                       <>
-                        <span className="text-muted/30">·</span>
+                        <span className="text-muted-subtle">·</span>
                         <span
                           title={`Tested ${gateVerification.tested_head} → target ${gateVerification.target_head || "unknown"}`}
                           className={
                             gateVerification.outcome === "stale" || gateVerification.tested_head !== gateVerification.target_head
                               ? "text-warning"
-                              : "text-muted/60"
+                              : "text-muted-subtle"
                           }
                         >
                           {gateVerification.outcome === "stale" || gateVerification.tested_head !== gateVerification.target_head
@@ -1541,13 +1541,13 @@ export function InspectorPane({
                     ) : null}
                     {diffCount > 0 && (
                       <>
-                        <span className="text-muted/30">·</span>
+                        <span className="text-muted-subtle">·</span>
                         <span>{diffCount} files</span>
                       </>
                     )}
                     {reviewFiles.length > 0 && (
                       <>
-                        <span className="text-muted/30">·</span>
+                        <span className="text-muted-subtle">·</span>
                         <span>
                           {viewedCount}/{reviewFiles.length} viewed
                         </span>
@@ -1555,7 +1555,7 @@ export function InspectorPane({
                     )}
                     {openReviewComments > 0 && (
                       <>
-                        <span className="text-muted/30">·</span>
+                        <span className="text-muted-subtle">·</span>
                         <span className="text-warning">
                           {openReviewComments} open comment{openReviewComments === 1 ? "" : "s"}
                         </span>
@@ -1624,7 +1624,7 @@ export function InspectorPane({
 
               {changesOpen && (
                 <div className="mt-2 rounded border border-warning/25 bg-surface/60 p-2">
-                  <div className="text-[9px] uppercase tracking-wide text-muted/60">
+                  <div className="text-[9px] uppercase tracking-wide text-muted-subtle">
                     Request changes
                   </div>
                   <textarea
@@ -1655,7 +1655,7 @@ export function InspectorPane({
                     >
                       Cancel
                     </button>
-                    <span className="ml-auto text-[9px] text-muted/45">
+                    <span className="ml-auto text-[9px] text-muted-subtle">
                       starts a follow-up run
                     </span>
                   </div>
@@ -1664,7 +1664,7 @@ export function InspectorPane({
 
               {askOpen && (
                 <div className="mt-2 rounded border border-border bg-surface/60 p-2">
-                  <div className="text-[9px] uppercase tracking-wide text-muted/60">
+                  <div className="text-[9px] uppercase tracking-wide text-muted-subtle">
                     Ask about this change
                   </div>
                   <textarea
@@ -1695,7 +1695,7 @@ export function InspectorPane({
                     >
                       Cancel
                     </button>
-                    <span className="ml-auto text-[9px] text-muted/45">
+                    <span className="ml-auto text-[9px] text-muted-subtle">
                       read-only answer
                     </span>
                   </div>
@@ -1721,7 +1721,7 @@ export function InspectorPane({
                     {showGroups
                       ? Array.from(groups.entries()).map(([group, paths]) => (
                           <span key={group} className="contents">
-                            <span className="basis-full pt-1 font-mono text-[9px] uppercase tracking-wide text-muted/55">{group}</span>
+                            <span className="basis-full pt-1 font-mono text-[9px] uppercase tracking-wide text-muted-subtle">{group}</span>
                             {paths.map((path) => (
                               <button
                                 key={path}
@@ -1843,7 +1843,7 @@ export function InspectorPane({
                   onChange={(e) => setBrowserInput(e.target.value)}
                   placeholder="Search or enter URL (e.g. http://localhost:5173)"
                   aria-label="Browser URL"
-                  className="h-6 w-full rounded-md border border-transparent bg-surface/50 px-2.5 text-[11px] text-text outline-none transition-colors placeholder:text-muted/60 hover:border-border/60 focus:border-accent focus:bg-surface"
+                  className="h-6 w-full rounded-md border border-transparent bg-surface/50 px-2.5 text-[11px] text-text outline-none transition-colors placeholder:text-muted-subtle hover:border-border/60 focus:border-accent focus:bg-surface"
                 />
               </form>
 
@@ -1988,7 +1988,7 @@ export function InspectorPane({
                     }
                   }}
                   placeholder="Run command..."
-                  className="min-w-0 flex-1 bg-transparent text-[11.5px] text-text placeholder:text-muted/40"
+                  className="min-w-0 flex-1 bg-transparent text-[11.5px] text-text placeholder:text-muted-subtle"
                 />
               </form>
             </div>
@@ -2000,14 +2000,14 @@ export function InspectorPane({
           <div className="flex h-full min-h-0 flex-1 flex-col bg-bg">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/50 px-3">
               <div className="flex items-center gap-2 min-w-0 flex-1 rounded px-1.5 -mx-1.5 focus-within-ring">
-                <Icon name="search" size={12} className="text-muted/60" />
+                <Icon name="search" size={12} className="text-muted-subtle" />
                 <input
                   type="text"
                   aria-label="Filter workspace files"
                   value={fileSearch}
                   onChange={(e) => setFileSearch(e.target.value)}
                   placeholder="Filter workspace files..."
-                  className="h-6 w-full bg-transparent text-[11.5px] text-text placeholder:text-muted/50"
+                  className="h-6 w-full bg-transparent text-[11.5px] text-text placeholder:text-muted-subtle"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -2050,7 +2050,7 @@ export function InspectorPane({
                         <Icon
                           name="doc"
                           size={12}
-                          className="text-muted/70 group-hover:text-text shrink-0"
+                          className="text-muted-subtle group-hover:text-text shrink-0"
                         />
                         <span className="truncate text-text/90 group-hover:text-text">
                           {file}

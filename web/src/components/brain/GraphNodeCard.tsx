@@ -54,7 +54,7 @@ export const GraphNodeCard = memo(function GraphNodeCard({ data }: { data: Brain
         <span className="flex shrink-0 text-muted" aria-hidden>
           <Icon name={icon as any} size={11} />
         </span>
-        <span className="truncate font-mono text-[9px] uppercase tracking-wider text-muted/70">
+        <span className="truncate font-mono text-[9px] uppercase tracking-wider text-muted-subtle">
           {data.kind}
         </span>
         {tier && (

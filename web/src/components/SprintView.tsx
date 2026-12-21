@@ -322,7 +322,7 @@ function CardNodeView({
         )}
         {children.length > 0 && (
           <span
-            className="inline-flex items-center gap-0.5 text-[8.5px] font-mono text-muted/70 shrink-0"
+            className="inline-flex items-center gap-0.5 text-[8.5px] font-mono text-muted-subtle shrink-0"
             title={`${children.length} linked subcards`}
           >
             <Icon name="subtasks" size={9} />
@@ -331,7 +331,7 @@ function CardNodeView({
         )}
         {externalParent && (
           <span title={`Parent outside this workstream: ${externalParent.title}`}>
-            <Icon name="link" size={9} className="text-muted/60 shrink-0" />
+            <Icon name="link" size={9} className="text-muted-subtle shrink-0" />
           </span>
         )}
         <span className="ml-auto flex items-center gap-2 shrink-0 text-[9px] font-mono text-muted">
@@ -378,7 +378,7 @@ function BranchView({
         <span className="text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-strong truncate">
           {branch.name}
         </span>
-        <span className="text-[9px] font-mono text-muted/80 shrink-0">
+        <span className="text-[9px] font-mono text-muted shrink-0">
           {branch.done}/{branch.total}
         </span>
         <div className="w-14 h-1 rounded-full bg-card overflow-hidden shrink-0">
@@ -387,7 +387,7 @@ function BranchView({
             style={{ width: `${pct}%`, background: branch.color }}
           />
         </div>
-        <span className="ml-auto text-[9px] font-mono text-muted/70 shrink-0">
+        <span className="ml-auto text-[9px] font-mono text-muted-subtle shrink-0">
           {branch.doneEffort}/{branch.effort} pts
         </span>
       </div>
@@ -542,7 +542,7 @@ function StartSprintModal({
   };
 
   const field =
-    "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70";
+    "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/70";
 
   return (
     <AccessibleDialog
@@ -595,7 +595,7 @@ function StartSprintModal({
             />
           </label>
           {error && <p className="text-[10.5px] text-danger">{error}</p>}
-          <p className="text-[9.5px] text-muted/70 leading-relaxed">
+          <p className="text-[9.5px] text-muted-subtle leading-relaxed">
             Starting tags every open todo/doing card with{" "}
             <span className="font-mono text-muted-strong">sprint:&lt;name&gt;</span>. The tree
             groups them by area, then follows card links.

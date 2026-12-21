@@ -31,10 +31,10 @@ export function ExecutionTimeline({ trace, className = "", onSpanSelect }: Execu
   return (
     <details className={`group rounded-lg border border-border/70 bg-surface/20 text-text ${className}`}>
       <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 text-[11px] text-muted [&::-webkit-details-marker]:hidden">
-        <span className="text-[10px] text-muted/70 transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
+        <span className="text-[10px] text-muted-subtle transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
         <span className="font-medium text-muted-strong">Execution trace</span>
         <span className="font-mono text-[10.5px]">{durationSec}s</span>
-        <span className="text-muted/50">·</span>
+        <span className="text-muted-subtle">·</span>
         <span className="font-mono text-[10.5px]">{toolCount} {toolCount === 1 ? "call" : "calls"}</span>
       </summary>
 

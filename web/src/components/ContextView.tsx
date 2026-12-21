@@ -239,14 +239,14 @@ export function ContextView({ boardName }: { boardName: string | null }) {
             return (
               <div key={file.id} className="flex items-baseline gap-2 text-[11px]">
                 <span
-                  className={wired ? "text-emerald-400" : stale ? "text-amber-400" : "text-muted/40"}
+                  className={wired ? "text-emerald-400" : stale ? "text-amber-400" : "text-muted-subtle"}
                   aria-hidden
                 >
                   ●
                 </span>
                 <span className={`truncate font-mono ${wired ? "text-text" : "text-muted"}`}>{file.path}</span>
-                <span className="text-muted/70">{file.style}</span>
-                <span className="ml-auto shrink-0 text-muted/70">
+                <span className="text-muted-subtle">{file.style}</span>
+                <span className="ml-auto shrink-0 text-muted-subtle">
                   {wired ? "wired" : stale ? "out of sync" : "not set up"}
                 </span>
               </div>

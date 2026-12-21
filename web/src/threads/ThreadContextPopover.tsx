@@ -273,7 +273,7 @@ export function ThreadContextPopover({
                   <VsCodeIcon size={14} />
                   <span>VS Code</span>
                 </span>
-                <kbd className="font-mono text-[10px] text-muted/60">⌘O</kbd>
+                <kbd className="font-mono text-[10px] text-muted-subtle">⌘O</kbd>
               </button>
               <button
                 type="button"
@@ -348,7 +348,7 @@ export function ThreadContextPopover({
               <Icon name="branch" size={13} className="text-muted" />
               <span>{currentBranch}</span>
             </span>
-            <Icon name="chevDown" size={11} className="text-muted/60" />
+            <Icon name="chevDown" size={11} className="text-muted-subtle" />
           </button>
 
           {branchPopoverOpen && (
@@ -362,7 +362,7 @@ export function ThreadContextPopover({
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
                   placeholder="Search refs..."
-                  className="h-6 w-full bg-transparent text-[11px] text-text placeholder:text-muted/60"
+                  className="h-6 w-full bg-transparent text-[11px] text-text placeholder:text-muted-subtle"
                   autoFocus
                 />
               </div>
@@ -379,7 +379,7 @@ export function ThreadContextPopover({
                     }`}
                   >
                     <span className="truncate font-mono">{r.name}</span>
-                    <span className="shrink-0 text-[9.5px] text-muted/60">{r.tag}</span>
+                    <span className="shrink-0 text-[9.5px] text-muted-subtle">{r.tag}</span>
                   </button>
                 ))}
               </div>
@@ -401,7 +401,7 @@ export function ThreadContextPopover({
                 feat(shell): streamline project and thread system with instant proje...
               </div>
               <div className="mt-1 flex items-center gap-2 text-[10.5px]">
-                <span className="font-mono text-muted/70">#34</span>
+                <span className="font-mono text-muted-subtle">#34</span>
                 <span className="inline-flex items-center gap-1 font-semibold text-rose-400">
                   <Icon name="x" size={10} className="rounded-full bg-rose-500/20 p-0.5" />
                   <span>2 failed</span>
@@ -426,7 +426,7 @@ export function ThreadContextPopover({
               </svg>
               <span>Commit</span>
             </span>
-            <Icon name="chevDown" size={11} className="text-muted/60" />
+            <Icon name="chevDown" size={11} className="text-muted-subtle" />
           </button>
           {commitMenuOpen && (
             <div
@@ -507,11 +507,11 @@ export function ThreadContextPopover({
             <span className="text-[10.5px] font-semibold text-rose-400">
               {failedCount > 0 ? `${failedCount} failed` : "6 failed"}
             </span>
-            <span className="font-mono text-[10.5px] text-muted/60">{totalRuns}</span>
+            <span className="font-mono text-[10.5px] text-muted-subtle">{totalRuns}</span>
             <Icon
               name={previousAgentsOpen ? "chevDown" : "chevR"}
               size={10}
-              className="text-muted/60"
+              className="text-muted-subtle"
             />
           </span>
         </button>
@@ -526,13 +526,13 @@ export function ThreadContextPopover({
                   className="flex cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] hover:bg-surface/60"
                 >
                   <span className="truncate text-text/90">Attempt {r.ordinal}</span>
-                  <span className={r.status === "failed" ? "font-semibold text-rose-400" : "text-muted/70"}>
+                  <span className={r.status === "failed" ? "font-semibold text-rose-400" : "text-muted-subtle"}>
                     {r.status}
                   </span>
                 </InteractiveRow>
               ))
             ) : (
-              <div className="px-1.5 py-1 text-[10.5px] text-muted/60">
+              <div className="px-1.5 py-1 text-[10.5px] text-muted-subtle">
                 20 past agent runs recorded
               </div>
             )}
@@ -555,7 +555,7 @@ export function ThreadContextPopover({
             <Icon name="comment" size={13} className="shrink-0 text-muted" />
             <span className="truncate text-text/85">this sessions are r...</span>
           </div>
-          <span className="shrink-0 font-mono text-[10px] text-muted/70">Stopped</span>
+          <span className="shrink-0 font-mono text-[10px] text-muted-subtle">Stopped</span>
         </InteractiveRow>
       </div>
     </div>
