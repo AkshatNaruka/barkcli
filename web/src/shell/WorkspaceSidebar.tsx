@@ -51,6 +51,7 @@ export function WorkspaceSidebar({
     let cancelled = false;
     let timer: number | null = null;
     const load = () => {
+      if (cancelled) return;
       fetchReviewQueue(boardName || undefined).then(({ items }) => {
         if (!cancelled) setReviewCount(items.length);
       }).catch(() => {});
