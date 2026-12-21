@@ -1559,7 +1559,7 @@ export function SettingsView({
                 </div>
 
                 <div className="relative">
-                  <pre className="p-3 rounded-lg bg-[#0f0f11] border border-border text-[11px] font-mono text-text overflow-x-auto max-h-48">
+                  <pre className="p-3 rounded-lg bg-surface border border-border text-[11px] font-mono text-text overflow-x-auto max-h-48">
                     {generateClientMcpSnippet(selectedClient, mcpServers)}
                   </pre>
                   <button
@@ -1934,7 +1934,7 @@ export function SettingsView({
                 </label>
               </div>
 
-              <div className="mt-3 p-3 rounded-lg bg-[#0c0c0e] border border-border/80">
+              <div className="mt-3 p-3 rounded-lg bg-bg border border-border/80">
                 <span className="text-[10px] text-muted-dim font-mono uppercase block mb-1">Terminal Preview</span>
                 <div
                   style={{
@@ -2368,7 +2368,7 @@ export function SettingsView({
               title="CLI Quick Upgrade"
               description="Run in your terminal to update the standalone barkcli binary."
             >
-              <div className="flex items-center gap-2 bg-[#0f0f11] border border-border rounded-lg p-2.5 text-xs font-mono">
+              <div className="flex items-center gap-2 bg-surface border border-border rounded-lg p-2.5 text-xs font-mono">
                 <span className="text-accent select-none">$</span>
                 <span className="flex-1 truncate text-text">
                   curl -fsSL https://raw.githubusercontent.com/AkshatNaruka/barkcli/master/install.sh | sh

@@ -261,7 +261,7 @@ export function ThreadContextPopover({
 
           {editorMenuOpen && (
             <div
-              className="absolute left-0 top-8 z-50 w-52 rounded-xl border border-border/90 bg-[#1e1e20]/98 p-1 text-[11.5px] shadow-2xl backdrop-blur-md"
+              className="absolute left-0 top-8 z-50 w-52 rounded-xl border border-border/90 bg-card/98 p-1 text-[11.5px] shadow-2xl backdrop-blur-md"
               onClick={() => setEditorMenuOpen(false)}
             >
               <button
@@ -352,7 +352,7 @@ export function ThreadContextPopover({
           </button>
 
           {branchPopoverOpen && (
-            <div className="absolute left-0 top-7 z-50 w-60 rounded-xl border border-border/90 bg-[#1e1e20]/98 p-1.5 text-[11.5px] shadow-2xl backdrop-blur-md">
+            <div className="absolute left-0 top-7 z-50 w-60 rounded-xl border border-border/90 bg-card/98 p-1.5 text-[11.5px] shadow-2xl backdrop-blur-md">
               <div className="relative mb-1 flex items-center rounded border-b border-border/60 pb-1 focus-within-ring">
                 <span className="pointer-events-none pl-1.5 pr-1 text-muted">
                   <Icon name="search" size={11} />
@@ -430,7 +430,7 @@ export function ThreadContextPopover({
           </button>
           {commitMenuOpen && (
             <div
-              className="absolute left-0 top-7 z-50 w-52 rounded-xl border border-border/90 bg-[#1e1e20]/98 p-1 text-[11.5px] shadow-2xl backdrop-blur-md"
+              className="absolute left-0 top-7 z-50 w-52 rounded-xl border border-border/90 bg-card/98 p-1 text-[11.5px] shadow-2xl backdrop-blur-md"
               onClick={() => setCommitMenuOpen(false)}
             >
               <button

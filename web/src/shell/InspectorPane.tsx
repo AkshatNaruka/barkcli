@@ -1066,7 +1066,7 @@ export function InspectorPane({
               label="Surfaces menu"
               onClose={() => setSurfaceMenuOpen(false)}
               triggerRef={surfaceMenuTriggerRef}
-              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
+              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
             >
               <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
@@ -1880,7 +1880,7 @@ export function InspectorPane({
         {/* EMBEDDED TERMINAL SURFACE */}
         {activeTab === "terminal" && (
           <div
-            className="relative flex h-full min-h-0 flex-1 flex-col bg-[#09090b] font-mono text-text"
+            className="relative flex h-full min-h-0 flex-1 flex-col bg-bg font-mono text-text"
             onClick={() => termInputRef.current?.focus()}
           >
             <div className="absolute right-3 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-border/60 bg-surface/90 p-0.5 shadow-sm backdrop-blur-md select-none">
@@ -2119,7 +2119,7 @@ export function InspectorPane({
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-[#09090b]">
+            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-bg">
               <div
                 style={{
                   transform: `scale(${deviceScale})`,
@@ -2141,11 +2141,11 @@ export function InspectorPane({
                         ? 480
                         : 340,
                 }}
-                className="relative flex flex-col rounded-[38px] border-[5px] border-[#27272a] bg-black shadow-2xl overflow-hidden shrink-0 transition-all duration-200"
+                className="relative flex flex-col rounded-[38px] border-[5px] border-border-strong bg-black shadow-2xl overflow-hidden shrink-0 transition-all duration-200"
               >
                 {deviceOrientation === "portrait" && (
                   <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-20 h-4 bg-black rounded-full z-20 ring-1 ring-white/10 flex items-center justify-center">
-                    <div className="w-2.5 h-2.5 rounded-full bg-[#18181b] ml-auto mr-2" />
+                    <div className="w-2.5 h-2.5 rounded-full bg-card ml-auto mr-2" />
                   </div>
                 )}
                 {browserUrl ? (

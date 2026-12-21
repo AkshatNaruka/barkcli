@@ -229,7 +229,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
                   aria-label="Project scope"
                   value={projectScope}
                   onChange={(e) => setProjectScope(e.target.value)}
-                  className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus-ring"
+                  className="appearance-none bg-card border border-border hover:border-border-strong text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus-ring"
                 >
                   <option value="all">All projects</option>
                   {projects.filter((p) => !p.isScratch).map((p) => (
@@ -244,7 +244,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
                   aria-label="Environment scope"
                   value={envScope}
                   onChange={(e) => setEnvScope(e.target.value)}
-                  className="appearance-none bg-[#1c1c21] border border-[#2e2e34] hover:border-[#3e3e46] text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus-ring"
+                  className="appearance-none bg-card border border-border hover:border-border-strong text-text text-[12.5px] font-medium px-2.5 py-1 pr-6 rounded-lg cursor-pointer focus-ring"
                 >
                   <option value="all">All environments</option>
                   <option value="local">Local macOS</option>
@@ -272,7 +272,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
             </div>
 
             {/* Project Cards Container */}
-            <div className="bg-[#101014] border border-[#27272a] rounded-xl overflow-hidden divide-y divide-[#1e1e24] shadow-sm">
+            <div className="bg-surface border border-border-strong rounded-xl overflow-hidden divide-y divide-border shadow-sm">
               {projects.map((proj) => (
                 <InteractiveRow
                   key={proj.path || proj.name}
