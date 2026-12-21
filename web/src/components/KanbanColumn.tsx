@@ -7,7 +7,9 @@ import { Icon } from "./Icon";
 
 interface Props {
   column: Column;
+  columns: Column[];
   cards: Card[];
+  onMoveCard: (id: string, column: string) => void;
   onAdd: () => void;
   onEdit: (card: Card) => void;
   onDelete: (id: string) => void;
@@ -19,7 +21,7 @@ interface Props {
   onAskAgent: (card: Card) => void;
 }
 
-export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, onAdd, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
+export const KanbanColumn = React.memo(function KanbanColumn({ column, columns, cards, onMoveCard, onAdd, onEdit, onDelete, onTogglePin, onShowHistory, onShowActivity, onCopyCommitMsg, onPlanCard, onAskAgent }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const ids = cards.map((c) => c.id);
   const pinned = cards.filter((c) => c.pinned).length;
@@ -55,6 +57,8 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, on
               <SortableCard
                 key={card.id}
                 card={card}
+                columns={columns}
+                onMoveCard={onMoveCard}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onTogglePin={onTogglePin}
@@ -68,6 +72,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, cards, on
           )}
         </SortableContext>
         <button
+          type="button"
           onClick={onAdd}
           className="text-xs text-muted hover:text-text py-2 mt-0.5 text-center rounded-md hover:bg-card transition-colors shrink-0"
         >

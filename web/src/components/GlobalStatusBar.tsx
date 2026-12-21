@@ -42,13 +42,18 @@ export function GlobalStatusBar({ project }: GlobalStatusBarProps) {
 
     void refresh();
     const interval = setInterval(refresh, 20000);
-    const cleanupWs = connectWs(() => void refresh());
+    let timer: number | null = null;
+    const cleanupWs = connectWs(() => {
+      if (timer != null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => { timer = null; void refresh(); }, 200);
+    });
     const onUpdated = () => void refresh();
     window.addEventListener("bark-threads-changed", onUpdated);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
+      if (timer != null) window.clearTimeout(timer);
       cleanupWs();
       window.removeEventListener("bark-threads-changed", onUpdated);
     };

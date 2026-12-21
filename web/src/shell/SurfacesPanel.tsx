@@ -4,6 +4,7 @@ import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
 import { ClosableTab } from "../components/ClosableTab";
+import { ActionMenu } from "../components/ActionMenu";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
 import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEditor, runProjectCommand } from "../lib/api";
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
@@ -180,30 +181,7 @@ export function SurfacesPanel({
 }: SurfacesPanelProps) {
   const [dockView, setDockView] = useState<DockView>("launcher");
   const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
-  const surfaceMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!surfaceMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        surfaceMenuRef.current &&
-        !surfaceMenuRef.current.contains(e.target as Node)
-      ) {
-        setSurfaceMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSurfaceMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", handleClickOutside);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [surfaceMenuOpen]);
+  const surfaceMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Embedded Browser Surface state
   const [browserInput, setBrowserInput] = useState("");
@@ -703,12 +681,14 @@ export function SurfacesPanel({
 
           </div>
 
-          <div ref={surfaceMenuRef} className="relative flex items-center shrink-0">
+          <div className="relative flex items-center shrink-0">
             <button
+              ref={surfaceMenuTriggerRef}
               type="button"
               onClick={() => setSurfaceMenuOpen((prev) => !prev)}
               title="Open a surface"
               aria-label="Open a surface"
+              aria-haspopup="menu"
               aria-expanded={surfaceMenuOpen}
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer ${
                 surfaceMenuOpen
@@ -720,12 +700,19 @@ export function SurfacesPanel({
             </button>
 
             {surfaceMenuOpen && (
-              <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
-                <div className="flex flex-col gap-0.5">
+              <ActionMenu
+                label="Surfaces menu"
+                onClose={() => setSurfaceMenuOpen(false)}
+                triggerRef={surfaceMenuTriggerRef}
+                className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
+              >
+                <div className="flex flex-col gap-0.5" role="none">
                   {surfaceLauncherItems.map((item) => (
                     <button
                       key={item.id}
                       type="button"
+                      role="menuitem"
+                      tabIndex={-1}
                       onClick={() => {
                         setSurfaceMenuOpen(false);
                         item.action();
@@ -745,7 +732,7 @@ export function SurfacesPanel({
                     </button>
                   ))}
                 </div>
-              </div>
+              </ActionMenu>
             )}
           </div>
         </div>

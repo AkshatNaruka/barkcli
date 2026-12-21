@@ -1,5 +1,7 @@
 import { BrowserStartPage } from "../components/BrowserStartPage";
 import { InteractiveRow } from "../components/InteractiveRow";
+import { ActionMenu } from "../components/ActionMenu";
+import { Tab, TabList } from "../components/TabList";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -255,7 +257,7 @@ export function InspectorPane({
 
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
-  const surfaceMenuRef = useRef<HTMLDivElement>(null);
+  const surfaceMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Sync with location.panel when navigated externally
   useEffect(() => {
@@ -318,19 +320,11 @@ export function InspectorPane({
     }
   };
 
-  // Keyboard and outside click listeners for surfaceMenuRef
+  // Letter shortcut listener while the "+" surfaces menu is open
   useEffect(() => {
     if (!surfaceMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (surfaceMenuRef.current && !surfaceMenuRef.current.contains(e.target as Node)) {
-        setSurfaceMenuOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSurfaceMenuOpen(false);
-        return;
-      }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
       const k = e.key.toUpperCase();
       const match = SURFACE_ITEMS.find((item) => item.letter === k);
       if (match) {
@@ -338,10 +332,8 @@ export function InspectorPane({
         handleOpenSurface(match.id);
       }
     };
-    window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [surfaceMenuOpen]);
@@ -943,12 +935,11 @@ export function InspectorPane({
       aria-label="Workbench"
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-1.5 border-b border-border/80 bg-bg px-2.5">
-        <div
-          role="tablist"
-          aria-label="Workbench tabs"
+        <TabList
+          label="Workbench tabs"
           className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
-          {openTabs.map((tabId) => {
+          {openTabs.map((tabId, index) => {
             const info = getTabDisplay(tabId);
             const isActive = activeTab === tabId;
             const count =
@@ -958,14 +949,25 @@ export function InspectorPane({
                   ? diffCount
                   : null;
             return (
-              <div
+              <Tab
                 key={tabId}
-                role="tab"
                 id={`workbench-tab-${tabId}`}
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
+                selected={isActive}
                 onClick={() => handleSelectTab(tabId)}
-                title={info.label}
+                onKeyDown={(e) => {
+                  if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault();
+                    const remaining = openTabs.filter((id) => id !== tabId);
+                    const nextFocusId = remaining[Math.min(index, remaining.length - 1)];
+                    handleCloseTab(tabId);
+                    if (nextFocusId) {
+                      requestAnimationFrame(() => {
+                        document.getElementById(`workbench-tab-${nextFocusId}`)?.focus();
+                      });
+                    }
+                  }
+                }}
+                title={`${info.label} (Delete to close)`}
                 className={`group flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer select-none ${
                   isActive
                     ? "border border-border/80 bg-surface text-text shadow-xs"
@@ -984,30 +986,32 @@ export function InspectorPane({
                     }`}
                   />
                 )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCloseTab(tabId);
-                  }}
-                  aria-label={`Close ${info.label} tab`}
-                  title={`Close ${info.label}`}
-                  className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text transition-colors cursor-pointer"
-                >
-                  <Icon name="x" size={10} />
-                </button>
-              </div>
+              </Tab>
             );
           })}
-        </div>
+        </TabList>
+
+        {activeTab && openTabs.includes(activeTab) && (
+          <button
+            type="button"
+            onClick={() => handleCloseTab(activeTab)}
+            aria-label={`Close ${getTabDisplay(activeTab).label} tab`}
+            title={`Close ${getTabDisplay(activeTab).label} tab`}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface/60 hover:text-text cursor-pointer"
+          >
+            <Icon name="x" size={11} />
+          </button>
+        )}
 
         {/* Floating Selection Trigger (+) matching Screenshot 2 */}
-        <div ref={surfaceMenuRef} className="relative flex items-center shrink-0">
+        <div className="relative flex items-center shrink-0">
           <button
+            ref={surfaceMenuTriggerRef}
             type="button"
             onClick={() => setSurfaceMenuOpen((prev) => !prev)}
             title="Open a surface"
             aria-label="Open a surface"
+            aria-haspopup="menu"
             aria-expanded={surfaceMenuOpen}
             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer ${
               surfaceMenuOpen
@@ -1019,12 +1023,19 @@ export function InspectorPane({
           </button>
 
           {surfaceMenuOpen && (
-            <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
-              <div className="flex flex-col gap-0.5">
+            <ActionMenu
+              label="Surfaces menu"
+              onClose={() => setSurfaceMenuOpen(false)}
+              triggerRef={surfaceMenuTriggerRef}
+              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
+            >
+              <div className="flex flex-col gap-0.5" role="none">
                 {SURFACE_ITEMS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
+                    role="menuitem"
+                    tabIndex={-1}
                     onClick={() => handleOpenSurface(item.id)}
                     className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-[12px] text-text/90 transition-colors hover:bg-white/[0.06] hover:text-text cursor-pointer group"
                   >
@@ -1041,7 +1052,7 @@ export function InspectorPane({
                   </button>
                 ))}
               </div>
-            </div>
+            </ActionMenu>
           )}
         </div>
 

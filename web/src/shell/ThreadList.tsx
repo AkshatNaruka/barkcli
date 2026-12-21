@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ThreadSummary } from "../lib/types";
 import { connectWs, fetchThreads, deleteThread, updateThread } from "../lib/api";
 import { navigate, routeHash, useRouteState } from "../lib/hashnav";
 import { filterThreads, relativeTime, threadStatus } from "../lib/threads";
 import { Icon } from "../components/Icon";
+import { ActionMenu } from "../components/ActionMenu";
 import { ThreadActionsMenu, type ThreadActionTarget } from "./ThreadActionsMenu";
 import { AccessibleDialog } from "../components/AccessibleDialog";
 import { ProjectAvatar } from "../components/ProjectAvatar";
@@ -77,6 +78,7 @@ export function ThreadList({
   const [sourcesModalOpen, setSourcesModalOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const projectMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [switching, setSwitching] = useState(false);
   const [menu, setMenu] = useState<{ target: ThreadActionTarget; x: number; y: number } | null>(null);
   const [settledOpen, setSettledOpen] = useState(false);
@@ -94,7 +96,7 @@ export function ThreadList({
     let timer: number | null = null;
     let inflight = false;
     const load = async () => {
-      if (inflight) return;
+      if (cancelled || inflight) return;
       inflight = true;
       try {
         // No board scope: the navigator is global by design.
@@ -413,6 +415,7 @@ export function ThreadList({
           )}
           <div className="relative">
             <button
+              ref={projectMenuTriggerRef}
               type="button"
               className={`thread-list-icon ${projectFilter !== "all" ? "is-active" : ""}`}
               onClick={() => setProjectMenuOpen((value) => !value)}
@@ -424,11 +427,17 @@ export function ThreadList({
               <Icon name="filter" size={14} />
             </button>
             {projectMenuOpen && (
-              <div className="thread-project-menu" role="menu" aria-label="Filter threads by project">
+              <ActionMenu
+                label="Filter threads by project"
+                className="thread-project-menu"
+                onClose={() => setProjectMenuOpen(false)}
+                triggerRef={projectMenuTriggerRef}
+              >
                 <button
                   type="button"
                   role="menuitemradio"
                   aria-checked={projectFilter === "all"}
+                  tabIndex={-1}
                   className={projectFilter === "all" ? "is-current" : ""}
                   onClick={() => { setProjectFilter("all"); setProjectMenuOpen(false); }}
                 >
@@ -440,13 +449,14 @@ export function ThreadList({
                     type="button"
                     role="menuitemradio"
                     aria-checked={projectFilter === name}
+                    tabIndex={-1}
                     className={projectFilter === name ? "is-current" : ""}
                     onClick={() => { setProjectFilter(name); setProjectMenuOpen(false); }}
                   >
                     {name}
                   </button>
                 ))}
-              </div>
+              </ActionMenu>
             )}
           </div>
           <button
