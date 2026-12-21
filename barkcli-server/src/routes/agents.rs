@@ -592,9 +592,17 @@ pub(crate) fn spawn_exec_stream(
     let group = child.id();
     // Kill the command's whole process group (unix), then the child itself.
     let kill_group = move || {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if let Some(pid) = group {
-            let _ = std::process::Command::new("kill").args(["-9", &format!("-{pid}")]).status();
+            let _ = std::process::Command::new("kill")
+                .args(["-9", "--", &format!("-{pid}")])
+                .status();
+        }
+        #[cfg(all(unix, not(target_os = "linux")))]
+        if let Some(pid) = group {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &format!("-{pid}")])
+                .status();
         }
     };
     tokio::spawn(async move {
