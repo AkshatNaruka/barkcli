@@ -8,6 +8,7 @@ import recordedOutputs from "@/lib/recorded-outputs.json";
 // Example output is never hand-written: it comes from a real run recorded by
 // scripts/record-feature-outputs.mjs (the claims check enforces this).
 const RECORDED = recordedOutputs as Record<string, { output: string; recordedAt: string }>;
+import { ActionButton } from "@/components/ActionButton";
 import { Footer } from "@/components/Footer";
 import {
   Brain,
@@ -90,7 +91,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
             <ArrowLeft className="w-3.5 h-3.5" />
             features
           </Link>
-          <span className="text-white/30">/</span>
+          <span className="text-muted">/</span>
           <span className="text-white/50">{feature.slug}</span>
         </div>
       </div>
@@ -126,7 +127,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
           {/* Quick Terminal Snippet */}
           <div className="max-w-xl mx-auto bg-black/60 border border-white/15 rounded-xl p-3 sm:p-4 text-left font-mono text-xs sm:text-sm text-[#f5bd63] flex items-center justify-between shadow-2xl backdrop-blur-md">
             <span className="truncate">{feature.code}</span>
-            <span className="text-white/30 text-[11px] ml-2 shrink-0">Terminal</span>
+            <span className="text-muted text-[11px] ml-2 shrink-0">Terminal</span>
           </div>
         </div>
       </section>
@@ -180,7 +181,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
               <div key={i} className="rounded-xl bg-black/60 border border-white/10 overflow-hidden font-mono text-xs">
                 <div className="px-4 py-2 bg-white/5 border-b border-white/10 text-white/60 text-[11px] flex items-center justify-between">
                   <span>{ex.desc}</span>
-                  <span className="text-white/30 font-mono">Example #{i + 1}</span>
+                  <span className="text-muted font-mono">Example #{i + 1}</span>
                 </div>
                 <div className="p-4 space-y-2">
                   <div className="text-[#f5bd63] font-semibold">$ {ex.cmd}</div>
@@ -190,10 +191,10 @@ export default async function FeatureDetailPage({ params }: PageProps) {
                     </pre>
                   )}
                   {RECORDED[ex.cmd] && (
-                    <div className="text-[10px] text-white/30">recorded {RECORDED[ex.cmd].recordedAt}</div>
+                    <div className="text-[10px] text-muted">recorded {RECORDED[ex.cmd].recordedAt}</div>
                   )}
                   {!RECORDED[ex.cmd] && ex.unrecorded && (
-                    <div className="text-[11px] text-white/40 border-t border-white/5 pt-2">{ex.unrecorded}</div>
+                    <div className="text-[11px] text-muted border-t border-white/5 pt-2">{ex.unrecorded}</div>
                   )}
                 </div>
               </div>
@@ -207,13 +208,15 @@ export default async function FeatureDetailPage({ params }: PageProps) {
             <div className="font-semibold text-white text-base mb-1">Want to dive deeper into the code?</div>
             <div className="text-xs text-white/60">Read technical guides, MCP schemas, and configuration options.</div>
           </div>
-          <Link
+          <ActionButton
             href={feature.docsHref}
-            className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
+            variant="primary"
+            shape="rounded"
+            className="px-4 py-2 text-xs shrink-0"
           >
             <span>Read Docs</span>
             <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
+          </ActionButton>
         </div>
 
         {/* Bottom Pagination */}

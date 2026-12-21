@@ -53,7 +53,7 @@ export default async function ComparisonPage({ params }: PageProps) {
             : comp.verdict}
         </p>
         {comp.verifiedAt && (
-          <p className="mt-3 text-xs text-white/40">Facts last verified: {comp.verifiedAt}</p>
+          <p className="mt-3 text-xs text-muted">Facts last verified: {comp.verifiedAt}</p>
         )}
       </section>
 

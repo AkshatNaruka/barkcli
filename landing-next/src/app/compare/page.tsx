@@ -86,7 +86,7 @@ export default function ComparePage() {
               </h2>
               <p className="mt-1 text-sm text-white/50">{comp.tagline}</p>
             </div>
-            <ChevronRight className="w-5 h-5 text-white/30 group-hover:text-white/50 transition-colors" />
+            <ChevronRight className="w-5 h-5 text-muted group-hover:text-paper transition-colors" />
           </Link>
         ))}
       </div>

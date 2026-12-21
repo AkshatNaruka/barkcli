@@ -97,7 +97,7 @@ export function ScrollStory() {
           <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight mb-4">
             Four stages.
             <br />
-            <span className="text-white/40">One gate.</span>
+            <span className="text-muted">One gate.</span>
           </h2>
           <p className="text-white/50 max-w-xl mx-auto text-sm sm:text-base leading-relaxed">
             Every run takes the same path, whether you drive it from the CLI, the desktop app, or
@@ -125,7 +125,7 @@ export function ScrollStory() {
                   >
                     <p
                       className={`font-mono text-[10.5px] uppercase tracking-[0.16em] transition-colors duration-300 ${
-                        isActive ? "text-[#B8845C]" : "text-white/30"
+                        isActive ? "text-[#B8845C]" : "text-muted"
                       }`}
                     >
                       {step.label}
@@ -140,7 +140,7 @@ export function ScrollStory() {
                       {step.chips.map((chip) => (
                         <li
                           key={chip}
-                          className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-white/40"
+                          className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] text-muted"
                         >
                           {chip}
                         </li>
@@ -224,7 +224,7 @@ function StoryDiagram({ active }: { active: number }) {
       <Node x={17} y={50} tone={active === 0 ? "copper" : "idle"}>
         <Sparkles className="w-3.5 h-3.5 text-[#E5AA7A]" aria-hidden />
         <span className="text-[11.5px] font-medium text-white">Intent</span>
-        <span className="mt-0.5 block font-mono text-[9px] text-white/40">plain language</span>
+        <span className="mt-0.5 block font-mono text-[9px] text-muted">plain language</span>
       </Node>
 
       {AGENTS.map((agent, index) => (
@@ -239,7 +239,7 @@ function StoryDiagram({ active }: { active: number }) {
             <agent.Logo className="w-3.5 h-3.5 shrink-0" />
             <span className="font-mono text-[10px] text-white/85">{agent.name}</span>
           </div>
-          <span className="mt-0.5 block truncate font-mono text-[8.5px] text-white/35">
+          <span className="mt-0.5 block truncate font-mono text-[8.5px] text-muted">
             {agent.branch}
           </span>
         </Node>
@@ -248,17 +248,17 @@ function StoryDiagram({ active }: { active: number }) {
       <Node x={84} y={41} tone={active >= 2 ? "success" : "idle"}>
         <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden />
         <span className="text-[11.5px] font-medium text-white">Gate</span>
-        <span className="mt-0.5 block font-mono text-[9px] text-white/40">cargo test</span>
+        <span className="mt-0.5 block font-mono text-[9px] text-muted">cargo test</span>
       </Node>
 
       <Node x={84} y={62} tone={active === 3 ? "copper" : "idle"}>
         <GitMerge className="w-3.5 h-3.5 text-[#E5AA7A]" aria-hidden />
         <span className="text-[11.5px] font-medium text-white">Review</span>
-        <span className="mt-0.5 block font-mono text-[9px] text-white/40">merge train</span>
+        <span className="mt-0.5 block font-mono text-[9px] text-muted">merge train</span>
       </Node>
 
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-white/10 bg-black/40 px-3 py-2">
-        <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-white/45">
+        <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-muted">
           {active === 0 && <FileText className="w-3 h-3" aria-hidden />}
           {active === 1 && <Sparkles className="w-3 h-3" aria-hidden />}
           {active === 2 && <ShieldCheck className="w-3 h-3" aria-hidden />}

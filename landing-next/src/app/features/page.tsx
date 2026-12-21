@@ -38,7 +38,7 @@ export default function FeaturesPage() {
               href={`/features/${feature.slug}`}
               className="group flex flex-col rounded-xl border border-white/10 bg-white/[0.02] p-5 transition-colors hover:border-[#f2a93b]/40"
             >
-              <span className="font-mono text-[11px] uppercase tracking-wider text-white/45">{feature.category}</span>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-muted">{feature.category}</span>
               <span className="mt-2 flex items-center gap-2 text-base font-semibold text-white">
                 {feature.title}
                 {claimFor(feature.slug).status !== "shipped" && (
