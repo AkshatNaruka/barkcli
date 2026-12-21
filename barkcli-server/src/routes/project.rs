@@ -805,9 +805,13 @@ pub(crate) async fn open_file_handler(
             .map_err(|e| ServerError::internal(e.to_string()))?
             .load_run(run_id)
             .map_err(|e| ServerError::bad(format!("run not found: {e}")))?;
-        run.worktree
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| ServerError::bad("this run has no worktree"))?
+        let project_root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let wt = run
+            .worktree
+            .ok_or_else(|| ServerError::bad("this run has no worktree"))?;
+        barkcli_core::repo::validate_workspace_dir(&project_root, &wt)
+            .map_err(|e| ServerError::bad(e.to_string()))?
     } else {
         barkcli_core::repo::project_root()
             .map_err(|e| ServerError::internal(e.to_string()))?

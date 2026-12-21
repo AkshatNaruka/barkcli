@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { DiscoveredSkill, RemoteSkill, SkillPreview, ToolPackage } from "../lib/types";
 import {
   fetchDiscoveredSkills,
@@ -11,6 +11,7 @@ import {
 import { Icon, type IconName } from "./Icon";
 import { FormField as Field } from "./FormField";
 import { IconButton } from "./IconButton";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface SkillSummary {
   id: string;
@@ -95,29 +96,22 @@ function ModalShell({
   footer?: React.ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const titleId = useId();
 
   return (
-    <div
-      className="fixed inset-0 z-[55] flex items-start justify-center pt-[9vh] px-4 bg-black/60 backdrop-blur-[2px]"
-      onMouseDown={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+    <AccessibleDialog
+      variant="top-modal"
+      labelledBy={titleId}
+      onClose={onClose}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
     >
       <div
-        className={`w-full ${wide ? "max-w-2xl" : "max-w-lg"} bg-surface border border-border rounded-xl shadow-2xl overflow-hidden`}
-        onMouseDown={(e) => e.stopPropagation()}
+        className={`${wide ? "w-[672px]" : "w-[512px]"} max-w-full bg-surface border border-border rounded-xl shadow-2xl overflow-hidden`}
       >
         <header className="h-12 px-4 flex items-center gap-2 border-b border-border">
           <div className="min-w-0">
-            <h2 className="text-[13px] font-medium text-text">{title}</h2>
+            <h2 id={titleId} className="text-[13px] font-medium text-text">{title}</h2>
             {subtitle && <p className="text-[10px] text-muted truncate">{subtitle}</p>}
           </div>
           <IconButton
@@ -131,7 +125,7 @@ function ModalShell({
         <div className="p-4">{children}</div>
         {footer && <footer className="px-4 py-3 border-t border-border flex items-center justify-end gap-2">{footer}</footer>}
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 
@@ -1246,16 +1240,14 @@ export function SkillsView() {
 
       {/* Detail sheet */}
       {selectedId && (
-        <div
-          className="fixed inset-0 z-[54] flex justify-end bg-black/50 backdrop-blur-[2px]"
-          onMouseDown={() => setSelectedId(null)}
-          role="dialog"
-          aria-label="Skill detail"
+        <AccessibleDialog
+          variant="drawer"
+          label={detail ? detail.name : "Skill detail"}
+          onClose={() => setSelectedId(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="backdrop-blur-[2px]"
         >
-          <aside
-            className="h-full w-[460px] max-w-[94vw] bg-surface border-l border-border shadow-2xl flex flex-col"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
+          <aside className="h-full w-[460px] max-w-[94vw] bg-surface border-l border-border shadow-2xl flex flex-col">
             {detailLoading || !detail ? (
               <div className="flex-1 flex items-center justify-center text-[12px] text-muted">Loading skill…</div>
             ) : (
@@ -1343,7 +1335,7 @@ export function SkillsView() {
               </>
             )}
           </aside>
-        </div>
+        </AccessibleDialog>
       )}
 
       {createOpen && (

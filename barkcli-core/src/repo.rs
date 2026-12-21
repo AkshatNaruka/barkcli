@@ -286,8 +286,38 @@ pub fn normalize_relative(relative: &str) -> Result<String> {
     }
 }
 
+fn has_parent_dir_component(path: &Path) -> bool {
+    path.components().any(|c| matches!(c, Component::ParentDir))
+}
+
+fn canonicalize_with_nearest_ancestor(path: &Path) -> Result<PathBuf> {
+    if path.exists() {
+        return fs::canonicalize(path)
+            .map_err(|_| anyhow!("path is outside the allowed workspace"));
+    }
+    let mut existing = path;
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            return Err(anyhow!("path is outside the allowed workspace"));
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = existing.parent() else {
+            return Err(anyhow!("path is outside the allowed workspace"));
+        };
+        existing = parent;
+    }
+    let mut resolved = fs::canonicalize(existing)
+        .map_err(|_| anyhow!("path is outside the allowed workspace"))?;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
 /// Resolve a relative path inside `root`. Existing paths are canonicalized so
-/// symlinks cannot escape; new paths are checked through their nearest parent.
+/// symlinks cannot escape; new paths are checked through their nearest existing
+/// ancestor.
 pub fn safe_join(root: &Path, relative: &str, must_exist: bool) -> Result<PathBuf> {
     let normalized = normalize_relative(relative)?;
     let root = fs::canonicalize(root).context("project root is not accessible")?;
@@ -300,12 +330,105 @@ pub fn safe_join(root: &Path, relative: &str, must_exist: bool) -> Result<PathBu
         fs::canonicalize(&candidate)
             .with_context(|| format!("path '{}' does not exist", normalized))?
     } else {
-        let parent = candidate.parent().unwrap_or(&root);
-        let parent = fs::canonicalize(parent).unwrap_or_else(|_| root.clone());
-        parent.join(candidate.file_name().unwrap_or_default())
+        canonicalize_with_nearest_ancestor(&candidate)?
     };
     if !resolved.starts_with(&root) {
-        return Err(anyhow!("path escapes the project root"));
+        return Err(anyhow!("path is outside the allowed workspace"));
+    }
+    Ok(resolved)
+}
+
+/// Resolve either a relative or absolute path strictly within `root`.
+///
+/// Relative paths are resolved via [`safe_join`]. Absolute paths are rejected
+/// if they contain `..` segments or if their canonical path (or nearest
+/// existing ancestor) does not start with the canonical `root`.
+pub fn confine_path_in_root(root: &Path, candidate: &str, must_exist: bool) -> Result<PathBuf> {
+    let trimmed = candidate.trim();
+    let canon_root = fs::canonicalize(root).context("project root is not accessible")?;
+    if trimmed.is_empty() || trimmed == "." {
+        return Ok(canon_root);
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return safe_join(&canon_root, trimmed, must_exist);
+    }
+    if has_parent_dir_component(path) {
+        return Err(anyhow!("path is outside the allowed workspace"));
+    }
+    let resolved = canonicalize_with_nearest_ancestor(path)?;
+    if !resolved.starts_with(&canon_root) {
+        return Err(anyhow!("path is outside the allowed workspace"));
+    }
+    if must_exist && !resolved.exists() {
+        return Err(anyhow!("path does not exist"));
+    }
+    Ok(resolved)
+}
+
+/// Validate a candidate directory against the canonical `root` and active git
+/// worktrees owned by `root`.
+///
+/// Relative paths are resolved via [`safe_join`] under `root`. Absolute paths
+/// must not contain `..` segments and must canonicalize inside `root` or inside
+/// one of the active worktrees returned by [`git_worktrees`].
+pub fn validate_workspace_dir(root: &Path, candidate: &str) -> Result<PathBuf> {
+    let trimmed = candidate.trim();
+    let canon_root = fs::canonicalize(root).context("project root is not accessible")?;
+    if trimmed.is_empty() || trimmed == "." {
+        return Ok(canon_root);
+    }
+    let path = Path::new(trimmed);
+    if has_parent_dir_component(path) {
+        return Err(anyhow!("path is outside the allowed workspace"));
+    }
+    let resolved = if !path.is_absolute() {
+        safe_join(&canon_root, trimmed, true)?
+    } else {
+        let resolved = canonicalize_with_nearest_ancestor(path)?;
+        let allowed_worktrees: Vec<PathBuf> = git_worktrees(&canon_root)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|wt| fs::canonicalize(Path::new(&wt.path)).ok())
+            .collect();
+        let in_root = resolved.starts_with(&canon_root);
+        let in_worktree = allowed_worktrees.iter().any(|wt| resolved.starts_with(wt));
+        if !in_root && !in_worktree {
+            return Err(anyhow!("path is outside the allowed workspace"));
+        }
+        if !resolved.exists() {
+            return Err(anyhow!("path does not exist"));
+        }
+        resolved
+    };
+    if !resolved.is_dir() {
+        return Err(anyhow!("path is not a directory"));
+    }
+    Ok(resolved)
+}
+
+/// Validate that `candidate` is an existing directory whose canonical path
+/// exactly matches one of `allowed_roots`.
+pub fn validate_registered_root(candidate: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf> {
+    let trimmed = candidate.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("project_root is outside the allowed workspace"));
+    }
+    let path = Path::new(trimmed);
+    if has_parent_dir_component(path) {
+        return Err(anyhow!("project_root is outside the allowed workspace"));
+    }
+    let resolved = fs::canonicalize(path)
+        .map_err(|_| anyhow!("project_root is outside the allowed workspace"))?;
+    if !resolved.is_dir() {
+        return Err(anyhow!("project_root is outside the allowed workspace"));
+    }
+    let allowed = allowed_roots
+        .iter()
+        .filter_map(|r| fs::canonicalize(r).ok())
+        .any(|canon| canon == resolved);
+    if !allowed {
+        return Err(anyhow!("project_root is outside the allowed workspace"));
     }
     Ok(resolved)
 }
@@ -1154,7 +1277,96 @@ mod tests {
         symlink(&outside, root.join("escape")).unwrap();
         let err = read_file(&root, "escape/secret.txt", 1024);
         assert!(err.is_err(), "symlink escape must be rejected: {:?}", err);
+        let nested_nonexistent = safe_join(&root, "escape/nested/newfile.txt", false);
+        assert!(
+            nested_nonexistent.is_err(),
+            "nonexistent path through symlink must be rejected: {:?}",
+            nested_nonexistent
+        );
         let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn confine_path_in_root_allows_inside_and_rejects_outside() {
+        let root = temp_root();
+        let outside = std::env::temp_dir().join(format!("bark-confine-out-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&outside).unwrap();
+        let outside_file = outside.join("secret.txt");
+        fs::write(&outside_file, "secret\n").unwrap();
+
+        let inside_abs = root.join("src/main.rs");
+        assert!(confine_path_in_root(&root, inside_abs.to_str().unwrap(), true).is_ok());
+        assert!(confine_path_in_root(&root, "src/main.rs", true).is_ok());
+        assert!(confine_path_in_root(&root, ".", true).is_ok());
+        assert!(confine_path_in_root(&root, outside_file.to_str().unwrap(), true).is_err());
+        assert!(confine_path_in_root(&root, "../secret", false).is_err());
+        let traversal_abs = format!("{}/../{}", root.display(), outside.file_name().unwrap().to_string_lossy());
+        assert!(confine_path_in_root(&root, &traversal_abs, false).is_err());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn validate_workspace_dir_allows_root_subdir_and_worktree_and_rejects_outside() {
+        let root = temp_root();
+        let outside = std::env::temp_dir().join(format!("bark-ws-out-{}", uuid::Uuid::new_v4()));
+        let wt = std::env::temp_dir().join(format!("bark-ws-wt-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&outside).unwrap();
+
+        let git = |args: &[&str]| {
+            let output = crate::util::git::git_command()
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {:?}: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "base"]);
+        git(&["worktree", "add", wt.to_str().unwrap(), "-b", "wt-test"]);
+
+        assert!(validate_workspace_dir(&root, ".").is_ok());
+        assert!(validate_workspace_dir(&root, "src").is_ok());
+        assert!(validate_workspace_dir(&root, root.join("src").to_str().unwrap()).is_ok());
+        assert!(validate_workspace_dir(&root, wt.to_str().unwrap()).is_ok());
+        assert!(validate_workspace_dir(&root, outside.to_str().unwrap()).is_err());
+        assert!(validate_workspace_dir(&root, "..").is_err());
+
+        let _ = crate::util::git::git_command()
+            .args(["worktree", "remove", "--force", wt.to_str().unwrap()])
+            .current_dir(&root)
+            .output();
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
+        let _ = fs::remove_dir_all(wt);
+    }
+
+    #[test]
+    fn validate_registered_root_matches_canonical_allowlist_only() {
+        let root = temp_root();
+        let registered = std::env::temp_dir().join(format!("bark-reg-{}", uuid::Uuid::new_v4()));
+        let outside = std::env::temp_dir().join(format!("bark-unreg-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&registered).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let allowed = vec![root.clone(), registered.clone()];
+        assert!(validate_registered_root(root.to_str().unwrap(), &allowed).is_ok());
+        assert!(validate_registered_root(registered.to_str().unwrap(), &allowed).is_ok());
+        assert!(validate_registered_root(outside.to_str().unwrap(), &allowed).is_err());
+        assert!(validate_registered_root(root.join("src").to_str().unwrap(), &allowed).is_err());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(registered);
         let _ = fs::remove_dir_all(outside);
     }
 }

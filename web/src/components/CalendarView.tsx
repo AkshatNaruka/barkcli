@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import type { Board as BoardType, Card, Sprint } from "../lib/types";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface Props {
   board: BoardType;
@@ -300,44 +301,75 @@ export function CalendarView({ board, sprints, onEditCard, onAddCard }: Props) {
 
       {/* Day modal */}
       {dayModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] backdrop-blur-[2px]" onClick={() => setDayModal(null)}>
-          <div className="bg-card rounded-xl shadow-[var(--shadow)] w-full max-w-md mx-4 max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <h3 className="font-semibold text-text">{dayModal}</h3>
-              <IconButton label="Close" onClick={() => setDayModal(null)} className="text-muted hover:text-text"><Icon name="x" size={13} /></IconButton>
-            </div>
-            <div className="p-4 space-y-2">
-              {modalCards.length === 0 ? (
-                <p className="text-sm text-muted text-center py-4">No cards this day</p>
-              ) : (
-                modalCards.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => { setDayModal(null); onEditCard(c); }}
-                    className="block w-full text-left bg-surface border border-border rounded-lg p-3 hover:border-border-strong transition-colors"
-                  >
-                    <div className="text-sm text-text">{c.title}</div>
-                    <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                      {c.column !== "done" ? (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-danger-soft text-danger">due</span>
-                      ) : (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-muted">done</span>
-                      )}
-                      {sprintNameOf(c) && (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded text-muted">{sprintNameOf(c)}</span>
-                      )}
-                      {checkProgress(c) && (
-                        <span className="text-[10px] text-muted inline-flex items-center gap-1"><Icon name="check" size={10} className="text-success" /> {checkProgress(c)}</span>
-                      )}
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+        <CalendarDayModal
+          day={dayModal}
+          cards={modalCards}
+          sprints={sprints}
+          onClose={() => setDayModal(null)}
+          onEditCard={onEditCard}
+        />
       )}
     </div>
+  );
+}
+
+function CalendarDayModal({
+  day,
+  cards,
+  sprints,
+  onClose,
+  onEditCard,
+}: {
+  day: string;
+  cards: Card[];
+  sprints: Sprint[];
+  onClose: () => void;
+  onEditCard: (c: Card) => void;
+}) {
+  const titleId = useId();
+  return (
+    <AccessibleDialog
+      labelledBy={titleId}
+      onClose={onClose}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
+    >
+      <div className="bg-card rounded-xl shadow-[var(--shadow)] w-[448px] max-w-full max-h-[70vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <h3 id={titleId} className="font-semibold text-text">{day}</h3>
+          <IconButton label="Close" onClick={onClose} className="text-muted hover:text-text"><Icon name="x" size={13} /></IconButton>
+        </div>
+        <div className="p-4 space-y-2">
+          {cards.length === 0 ? (
+            <p className="text-sm text-muted text-center py-4">No cards this day</p>
+          ) : (
+            cards.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => { onClose(); onEditCard(c); }}
+                className="block w-full text-left bg-surface border border-border rounded-lg p-3 hover:border-border-strong transition-colors"
+              >
+                <div className="text-sm text-text">{c.title}</div>
+                <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                  {c.column !== "done" ? (
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-danger-soft text-danger">due</span>
+                  ) : (
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-muted">done</span>
+                  )}
+                  {sprintNameOf(c) && (
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded text-muted">{sprintNameOf(c)}</span>
+                  )}
+                  {checkProgress(c) && (
+                    <span className="text-[10px] text-muted inline-flex items-center gap-1"><Icon name="check" size={10} className="text-success" /> {checkProgress(c)}</span>
+                  )}
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </AccessibleDialog>
   );
 }
 

@@ -132,7 +132,7 @@ export default async function FeatureDetailPage({ params }: PageProps) {
       </section>
 
       {/* Main Content Area */}
-      <main className="max-w-4xl mx-auto px-6 pb-28 space-y-16">
+      <main id="main-content" tabIndex={-1} className="max-w-4xl mx-auto px-6 pb-28 space-y-16">
         {/* Deep Overview */}
         <section className="border border-white/10 rounded-2xl p-8 bg-white/[0.02] backdrop-blur-sm">
           <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">

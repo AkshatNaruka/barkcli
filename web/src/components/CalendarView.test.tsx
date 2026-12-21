@@ -86,4 +86,49 @@ describe("CalendarView keyboard accessibility", () => {
     expect(onEditCard).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
     expect(onAddCard).not.toHaveBeenCalled();
   });
+
+  it("opens the day modal in an AccessibleDialog with Escape dismissal and focus restore", async () => {
+    const user = userEvent.setup();
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const targetDate = `${y}-${m}-15`;
+
+    const board: Board = {
+      title: "dev",
+      columns: [
+        { id: "todo", name: "To Do" },
+        { id: "doing", name: "Doing" },
+        { id: "done", name: "Done" },
+      ],
+      cards: [
+        makeCard("c1", "First card", targetDate),
+        makeCard("c2", "Second card", targetDate),
+        makeCard("c3", "Third card", targetDate),
+        makeCard("c4", "Fourth card", targetDate),
+      ],
+    };
+
+    const { container } = render(
+      <CalendarView
+        board={board}
+        sprints={[]}
+        onAddCard={vi.fn()}
+        onEditCard={vi.fn()}
+      />
+    );
+
+    const moreBtn = screen.getByRole("button", { name: "+1 more" });
+    await user.click(moreBtn);
+
+    const dialog = screen.getByRole("dialog", { name: targetDate });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("aria-labelledby");
+    expect(container).toHaveAttribute("inert");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: targetDate })).not.toBeInTheDocument();
+    expect(container).not.toHaveAttribute("inert");
+    expect(moreBtn).toHaveFocus();
+  });
 });

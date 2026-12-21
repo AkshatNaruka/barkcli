@@ -14,6 +14,7 @@ import { Icon } from "./Icon";
 import { FormField } from "./FormField";
 import { IconButton } from "./IconButton";
 import { QuietSelect } from "./QuietSelect";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface Props {
   card?: Card;
@@ -125,13 +126,6 @@ export function CardForm({
   const titleRef = useRef<HTMLInputElement>(null);
   const newItemRef = useRef<HTMLInputElement>(null);
   const newAcRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    titleRef.current?.focus();
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onCancel]);
 
   const toggleReveal = (k: Reveal) =>
     setReveal((s) => {
@@ -264,11 +258,14 @@ export function CardForm({
   const showMore = reveal.has("more");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] backdrop-blur-[2px]" onClick={onCancel}>
-      <div
-        className="bg-card rounded-xl shadow-[var(--shadow)] w-full max-w-lg mx-4 p-5 max-h-[88vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AccessibleDialog
+      label={card ? "Edit card" : "New card"}
+      onClose={onCancel}
+      initialFocusRef={titleRef}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px]"
+    >
+      <div className="bg-card rounded-xl shadow-[var(--shadow)] w-[512px] max-w-full p-5 max-h-[88vh] overflow-y-auto">
         <form onSubmit={handleSubmit} onKeyDown={onKeyDown} className="flex flex-col gap-3">
           {/* Hero: title + description, placeholder-driven (Linear pattern) */}
           <input
@@ -649,7 +646,7 @@ export function CardForm({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

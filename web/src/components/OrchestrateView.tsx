@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import { IconButton } from "./IconButton";
 import { agentColor } from "../lib/agents";
 import { isReplayMode, restartReplay } from "../lib/replay";
 import { cardPlanAndRun } from "../lib/api";
 import { QuietSelect } from "./QuietSelect";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 interface Agent {
   id: string;
@@ -518,14 +519,7 @@ function RegisterAgentModal({
   const [role, setRole] = useState("Developer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  const titleId = useId();
 
   const submit = async () => {
     if (!id.trim() || !name.trim() || busy) return;
@@ -553,29 +547,28 @@ function RegisterAgentModal({
     "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70";
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[16vh] px-4 bg-black/60 backdrop-blur-[2px]"
-      onMouseDown={() => !busy && onClose()}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Register agent"
+    <AccessibleDialog
+      variant="top-modal"
+      labelledBy={titleId}
+      onClose={onClose}
+      dismissible={!busy}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px] !pt-[16vh]"
     >
-      <div
-        className="w-full max-w-[380px] bg-surface border border-border rounded-xl shadow-2xl overflow-hidden"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
+      <div className="w-[380px] max-w-full bg-surface border border-border rounded-xl shadow-2xl overflow-hidden">
         <header className="h-12 px-4 flex items-center gap-2 border-b border-border">
           <div className="w-6 h-6 rounded-md bg-accent-soft text-accent-text flex items-center justify-center">
             <Icon name="users" size={13} />
           </div>
           <div>
-            <h2 className="text-[12.5px] font-medium text-text">Register agent</h2>
+            <h2 id={titleId} className="text-[12.5px] font-medium text-text">Register agent</h2>
             <p className="text-[9.5px] text-muted">A name, a role, and a lane.</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
+            disabled={busy}
+            className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05] disabled:opacity-40"
             title="Close"
             aria-label="Close"
           >
@@ -650,7 +643,7 @@ function RegisterAgentModal({
           </button>
         </footer>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata, howToJsonLd } from "@/lib/seo";
 
 export const metadata: Metadata = generatePageMetadata({
@@ -68,9 +69,13 @@ export default function GettingStartedPage() {
             <div className="flex-1">
               <h2 className="mb-2 text-xl font-semibold">{step.name}</h2>
               <p className="mb-3 text-white/60">{step.text}</p>
-              <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+              <ScrollRegion
+                as="pre"
+                label={`${step.name} command`}
+                className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+              >
                 <code>{step.command}</code>
-              </pre>
+              </ScrollRegion>
             </div>
           </div>
         ))}
