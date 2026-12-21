@@ -166,6 +166,10 @@ export async function projectSummaries(): Promise<ProjectSummary[]> {
   return (await invoke<ProjectSummary[]>("project_summaries")) ?? [];
 }
 
+export async function availableProjects(): Promise<DesktopProject[]> {
+  return (await invoke<DesktopProject[]>("available_projects")) ?? [];
+}
+
 export async function revealProject(path?: string): Promise<boolean> {
   return (await invoke<boolean>("reveal_project", path ? { path } : {})) ?? false;
 }

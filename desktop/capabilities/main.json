@@ -21,6 +21,7 @@
     "allow-remove-saved-project",
     "allow-forget-project",
     "allow-project-summaries",
+    "allow-available-projects",
     "allow-project-favicon",
     "allow-reveal-project",
     "allow-open-provider-login",
