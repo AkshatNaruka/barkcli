@@ -24,6 +24,7 @@ pub(crate) struct AppState {
     pub(crate) tx: broadcast::Sender<String>,
     pub(crate) thread_tx: broadcast::Sender<barkcli_core::threads::ThreadEvent>,
     pub(crate) code_cache: Arc<CodeCacheState>,
+    pub(crate) review_queue_cache: Arc<ReviewQueueCache>,
     /// One live read-only chat turn per thread. Chat turns run in the project
     /// root, not a worktree, so they must be stopped explicitly.
     pub(crate) chat: Arc<StdMutex<HashMap<String, ChatRuntime>>>,
@@ -31,6 +32,15 @@ pub(crate) struct AppState {
     pub(crate) voice_recording: Arc<StdMutex<Option<ActiveVoiceRecording>>>,
     /// Monotonic process start time; feeds `uptime_seconds` on `/api/ping`.
     pub(crate) started_at: Instant,
+}
+
+impl AppState {
+    /// Evict cached review queue snapshots for the active project and schedule
+    /// an immediate background refresh.
+    pub(crate) fn invalidate_review_queue_current_project(&self) {
+        let root = project_root_or_cwd();
+        self.review_queue_cache.invalidate_project(&root);
+    }
 }
 
 pub(crate) const CODE_CACHE_TTL_SECS: u64 = 5;

@@ -362,6 +362,53 @@ pub(crate) fn scheduler_tick(
     barkcli_core::commands::schedule::run_due_filtered_at(board_dir, chrono::Utc::now(), allow, runner)
 }
 
+/// Warm the in-memory review queue cache at startup and refresh dirty projects
+/// on a debounced schedule whenever `state.tx` broadcasts a reload or a
+/// mutating route invalidates the cache.
+pub(crate) async fn review_queue_refresher_loop(state: Arc<AppState>) {
+    review_queue_refresher_loop_with_debounce(state, Duration::from_millis(150)).await;
+}
+
+pub(crate) async fn review_queue_refresher_loop_with_debounce(
+    state: Arc<AppState>,
+    debounce: Duration,
+) {
+    let mut rx = state.tx.subscribe();
+    let notify = state.review_queue_cache.refresh_notify();
+
+    // Warm the cache shortly after startup on Tokio's blocking pool.
+    state.review_queue_cache.refresh_known_projects().await;
+
+    loop {
+        let should_refresh = tokio::select! {
+            msg = rx.recv() => match msg {
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => true,
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+            _ = notify.notified() => true,
+        };
+
+        if !should_refresh {
+            continue;
+        }
+
+        // Debounce bursty reload / mutation notifications into a single pass.
+        let deadline = tokio::time::Instant::now() + debounce;
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => break,
+                msg = rx.recv() => match msg {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+                _ = notify.notified() => {}
+            }
+        }
+
+        state.review_queue_cache.refresh_known_projects().await;
+    }
+}
+
 /// Run due schedules while the server is up, so automations need no separate
 /// `barkcli schedule run` loop.
 pub(crate) fn spawn_scheduler() {

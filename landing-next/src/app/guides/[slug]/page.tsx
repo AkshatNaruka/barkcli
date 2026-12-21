@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
 import { generatePageMetadata } from "@/lib/seo";
 
@@ -298,9 +299,13 @@ export default async function GuidePage({ params }: PageProps) {
           <div key={section.title}>
             <h2 className="mb-3 text-xl font-semibold">{section.title}</h2>
             <p className="mb-4 text-white/60">{section.content}</p>
-            <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+            <ScrollRegion
+              as="pre"
+              label={`${section.title} code example`}
+              className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+            >
               <code>{section.code}</code>
-            </pre>
+            </ScrollRegion>
           </div>
         ))}
       </div>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { MCP_TOOL_COUNT } from "@/lib/mcp";
 import { generatePageMetadata } from "@/lib/seo";
 
@@ -44,11 +45,15 @@ export default function AdvancedPage() {
               <li>Matched cards — Which tasks were affected</li>
             </ul>
           </div>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="Session management commands"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli session list              # show captured sessions
 barkcli session show session-abc  # full session detail
 barkcli session resume session-abc # print context for agent`}</code>
-          </pre>
+          </ScrollRegion>
         </section>
 
         {/* Checkpoints */}
@@ -65,11 +70,15 @@ barkcli session resume session-abc # print context for agent`}</code>
               <li>Auto — Created automatically when git commits touch .board files</li>
             </ul>
           </div>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="Checkpoint commands"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli checkpoint list           # list checkpoints
 barkcli checkpoint save "before refactor" # save checkpoint
 barkcli checkpoint restore checkpoint-abc # restore`}</code>
-          </pre>
+          </ScrollRegion>
         </section>
 
         {/* Hooks */}
@@ -79,11 +88,15 @@ barkcli checkpoint restore checkpoint-abc # restore`}</code>
             Hooks let barkcli integrate with your coding agent (opencode,
             claude-code, etc.).
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="Hooks commands"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli hooks install             # install for all agents
 barkcli hooks install --agent opencode # specific agent
 barkcli hooks status              # show installed hooks`}</code>
-          </pre>
+          </ScrollRegion>
           <div className="mt-4">
             <h3 className="mb-2 text-lg font-semibold">What Hooks Do</h3>
             <ul className="list-inside list-disc space-y-1 text-white/60">
@@ -99,11 +112,15 @@ barkcli hooks status              # show installed hooks`}</code>
           <p className="mb-4 text-white/60">
             Sprints let you group tasks into time-boxed iterations.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="Sprint commands"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli sprint start "Sprint 1" --ends 2024-12-31
 barkcli sprint end "Sprint 1"
 barkcli sprint list`}</code>
-          </pre>
+          </ScrollRegion>
         </section>
 
         {/* MCP Server */}
@@ -113,7 +130,11 @@ barkcli sprint list`}</code>
             barkcli includes an MCP server for coding agent integration via
             JSON-RPC 2.0 over stdio.
           </p>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="MCP server command"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`barkcli mcp  # Start MCP server
 
 # Exposes ${MCP_TOOL_COUNT} tools:
@@ -121,7 +142,7 @@ barkcli sprint list`}</code>
 # - code_search, callgraph_get, metrics_get
 # - task_create, task_assign, task_complete
 # - agent_register, orchestrate_next`}</code>
-          </pre>
+          </ScrollRegion>
         </section>
 
         {/* Workflow & Reporting */}
@@ -167,7 +188,11 @@ barkcli sync --pull    # pull from GitHub Issues`}</code>
         {/* File Structure */}
         <section>
           <h2 className="mb-4 text-2xl font-bold">File Structure</h2>
-          <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+          <ScrollRegion
+            as="pre"
+            label="Board directory file structure"
+            className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+          >
             <code>{`.board/
 ├── config.json          # Board configuration
 ├── main.board           # Your tasks (YAML)
@@ -183,7 +208,7 @@ barkcli sync --pull    # pull from GitHub Issues`}</code>
 ├── sprints/
 │   └── main.json        # Sprint metadata
 └── .gitignore           # Ignores everything except *.board`}</code>
-          </pre>
+          </ScrollRegion>
         </section>
       </div>
     </>

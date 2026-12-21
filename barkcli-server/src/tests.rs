@@ -69,6 +69,7 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
         tx,
         thread_tx,
         code_cache: Arc::new(CodeCacheState::new()),
+        review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
         started_at: Instant::now(),
@@ -2156,4 +2157,450 @@ async fn code_cache_handles_root_change_join_error_and_poisoned_mutex() {
         .await
         .unwrap();
     assert_eq!(builds.load(Ordering::SeqCst), 4);
+}
+
+fn write_test_review_board(root: &std::path::Path, board_name: &str, cards: &[(&str, &str, &str)]) {
+    let mut card_yaml = String::new();
+    for (id, title, column) in cards {
+        card_yaml.push_str(&format!(
+            "  - id: {id}\n    title: {title}\n    column: {column}\n    priority: medium\n    labels: []\n    created_at: '2026-01-01T00:00:00Z'\n    updated_at: '2026-01-01T00:00:00Z'\n"
+        ));
+    }
+    let yaml = format!(
+        "title: Test Board\ncolumns:\n  - id: todo\n    name: To Do\n  - id: doing\n    name: Doing\n  - id: review\n    name: Review\n  - id: done\n    name: Done\ncards:\n{card_yaml}"
+    );
+    std::fs::write(root.join(format!("{board_name}.board")), yaml).unwrap();
+}
+
+fn git_in(root: &std::path::Path, args: &[&str]) {
+    let out = barkcli_core::util::git::git_command()
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[tokio::test]
+async fn review_queue_cache_matches_uncached_payload_and_serves_warm_from_memory() {
+    let proj = with_temp_project();
+    let root = proj.root();
+
+    // Create a feature branch for card-1 with a real diff.
+    git_in(root, &["checkout", "-q", "-b", "bark/card-1"]);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub fn hello() -> u32 { 42 }\n").unwrap();
+    git_in(root, &["add", "-A"]);
+    git_in(root, &["commit", "-q", "-m", "add hello"]);
+    git_in(root, &["checkout", "-q", "-"]);
+
+    write_test_review_board(
+        root,
+        "main",
+        &[
+            ("card-1", "Review me", "review"),
+            ("card-2", "In progress", "doing"),
+            ("card-3", "Backlog", "todo"),
+        ],
+    );
+
+    let board = barkcli_core::storage::board_file::read_board("main").unwrap();
+    let expected_review_only =
+        barkcli_core::commands::review_queue::build_queue(root, &board, "main", false).unwrap();
+    let expected_all =
+        barkcli_core::commands::review_queue::build_queue(root, &board, "main", true).unwrap();
+
+    let state = test_state(None);
+    let app = trust_router(state.clone());
+
+    // 1. Cold request (all=false) triggers exactly one build_queue(..., true)
+    let res1 = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=main"))
+        .await
+        .unwrap();
+    assert_eq!(res1.status(), StatusCode::OK);
+    let body1 = json_body(res1).await;
+    assert_eq!(
+        body1["items"],
+        serde_json::to_value(&expected_review_only).unwrap()
+    );
+    assert_eq!(state.review_queue_cache.build_count(), 1);
+
+    // 2. Warm request (all=true) served from memory without rebuilding
+    let res2 = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=main&all=true"))
+        .await
+        .unwrap();
+    assert_eq!(res2.status(), StatusCode::OK);
+    let body2 = json_body(res2).await;
+    assert_eq!(
+        body2["items"],
+        serde_json::to_value(&expected_all).unwrap()
+    );
+    assert_eq!(state.review_queue_cache.build_count(), 1);
+
+    // 3. Warm request with limit=1 truncates in memory without rebuilding
+    let res3 = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=main&all=true&limit=1"))
+        .await
+        .unwrap();
+    assert_eq!(res3.status(), StatusCode::OK);
+    let body3 = json_body(res3).await;
+    assert_eq!(body3["items"].as_array().unwrap().len(), 1);
+    assert_eq!(state.review_queue_cache.build_count(), 1);
+}
+
+#[tokio::test]
+async fn review_queue_cache_single_flight_coalesces_concurrent_cold_requests() {
+    let proj = with_temp_project();
+    let root = proj.root();
+
+    git_in(root, &["checkout", "-q", "-b", "bark/card-1"]);
+    std::fs::write(root.join("feature.rs"), "pub fn work() {}\n").unwrap();
+    git_in(root, &["add", "-A"]);
+    git_in(root, &["commit", "-q", "-m", "work"]);
+    git_in(root, &["checkout", "-q", "-"]);
+
+    write_test_review_board(
+        root,
+        "main",
+        &[
+            ("card-1", "Needs review", "review"),
+            ("card-2", "Doing work", "doing"),
+        ],
+    );
+
+    let state = test_state(None);
+    let app = trust_router(state.clone());
+
+    // Fire simultaneous cold requests mimicking App.tsx, ReviewSurface.tsx,
+    // WorkspaceSidebar.tsx, and ReviewQueuePanel.tsx.
+    let (r1, r2, r3, r4) = tokio::join!(
+        app.clone().oneshot(get_request("/api/review/queue?board=main")),
+        app.clone().oneshot(get_request("/api/review/queue?board=main&all=true")),
+        app.clone().oneshot(get_request("/api/review/queue?board=main")),
+        app.clone().oneshot(get_request("/api/review/queue?board=main&all=true&limit=1")),
+    );
+
+    let b1 = json_body(r1.unwrap()).await;
+    let b2 = json_body(r2.unwrap()).await;
+    let b3 = json_body(r3.unwrap()).await;
+    let b4 = json_body(r4.unwrap()).await;
+
+    assert_eq!(b1["items"].as_array().unwrap().len(), 1);
+    assert_eq!(b2["items"].as_array().unwrap().len(), 2);
+    assert_eq!(b3["items"].as_array().unwrap().len(), 1);
+    assert_eq!(b4["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        state.review_queue_cache.build_count(),
+        1,
+        "concurrent cold requests must coalesce into a single build_queue call"
+    );
+}
+
+#[tokio::test]
+async fn review_queue_cache_invalidates_on_board_receipt_and_branch_changes() {
+    let proj = with_temp_project();
+    let root = proj.root();
+
+    git_in(root, &["checkout", "-q", "-b", "bark/card-1"]);
+    std::fs::write(root.join("alpha.rs"), "pub fn a() {}\n").unwrap();
+    git_in(root, &["add", "-A"]);
+    git_in(root, &["commit", "-q", "-m", "commit 1"]);
+    git_in(root, &["checkout", "-q", "-"]);
+
+    write_test_review_board(root, "main", &[("card-1", "First card", "review")]);
+
+    let state = test_state(None);
+    let app = trust_router(state.clone());
+
+    // Initial cold build
+    let body0 = json_body(
+        app.clone()
+            .oneshot(get_request("/api/review/queue?board=main"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(body0["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body0["items"][0]["files"], 1);
+    assert!(body0["items"][0]["receipt_id"].is_null());
+    assert_eq!(state.review_queue_cache.build_count(), 1);
+
+    // 1. Modify .board file -> must invalidate on next request
+    write_test_review_board(
+        root,
+        "main",
+        &[
+            ("card-1", "First card", "review"),
+            ("card-2", "Second card", "review"),
+        ],
+    );
+    let body1 = json_body(
+        app.clone()
+            .oneshot(get_request("/api/review/queue?board=main"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(body1["items"].as_array().unwrap().len(), 2);
+    assert_eq!(state.review_queue_cache.build_count(), 2);
+
+    // 2. Add a receipt under .board/receipts -> must invalidate on next request
+    let receipt = barkcli_core::receipt::builder::build(
+        barkcli_core::receipt::builder::ReceiptInput {
+            card_id: "card-1".into(),
+            card_title: "First card".into(),
+            card_description: None,
+            task_id: None,
+            run_id: Some("run-1".into()),
+            thread_id: None,
+            agent: Default::default(),
+            workspace: barkcli_core::receipt::WorkspaceEvidence {
+                branch: Some("bark/card-1".into()),
+                ..Default::default()
+            },
+            diff: Default::default(),
+            gate: None,
+            guard: None,
+            review: Default::default(),
+            created_at: None,
+        },
+    );
+    let receipt = barkcli_core::receipt::save_receipt(root, receipt).unwrap();
+
+    let body2 = json_body(
+        app.clone()
+            .oneshot(get_request("/api/review/queue?board=main"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(state.review_queue_cache.build_count(), 3);
+    let card1 = body2["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["card_id"] == "card-1")
+        .unwrap();
+    assert_eq!(card1["receipt_id"], receipt.id);
+
+    // 3. Advance git branch ref -> must invalidate on next request
+    git_in(root, &["checkout", "-q", "bark/card-1"]);
+    std::fs::write(root.join("beta.rs"), "pub fn b() {}\n").unwrap();
+    git_in(root, &["add", "beta.rs"]);
+    git_in(root, &["commit", "-q", "-m", "commit 2"]);
+    git_in(root, &["checkout", "-q", "-"]);
+
+    let res3 = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?board=main"))
+        .await
+        .unwrap();
+    assert_eq!(res3.status(), StatusCode::OK);
+    let body3 = json_body(res3).await;
+    assert_eq!(state.review_queue_cache.build_count(), 4);
+    let card1_after = body3["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["card_id"] == "card-1")
+        .unwrap();
+    assert_eq!(card1_after["files"], 2);
+}
+
+#[tokio::test]
+async fn review_queue_cache_evicts_stale_projects_and_respects_ttl() {
+    let proj = with_temp_project();
+    let root_a = proj.root().to_path_buf();
+    write_test_review_board(&root_a, "main", &[("card-a", "A", "review")]);
+
+    let root_b = std::env::temp_dir().join(format!(
+        "bark_server_evict_b_{}_{}",
+        std::process::id(),
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(root_b.join(".board")).unwrap();
+    write_test_review_board(&root_b, "main", &[("card-b", "B", "review")]);
+
+    let cache = Arc::new(ReviewQueueCache::with_ttl(Duration::from_millis(25)));
+    let (fp_a, _) = compute_project_fingerprint(&root_a);
+    let (fp_b, _) = compute_project_fingerprint(&root_b);
+
+    let _ = cache
+        .get_or_build_board_queue(&root_a, "main", true, fp_a)
+        .await
+        .unwrap();
+    let _ = cache
+        .get_or_build_board_queue(&root_b, "main", true, fp_b)
+        .await
+        .unwrap();
+    assert_eq!(cache.build_count(), 2);
+    assert_eq!(cache.cached_project_roots().len(), 2);
+
+    // Evict root_b
+    cache.retain_projects(&[root_a.clone()]);
+    let remaining = cache.cached_project_roots();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining.contains(&canonicalize_or_self(&root_a)));
+
+    // Wait past TTL -> same fingerprint must still trigger a rebuild
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let _ = cache
+        .get_or_build_board_queue(&root_a, "main", true, fp_a)
+        .await
+        .unwrap();
+    assert_eq!(cache.build_count(), 3);
+
+    let _ = std::fs::remove_dir_all(&root_b);
+}
+
+#[tokio::test]
+async fn review_queue_background_refresher_warms_and_refreshes_on_reload() {
+    let proj = with_temp_project();
+    let root = proj.root();
+    write_test_review_board(root, "main", &[("card-1", "Initial", "review")]);
+
+    let state = test_state(None);
+    let bg_state = state.clone();
+    let bg_handle = tokio::spawn(async move {
+        review_queue_refresher_loop_with_debounce(bg_state, Duration::from_millis(25)).await;
+    });
+
+    // Wait for startup warmup to populate cache
+    for _ in 0..40 {
+        if state.review_queue_cache.build_count() >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let warm_builds = state.review_queue_cache.build_count();
+    assert!(warm_builds >= 1, "startup warmup must pre-build cache");
+
+    // HTTP request should hit the warmed cache with 0 extra builds
+    let app = trust_router(state.clone());
+    let body = json_body(
+        app.clone()
+            .oneshot(get_request("/api/review/queue?board=main"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(state.review_queue_cache.build_count(), warm_builds);
+
+    // Modify board and broadcast reload; background loop should debounce & refresh
+    write_test_review_board(
+        root,
+        "main",
+        &[
+            ("card-1", "Initial", "review"),
+            ("card-2", "Added", "review"),
+        ],
+    );
+    let _ = state.tx.send("reload".to_string());
+    let _ = state.tx.send("reload".to_string());
+
+    for _ in 0..40 {
+        if state.review_queue_cache.build_count() > warm_builds {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    let after_reload_builds = state.review_queue_cache.build_count();
+    assert!(
+        after_reload_builds > warm_builds,
+        "background refresher must rebuild dirty project after reload"
+    );
+
+    // Next HTTP request serves updated data from memory with 0 extra builds
+    let body2 = json_body(
+        app.oneshot(get_request("/api/review/queue?board=main"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(body2["items"].as_array().unwrap().len(), 2);
+    assert_eq!(state.review_queue_cache.build_count(), after_reload_builds);
+
+    bg_handle.abort();
+}
+
+#[tokio::test]
+async fn review_queue_warm_all_projects_latency_under_10ms() {
+    let proj = with_temp_project();
+    let root = proj.root();
+
+    for i in 1..=5 {
+        let branch = format!("bark/card-{i}");
+        git_in(root, &["checkout", "-q", "-b", &branch]);
+        std::fs::write(
+            root.join(format!("mod_{i}.rs")),
+            format!("pub fn f_{i}() -> usize {{ {i} }}\n"),
+        )
+        .unwrap();
+        git_in(root, &["add", "-A"]);
+        git_in(root, &["commit", "-q", "-m", &format!("card {i}")]);
+        git_in(root, &["checkout", "-q", "-"]);
+    }
+
+    write_test_review_board(
+        root,
+        "main",
+        &[
+            ("card-1", "Card 1", "review"),
+            ("card-2", "Card 2", "review"),
+            ("card-3", "Card 3", "review"),
+            ("card-4", "Card 4", "doing"),
+            ("card-5", "Card 5", "review"),
+        ],
+    );
+
+    let state = test_state(None);
+    let app = trust_router(state.clone());
+
+    let cold_start = Instant::now();
+    let cold_res = app
+        .clone()
+        .oneshot(get_request("/api/review/queue?all_projects=true"))
+        .await
+        .unwrap();
+    assert_eq!(cold_res.status(), StatusCode::OK);
+    let cold_ms = cold_start.elapsed().as_secs_f64() * 1000.0;
+    let cold_builds = state.review_queue_cache.build_count();
+
+    let mut warm_times_ms = Vec::new();
+    for _ in 0..5 {
+        let start = Instant::now();
+        let res = app
+            .clone()
+            .oneshot(get_request("/api/review/queue?all_projects=true"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        warm_times_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    warm_times_ms.sort_by(|a, b| a.total_cmp(b));
+    let median_warm_ms = warm_times_ms[warm_times_ms.len() / 2];
+    eprintln!(
+        "review_queue benchmark: cold={cold_ms:.2}ms, warm_median={median_warm_ms:.2}ms (builds={})",
+        state.review_queue_cache.build_count()
+    );
+
+    assert_eq!(
+        state.review_queue_cache.build_count(),
+        cold_builds,
+        "warm all_projects requests must not invoke build_queue"
+    );
+    assert!(
+        median_warm_ms < 10.0,
+        "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
+    );
 }

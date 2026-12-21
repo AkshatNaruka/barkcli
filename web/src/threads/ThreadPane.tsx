@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, ProjectSnapshot } from "../lib/types";
+import { AccessibleDialog } from "../components/AccessibleDialog";
 
 const threadDetailCache = new Map<string, ThreadDetail>();
 
@@ -133,58 +134,73 @@ function formatErrorMessage(text: string): React.ReactNode {
   });
 }
 
+const PROSE_REMARK_PLUGINS = [remarkGfm];
+const PROSE_REHYPE_PLUGINS = [rehypeHighlight];
+const PROSE_DISALLOWED_ELEMENTS = ["img"];
+
 /** Render provider replies as readable prose and code without raw HTML or remote images. */
-function Prose({ text, onRunCommand }: { text: string; onRunCommand?: (cmd: string) => void }) {
+const Prose = React.memo(function Prose({
+  text,
+  onRunCommand,
+}: {
+  text: string;
+  onRunCommand?: (cmd: string) => void;
+}) {
+  const components = useMemo<Components>(
+    () => ({
+      a: ({ node, children, href, ...props }) => (
+        <a
+          {...props}
+          href={href}
+          onClick={(e) => {
+            if (href && (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("localhost"))) {
+              e.preventDefault();
+              openInbuiltBrowser(href);
+            }
+          }}
+          className="cursor-pointer"
+        >
+          {children}
+        </a>
+      ),
+      pre: ({ node, children, ...props }) => (
+        <CodeBlock onRun={onRunCommand} {...props}>
+          {children}
+        </CodeBlock>
+      ),
+      code: ({ node, className, children, ...props }) => {
+        const isInline = !className;
+        if (isInline) {
+          return (
+            <code className="chat-inline-code" {...props}>
+              {children}
+            </code>
+          );
+        }
+        return (
+          <code className={className} {...props}>
+            {children}
+          </code>
+        );
+      },
+    }),
+    [onRunCommand]
+  );
+
   return (
     <div className="chat-prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
+        remarkPlugins={PROSE_REMARK_PLUGINS}
+        rehypePlugins={PROSE_REHYPE_PLUGINS}
         skipHtml
-        disallowedElements={["img"]}
-        components={{
-          a: ({ node, children, href, ...props }) => (
-            <a
-              {...props}
-              href={href}
-              onClick={(e) => {
-                if (href && (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("localhost"))) {
-                  e.preventDefault();
-                  openInbuiltBrowser(href);
-                }
-              }}
-              className="cursor-pointer"
-            >
-              {children}
-            </a>
-          ),
-          pre: ({ node, children, ...props }) => (
-            <CodeBlock onRun={onRunCommand} {...props}>
-              {children}
-            </CodeBlock>
-          ),
-          code: ({ node, className, children, ...props }) => {
-            const isInline = !className;
-            if (isInline) {
-              return (
-                <code className="chat-inline-code" {...props}>
-                  {children}
-                </code>
-              );
-            }
-            return (
-              <code className={className} {...props}>
-                {children}
-              </code>
-            );
-          },
-        }}
+        disallowedElements={PROSE_DISALLOWED_ELEMENTS}
+        components={components}
       >
         {text}
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 function EventTime({ iso }: { iso: string }) {
   const date = new Date(iso);
@@ -327,11 +343,11 @@ function UserMessageCard({
       </div>
 
       {lightboxImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          onClick={() => setLightboxImg(null)}
-          role="dialog"
-          aria-label="Image Preview"
+        <AccessibleDialog
+          label="Image Preview"
+          onClose={() => setLightboxImg(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="bg-black/75 backdrop-blur-xs p-4"
         >
           <div className="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-xl bg-surface border border-border p-2 shadow-2xl">
             <div className="flex items-center justify-between pb-2 px-2 border-b border-border/50">
@@ -353,7 +369,7 @@ function UserMessageCard({
               className="mt-2 max-h-[80vh] max-w-[85vw] rounded-lg object-contain mx-auto"
             />
           </div>
-        </div>
+        </AccessibleDialog>
       )}
     </article>
   );
@@ -511,12 +527,23 @@ export function ThreadPane({
   const selectCardRef = useRef(onSelectCard);
   const refreshInboxRef = useRef(onRefreshInbox);
 
-  const handleCopyText = (id: string, text: string) => {
+  const handleCopyText = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text).then(() => {
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 2000);
     });
-  };
+  }, []);
+
+  const handleScrollToBottom = useCallback(() => {
+    if (stickToBottom.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, []);
+
+  const renderAssistantProse = useCallback(
+    (textToRender: string) => <Prose text={textToRender} onRunCommand={setInput} />,
+    [setInput]
+  );
 
   const handleReusePrompt = (text: string) => {
     setInput(text);
@@ -1042,7 +1069,10 @@ export function ThreadPane({
 
   const runs = thread?.runs || [];
   const latestRun = runs.length > 0 ? runs[runs.length - 1] : null;
-  const activityEvents = (thread?.events || []).filter((event) => !isMessage(event) && event.kind !== "chat_done");
+  const activityEvents = useMemo(
+    () => (thread?.events || []).filter((event) => !isMessage(event) && event.kind !== "chat_done"),
+    [thread?.events]
+  );
   const [showAllEvents, setShowAllEvents] = useState(false);
   const displayEvents = useMemo(() => {
     const filtered = (thread?.events || [])
@@ -1573,24 +1603,11 @@ export function ThreadPane({
                       isStreaming={isStreaming}
                       isLatest={isLatest}
                       copied={copiedId === event.id}
-                      onCopy={() => handleCopyText(event.id, event.text)}
-                      onRunCommand={(cmd) => {
-                        setInput(cmd);
-                      }}
-                      onScrollToBottom={() => {
-                        if (stickToBottom.current) {
-                          messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-                        }
-                      }}
+                      onCopy={handleCopyText}
+                      onRunCommand={setInput}
+                      onScrollToBottom={handleScrollToBottom}
                     >
-                      {(textToRender) => (
-                        <Prose
-                          text={textToRender}
-                          onRunCommand={(cmd) => {
-                            setInput(cmd);
-                          }}
-                        />
-                      )}
+                      {renderAssistantProse}
                     </AssistantMessageCard>
                   );
                 }
