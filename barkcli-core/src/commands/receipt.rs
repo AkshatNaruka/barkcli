@@ -257,8 +257,16 @@ fn run_verify(args: &[String]) -> Result<()> {
         if let Some(gate) = &verification.gate {
             println!(
                 "gate:   {} (rerun)",
-                if gate.passed { "passed" } else { "failed" }
+                if gate.skipped {
+                    "skipped"
+                } else if gate.passed {
+                    "passed"
+                } else {
+                    "failed"
+                }
             );
+        } else if rerun_gate && !verification.hash_ok {
+            println!("gate:   skipped (receipt hash mismatch)");
         }
         println!(
             "valid:  {}",

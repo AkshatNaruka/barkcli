@@ -484,7 +484,7 @@ pub fn verify_receipt(root: &Path, selector: &str, rerun_gate: bool) -> Result<V
     let receipt = find_receipt(root, selector)?;
     let hash_ok = receipt.hash_ok();
     let branch_moved = branch_moved(root, &receipt);
-    let gate = if rerun_gate {
+    let gate = if rerun_gate && hash_ok {
         Some(rerun_gate_command(root, &receipt.gate)?)
     } else {
         None
@@ -519,30 +519,107 @@ fn branch_moved(root: &Path, receipt: &Receipt) -> Option<bool> {
     Some(current != recorded)
 }
 
+fn resolve_trusted_profile(root: &Path) -> crate::agent::verify::VerifyProfile {
+    if let Ok(profile) = crate::agent::verify::load_profile_in(root) {
+        if !profile.steps.is_empty() {
+            return profile;
+        }
+    }
+    crate::agent::verify::detect_profile_in(root)
+}
+
+fn match_trusted_steps<'a>(
+    profile: &'a crate::agent::verify::VerifyProfile,
+    recorded_command: &str,
+) -> Option<Vec<&'a crate::agent::verify::VerifyStep>> {
+    let recorded = recorded_command.trim();
+    if recorded.is_empty() {
+        return None;
+    }
+    let non_empty_steps: Vec<&crate::agent::verify::VerifyStep> = profile
+        .steps
+        .iter()
+        .filter(|step| !step.cmd.is_empty())
+        .collect();
+    if let Some(step) = non_empty_steps
+        .iter()
+        .copied()
+        .find(|step| step.cmd.join(" ") == recorded)
+    {
+        return Some(vec![step]);
+    }
+    if non_empty_steps.len() > 1 {
+        let joined = non_empty_steps
+            .iter()
+            .map(|step| step.cmd.join(" "))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        if joined == recorded {
+            return Some(non_empty_steps);
+        }
+    }
+    None
+}
+
 fn rerun_gate_command(root: &Path, gate: &GateEvidence) -> Result<GateEvidence> {
-    let Some(command) = &gate.command else {
+    let Some(command) = gate
+        .command
+        .as_deref()
+        .map(str::trim)
+        .filter(|cmd| !cmd.is_empty())
+    else {
         return Ok(GateEvidence {
             skipped: true,
             ..gate.clone()
         });
     };
 
+    let profile = resolve_trusted_profile(root);
+    let Some(steps) = match_trusted_steps(&profile, command) else {
+        bail!(
+            "refusing to rerun untrusted gate command `{command}`: command is not configured in the local verification profile (.board/verify.json)"
+        );
+    };
+
     let started = Instant::now();
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .current_dir(root)
-        .output()
-        .with_context(|| format!("failed to run `{command}`"))?;
+    let mut passed = true;
+    let mut combined_stdout = Vec::new();
+    let mut combined_stderr = Vec::new();
+
+    for step in steps {
+        let Some((program, args)) = step.cmd.split_first() else {
+            bail!(
+                "trusted verification step `{}` has an empty command",
+                step.name
+            );
+        };
+        let output = Command::new(program)
+            .args(args)
+            .current_dir(root)
+            .output()
+            .with_context(|| format!("failed to run `{}`", step.cmd.join(" ")))?;
+        if !combined_stdout.is_empty() && !output.stdout.is_empty() {
+            combined_stdout.push(b'\n');
+        }
+        combined_stdout.extend_from_slice(&output.stdout);
+        if !combined_stderr.is_empty() && !output.stderr.is_empty() {
+            combined_stderr.push(b'\n');
+        }
+        combined_stderr.extend_from_slice(&output.stderr);
+        if !output.status.success() {
+            passed = false;
+            break;
+        }
+    }
     let duration_ms = started.elapsed().as_millis() as u64;
 
     Ok(GateEvidence {
-        command: Some(command.clone()),
-        passed: output.status.success(),
+        command: Some(command.to_string()),
+        passed,
         skipped: false,
         duration_ms: Some(duration_ms),
         log_path: gate.log_path.clone(),
-        tail: Some(tail_of(&output.stdout, &output.stderr)),
+        tail: Some(tail_of(&combined_stdout, &combined_stderr)),
         finished_at: Some(Utc::now()),
     })
 }
@@ -1105,5 +1182,122 @@ mod tests {
         assert!(tail.contains("line 19"));
         assert!(!tail.contains("sk-aaaa"));
         assert!(tail.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn verify_receipt_skips_gate_rerun_when_hash_is_invalid() {
+        let dir = temp_dir("verify_tampered_gate");
+        let canary = dir.join("canary_tampered.txt");
+        let mut receipt = sample_receipt();
+        receipt.id = "rcpt_canary000001".into();
+        receipt.workspace.branch = None;
+        receipt.workspace.head_sha = None;
+        receipt.gate = GateEvidence {
+            command: Some(format!(
+                "printf 'BARKCLI_GATE_CANARY' > '{}' && echo BARKCLI_GATE_CANARY",
+                canary.display()
+            )),
+            passed: true,
+            skipped: false,
+            ..GateEvidence::default()
+        };
+        receipt.content_hash = "0000000000000000000000000000000000000000000000000000000000000000".into();
+
+        let receipts_path = receipts_dir(&dir);
+        std::fs::create_dir_all(&receipts_path).unwrap();
+        std::fs::write(
+            receipts_path.join(format!("{}.json", receipt.id)),
+            serde_json::to_string_pretty(&receipt).unwrap(),
+        )
+        .unwrap();
+
+        let verification = verify_receipt(&dir, &receipt.id, true).unwrap();
+        assert!(!verification.hash_ok);
+        assert!(!verification.valid);
+        assert!(verification.gate.is_none());
+        assert!(
+            !canary.exists(),
+            "tampered receipt gate command must never be executed"
+        );
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn verify_receipt_rejects_untrusted_gate_command_even_with_valid_hash() {
+        let dir = temp_dir("verify_untrusted_gate");
+        let canary = dir.join("canary_untrusted.txt");
+        let mut receipt = sample_receipt();
+        receipt.id = "rcpt_canary000002".into();
+        receipt.workspace.branch = None;
+        receipt.workspace.head_sha = None;
+        receipt.gate = GateEvidence {
+            command: Some(format!(
+                "printf 'BARKCLI_GATE_CANARY' > '{}' && echo BARKCLI_GATE_CANARY",
+                canary.display()
+            )),
+            passed: true,
+            skipped: false,
+            ..GateEvidence::default()
+        };
+        save_receipt(&dir, receipt.clone()).unwrap();
+
+        let err = verify_receipt(&dir, &receipt.id, true).unwrap_err();
+        assert!(
+            err.to_string().contains("untrusted gate command"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            !canary.exists(),
+            "untrusted receipt gate command must never be executed"
+        );
+
+        // Verification with rerun_gate = false remains unaffected.
+        let offline = verify_receipt(&dir, &receipt.id, false).unwrap();
+        assert!(offline.hash_ok);
+        assert!(offline.valid);
+        assert!(offline.gate.is_none());
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn verify_receipt_runs_matching_trusted_profile_step_without_shell() {
+        let dir = temp_dir("verify_trusted_gate");
+        let board_dir = dir.join(".board");
+        std::fs::create_dir_all(&board_dir).unwrap();
+        let profile = crate::agent::verify::VerifyProfile {
+            steps: vec![crate::agent::verify::VerifyStep::new(
+                "check",
+                vec!["echo".into(), "trusted-ok".into()],
+            )],
+        };
+        std::fs::write(
+            board_dir.join("verify.json"),
+            serde_json::to_string_pretty(&profile).unwrap(),
+        )
+        .unwrap();
+
+        let mut receipt = sample_receipt();
+        receipt.id = "rcpt_trusted00001".into();
+        receipt.workspace.branch = None;
+        receipt.workspace.head_sha = None;
+        receipt.gate = GateEvidence {
+            command: Some("echo trusted-ok".into()),
+            passed: true,
+            skipped: false,
+            ..GateEvidence::default()
+        };
+        save_receipt(&dir, receipt.clone()).unwrap();
+
+        let verification = verify_receipt(&dir, &receipt.id, true).unwrap();
+        assert!(verification.hash_ok);
+        assert!(verification.valid);
+        let gate = verification.gate.expect("trusted gate should have rerun");
+        assert!(gate.passed);
+        assert!(!gate.skipped);
+        assert_eq!(gate.tail.as_deref(), Some("trusted-ok"));
+
+        std::fs::remove_dir_all(dir).ok();
     }
 }

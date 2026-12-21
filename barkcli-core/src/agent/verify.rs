@@ -134,6 +134,16 @@ pub fn load_profile() -> Result<VerifyProfile> {
     Ok(serde_json::from_str(&json)?)
 }
 
+/// Load `.board/verify.json` relative to `root`, falling back to auto-detection in `root`.
+pub fn load_profile_in(root: &Path) -> Result<VerifyProfile> {
+    let path = root.join(".board").join("verify.json");
+    if !path.exists() {
+        return Ok(detect_profile_in(root));
+    }
+    let json = std::fs::read_to_string(&path).context("Failed to read verify.json")?;
+    Ok(serde_json::from_str(&json)?)
+}
+
 pub fn save_profile(profile: &VerifyProfile) -> Result<()> {
     let path = verify_path()?;
     let json = serde_json::to_string_pretty(profile)?;
