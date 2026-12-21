@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import type { Board as BoardType, Card, Sprint } from "../lib/types";
 import { endSprint, startSprint } from "../lib/api";
 import { labelColor } from "../lib/labels";
 import { Icon } from "./Icon";
+import { AccessibleDialog } from "./AccessibleDialog";
 
 type SprintState = "active" | "ended" | "upcoming";
 
@@ -521,14 +522,7 @@ function StartSprintModal({
   const [end, setEnd] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  const titleId = useId();
 
   const submit = async () => {
     const trimmed = name.trim();
@@ -551,29 +545,28 @@ function StartSprintModal({
     "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70";
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[16vh] px-4 bg-black/60 backdrop-blur-[2px]"
-      onMouseDown={() => !busy && onClose()}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Start a sprint"
+    <AccessibleDialog
+      variant="top-modal"
+      labelledBy={titleId}
+      onClose={onClose}
+      dismissible={!busy}
+      className="bark-dialog-frameless"
+      scrimClassName="backdrop-blur-[2px] !pt-[16vh]"
     >
-      <div
-        className="w-full max-w-[380px] bg-surface border border-border rounded-xl shadow-2xl overflow-hidden"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
+      <div className="w-[380px] max-w-full bg-surface border border-border rounded-xl shadow-2xl overflow-hidden">
         <header className="h-12 px-4 flex items-center gap-2 border-b border-border">
           <div className="w-6 h-6 rounded-md bg-accent-soft text-accent-text flex items-center justify-center">
             <Icon name="cycle" size={13} />
           </div>
           <div>
-            <h2 className="text-[12.5px] font-medium text-text">Start a sprint</h2>
+            <h2 id={titleId} className="text-[12.5px] font-medium text-text">Start a sprint</h2>
             <p className="text-[9.5px] text-muted">One branch of work, end to end.</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05]"
+            disabled={busy}
+            className="ml-auto w-7 h-7 rounded-md flex items-center justify-center text-muted hover:text-text hover:bg-white/[0.05] disabled:opacity-40"
             title="Close"
             aria-label="Close"
           >
@@ -628,7 +621,7 @@ function StartSprintModal({
           </button>
         </footer>
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }
 

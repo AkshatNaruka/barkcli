@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, ProjectSnapshot } from "../lib/types";
+import { AccessibleDialog } from "../components/AccessibleDialog";
 
 const threadDetailCache = new Map<string, ThreadDetail>();
 
@@ -327,11 +328,11 @@ function UserMessageCard({
       </div>
 
       {lightboxImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          onClick={() => setLightboxImg(null)}
-          role="dialog"
-          aria-label="Image Preview"
+        <AccessibleDialog
+          label="Image Preview"
+          onClose={() => setLightboxImg(null)}
+          className="bark-dialog-frameless"
+          scrimClassName="bg-black/75 backdrop-blur-xs p-4"
         >
           <div className="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-xl bg-surface border border-border p-2 shadow-2xl">
             <div className="flex items-center justify-between pb-2 px-2 border-b border-border/50">
@@ -353,7 +354,7 @@ function UserMessageCard({
               className="mt-2 max-h-[80vh] max-w-[85vw] rounded-lg object-contain mx-auto"
             />
           </div>
-        </div>
+        </AccessibleDialog>
       )}
     </article>
   );

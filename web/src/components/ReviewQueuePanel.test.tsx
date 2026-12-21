@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { QueueItem, RiskTier } from "../lib/types";
 import {
   ReviewQueueButton,
@@ -83,5 +83,21 @@ describe("ReviewQueuePanel", () => {
       item("must", "must", 80, "Auth."),
     ]);
     expect(sorted.map((row) => row.card_id)).toEqual(["must", "unknown"]);
+  });
+
+  it("renders as an AccessibleDialog drawer, marks background inert, and dismisses on Escape", async () => {
+    fetchReviewQueue.mockResolvedValue({ items: unsorted });
+    const onClose = vi.fn();
+    const { container } = render(
+      <ReviewQueuePanel open boardName="dev" onClose={onClose} />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Review queue" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog.parentElement).toHaveClass("bark-dialog-scrim-drawer");
+    expect(container).toHaveAttribute("inert");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
