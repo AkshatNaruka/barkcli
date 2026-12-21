@@ -1,4 +1,5 @@
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import Link from "next/link";
 
 export default function CodeContextConceptPage() {
@@ -27,7 +28,12 @@ export default function CodeContextConceptPage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Commands</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Scan and link code to tasks
+        <ScrollRegion
+          as="pre"
+          label="Code context commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Scan and link code to tasks
 barkcli context scan
 
 # Check coverage
@@ -43,12 +49,13 @@ barkcli context show implement-auth
 barkcli code "AuthService"
 
 # Git-aware sync
-barkcli context sync`}</code></pre>
+barkcli context sync`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">File Statuses</h2>
-        <div className="overflow-x-auto">
+        <ScrollRegion as="div" label="File statuses table">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10">
@@ -62,12 +69,12 @@ barkcli context sync`}</code></pre>
               <tr><td className="py-2 font-mono text-white/40">unknown</td><td>File not tracked by git</td></tr>
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Supported Languages</h2>
-        <div className="overflow-x-auto">
+        <ScrollRegion as="div" label="Supported languages table">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10">
@@ -83,7 +90,7 @@ barkcli context sync`}</code></pre>
               <tr><td>Other</td><td>File-level only</td></tr>
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </section>
 
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">

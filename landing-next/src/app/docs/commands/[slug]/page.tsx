@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata } from "@/lib/seo";
 import { commands, getCommandBySlug } from "@/lib/commands";
 
@@ -51,21 +52,27 @@ export default async function CommandPage({ params }: Props) {
 
       <div className="mb-8">
         <h2 className="mb-3 text-xl font-semibold">Usage</h2>
-        <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+        <ScrollRegion
+          as="pre"
+          label={`${cmd.name} usage`}
+          className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+        >
           <code>{cmd.usage}</code>
-        </pre>
+        </ScrollRegion>
       </div>
 
       <div className="mb-8">
         <h2 className="mb-3 text-xl font-semibold">Examples</h2>
         <div className="space-y-2">
-          {cmd.examples.map((example) => (
-            <pre
+          {cmd.examples.map((example, i) => (
+            <ScrollRegion
               key={example}
-              className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+              as="pre"
+              label={`${cmd.name} example ${i + 1}`}
+              className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
             >
               <code>{example}</code>
-            </pre>
+            </ScrollRegion>
           ))}
         </div>
       </div>

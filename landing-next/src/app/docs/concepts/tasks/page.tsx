@@ -1,4 +1,5 @@
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import Link from "next/link";
 
 export default function TasksPage() {
@@ -17,7 +18,7 @@ export default function TasksPage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Task Structure</h2>
-        <div className="overflow-x-auto">
+        <ScrollRegion as="div" label="Task structure fields table">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10">
@@ -41,17 +42,23 @@ export default function TasksPage() {
               <tr><td className="py-2 font-mono text-white/80">links</td><td>array</td><td>Relationships to other tasks</td></tr>
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Creating Tasks</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`barkcli <board> add "Implement OAuth" \\
+        <ScrollRegion
+          as="pre"
+          label="Create task CLI example"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`barkcli <board> add "Implement OAuth" \\
   --priority high \\
   --label backend \\
   --assignee alice \\
   --due 2025-02-01 \\
-  --effort 5`}</code></pre>
+  --effort 5`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
@@ -62,7 +69,12 @@ export default function TasksPage() {
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Task Links</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`# Parent-child hierarchy
+        <ScrollRegion
+          as="pre"
+          label="Task link commands"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`# Parent-child hierarchy
 barkcli <board> link implement-auth auth-jwt --as parent
 
 # Related tasks
@@ -72,12 +84,18 @@ barkcli <board> link login-bug oauth-fix --as related
 barkcli <board> deploy-feature db-migration --as blocked-by
 
 # View hierarchy
-barkcli <board> tree`}</code></pre>
+barkcli <board> tree`}</code>
+        </ScrollRegion>
       </section>
 
       <section className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">YAML Format</h2>
-        <pre className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80 overflow-x-auto"><code>{`id: implement-auth
+        <ScrollRegion
+          as="pre"
+          label="Task YAML format example"
+          className="rounded-lg bg-white/5 border border-white/10 p-4 text-sm font-mono text-white/80"
+        >
+          <code>{`id: implement-auth
 title: Implement Google OAuth
 column: doing
 priority: high
@@ -94,7 +112,8 @@ checklist:
     done: false
 links:
   - type: parent
-    target: auth-system`}</code></pre>
+    target: auth-system`}</code>
+        </ScrollRegion>
       </section>
 
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">

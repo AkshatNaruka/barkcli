@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { ScrollRegion } from "@/components/home/primitives";
 import { generatePageMetadata } from "@/lib/seo";
 import { useCases, getUseCaseBySlug } from "@/lib/usecases";
 
@@ -60,9 +61,13 @@ export default async function UseCasePage({ params }: PageProps) {
 
       <div className="mb-12">
         <h2 className="mb-4 text-2xl font-bold">Typical Workflow</h2>
-        <pre className="overflow-x-auto rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80">
+        <ScrollRegion
+          as="pre"
+          label={`${uc.title} workflow commands`}
+          className="rounded-lg border border-white/10 bg-white/5 p-4 text-sm text-white/80"
+        >
           <code>{uc.workflow.join("\n")}</code>
-        </pre>
+        </ScrollRegion>
       </div>
 
       <div className="mb-12">
