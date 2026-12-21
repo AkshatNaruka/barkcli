@@ -37,13 +37,21 @@ pub fn run(args: &[String]) -> Result<()> {
         "hook" => match args.get(1).map(String::as_str) {
             Some("check") => {
                 let command = args.get(2).cloned().unwrap_or_default();
-                let paths: Vec<String> = args
-                    .iter()
-                    .skip(3)
-                    .filter(|arg| arg.starts_with("--path="))
-                    .map(|arg| arg.trim_start_matches("--path=").to_string())
-                    .collect();
-                let result = HookRunner::new(policy).run(&HookContext {
+                let mut paths = Vec::new();
+                let mut idx = 3;
+                while idx < args.len() {
+                    let arg = &args[idx];
+                    if let Some(p) = arg.strip_prefix("--path=") {
+                        paths.push(p.to_string());
+                    } else if arg == "--path" {
+                        if let Some(next) = args.get(idx + 1) {
+                            paths.push(next.clone());
+                            idx += 1;
+                        }
+                    }
+                    idx += 1;
+                }
+                let result = HookRunner::with_root(policy, &root).run(&HookContext {
                     event: HookEvent::PreToolUse,
                     command,
                     paths,
