@@ -152,7 +152,7 @@ where
         token,
         tx: tx.clone(),
         thread_tx: thread_tx.clone(),
-        code_cache: Arc::new(Mutex::new(None)),
+        code_cache: Arc::new(CodeCacheState::new()),
         review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
