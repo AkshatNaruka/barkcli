@@ -67,14 +67,72 @@ describe("SkillsView", () => {
     });
   });
 
-  it("renders installed skill cards with flat sibling title and toggle buttons", async () => {
+  it("renders installed skill cards with flat sibling title and toggle switches", async () => {
     render(<SkillsView />);
 
     const titleBtn = await screen.findByRole("button", { name: "MVP Slicer" });
-    const toggles = screen.getAllByRole("button", { name: /Disable for agents/i });
+    const toggles = screen.getAllByRole("switch", { name: /Disable for agents/i });
     expect(titleBtn.contains(toggles[0])).toBe(false);
     expect(toggles[0].contains(titleBtn)).toBe(false);
     expect(titleBtn.closest('[role="button"]')).toBeNull();
+  });
+
+  it("renders accessible switches with >=24px target-size classes and toggles without opening the detail sheet", async () => {
+    const user = userEvent.setup();
+    const parentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <SkillsView />
+      </div>
+    );
+
+    const switches = await screen.findAllByRole("switch", { name: /Disable for agents/i });
+    expect(switches).toHaveLength(2);
+
+    for (const toggleSwitch of switches) {
+      expect(toggleSwitch).toHaveAttribute("aria-checked", "true");
+      expect(toggleSwitch).not.toHaveAttribute("aria-pressed");
+      expect(toggleSwitch).toHaveClass("min-w-[36px]", "min-h-[24px]", "h-7");
+    }
+
+    await user.click(switches[0]);
+
+    await waitFor(() => {
+      expect(switches[0]).toHaveAttribute("aria-checked", "false");
+    });
+    expect(switches[0]).toHaveAccessibleName("Enable for agents");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    switches[0].focus();
+    parentKeyDown.mockClear();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(switches[0]).toHaveAttribute("aria-checked", "true");
+    });
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.keyboard(" ");
+    await waitFor(() => {
+      expect(switches[0]).toHaveAttribute("aria-checked", "false");
+    });
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders the detail sheet toggle with switch semantics and >=24px target-size classes", async () => {
+    const user = userEvent.setup();
+    render(<SkillsView />);
+
+    const mvpButton = await screen.findByRole("button", { name: "MVP Slicer" });
+    await user.click(mvpButton);
+
+    const drawer = await screen.findByRole("dialog", { name: "MVP Slicer" });
+    const detailSwitch = drawer.querySelector('[role="switch"]');
+    expect(detailSwitch).not.toBeNull();
+    expect(detailSwitch).toHaveAttribute("aria-checked", "true");
+    expect(detailSwitch).toHaveClass("min-w-[36px]", "min-h-[24px]", "h-7");
   });
 
   it("opens skill detail drawer and create modal inside AccessibleDialog with Escape dismissal", async () => {
