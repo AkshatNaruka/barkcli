@@ -4,6 +4,8 @@ import { connectWs, fetchThreads, deleteThread, updateThread } from "../lib/api"
 import { navigate, routeHash, useRouteState } from "../lib/hashnav";
 import { filterThreads, relativeTime, threadStatus } from "../lib/threads";
 import { Icon } from "../components/Icon";
+import { EmptyState } from "../components/EmptyState";
+import { IconButton } from "../components/IconButton";
 import { ActionMenu } from "../components/ActionMenu";
 import { ThreadActionsMenu, type ThreadActionTarget } from "./ThreadActionsMenu";
 import { AccessibleDialog } from "../components/AccessibleDialog";
@@ -459,24 +461,21 @@ export function ThreadList({
               </ActionMenu>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setSourcesModalOpen(true)}
+          <IconButton
+            label="Add project / Sources"
             className="thread-list-icon"
-            title="Add project / Sources"
-            aria-label="Add project / Sources"
+            onClick={() => setSourcesModalOpen(true)}
           >
             <Icon name="folderPlus" size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setProjectPickerOpen(true)}
+          </IconButton>
+          <IconButton
+            label="Choose project"
             className="thread-list-icon"
-            title="Choose project (⌘1…)"
-            aria-label="Choose project"
+            onClick={() => setProjectPickerOpen(true)}
+            tooltip="Choose project (⌘1…)"
           >
             <Icon name="folder" size={14} />
-          </button>
+          </IconButton>
         </div>
       </header>
 
@@ -516,23 +515,14 @@ export function ThreadList({
         {loading ? (
           <p className="thread-list-note text-[11px] text-muted p-3" role="status">Loading threads…</p>
         ) : total === 0 ? (
-          <div className="thread-list-empty">
-            <p className="thread-list-note text-[11px] text-muted">
-              {search || projectFilter !== "all"
-                ? "No matching threads."
-                : "Your threads will appear here."}
-            </p>
-            {!search && projectFilter === "all" && (
-              <button
-                type="button"
-                className="thread-list-empty-action"
-                onClick={() => navigate("chat", { draft: "1", board: boardName || undefined })}
-              >
-                <Icon name="plus" size={13} />
-                <span>Start a thread</span>
-              </button>
-            )}
-          </div>
+          <EmptyState
+            icon="comment"
+            title={search || projectFilter !== "all" ? "No matching threads" : "Your threads will appear here"}
+            description={search || projectFilter !== "all" ? "Try a different search or project filter." : "Start a thread to capture an idea, plan, or build."}
+            actionLabel={!search && projectFilter === "all" ? "Start a thread" : undefined}
+            onAction={!search && projectFilter === "all" ? () => navigate("chat", { draft: "1", board: boardName || undefined }) : undefined}
+            compact
+          />
         ) : (
           <>
             <div className="thread-list-stream space-y-0.5">
