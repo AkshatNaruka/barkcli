@@ -73,7 +73,9 @@ export function BoardView({ board, onMoveCard, onTogglePin, onAddToColumn, onEdi
           <KanbanColumn
             key={col.id}
             column={col}
+            columns={board.columns}
             cards={cardsByColumn[col.id] || []}
+            onMoveCard={onMoveCard}
             onAdd={() => onAddToColumn(col.id)}
             onEdit={onEditCard}
             onDelete={onDeleteCard}

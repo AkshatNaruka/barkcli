@@ -59,6 +59,7 @@ import {
 } from "../lib/api";
 import { notify as desktopNotify, revealProject } from "../lib/desktop";
 import { activeChatTurn, useComposerMode } from "../lib/composer";
+import { isSimpleQuestion } from "../lib/intent";
 import { Icon } from "../components/Icon";
 import { relativeTime, formatElapsed } from "../lib/threads";
 import { isDemoMode } from "../lib/demoMode";
@@ -966,8 +967,11 @@ export function ThreadPane({
     setSendError(null);
     const currentAtts = [...attachments];
     const messagePrompt = formatPromptWithAttachments(text, currentAtts);
+    // Simple questions always take the fast chat path (no worktree/build),
+    // even if Build or Plan is selected. Actionable prompts keep the mode.
+    const effectiveMode = targetMode !== "ask" && isSimpleQuestion(text) ? "ask" : targetMode;
     try {
-      if (targetMode === "ask") {
+      if (effectiveMode === "ask") {
         const provider = backend === "claude" ? "claude-code" : backend;
         const started = await startThreadChat(threadId, {
           text: messagePrompt,
@@ -994,7 +998,7 @@ export function ThreadPane({
         refreshInboxRef.current?.();
         return;
       }
-      if (targetMode === "build") {
+      if (effectiveMode === "build") {
         if (!agent.ready) throw new Error("Choose an installed, signed-in agent before building. Your draft is saved.");
         if (pendingBuild.current !== messagePrompt) {
           const saved = await postThreadMessage(threadId, messagePrompt, {

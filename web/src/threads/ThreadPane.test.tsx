@@ -202,18 +202,39 @@ describe("ThreadPane", () => {
     );
   });
 
-  it("sends coding follow-ups to the build runtime by default", async () => {
+  it("sends coding follow-ups to the build runtime when Build is selected", async () => {
     api.fetchThread.mockResolvedValue(detail);
     api.postThreadMessage.mockResolvedValue({ id: "followup", kind: "user", text: "Now add tests" });
     api.startThreadBuild.mockResolvedValue({ id: "run_followup", status: "running", diff_stats: { files: 0, additions: 0, deletions: 0 } });
     const user = userEvent.setup();
     render(<ThreadPane threadId="demo-mode" boardName="dev" />);
     await screen.findByText("Static demo hosting");
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
     await user.type(screen.getByTestId("thread-composer"), "Now add tests");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(api.startThreadBuild).toHaveBeenCalledWith("demo-mode",
       expect.objectContaining({ prompt: "Now add tests", provider: "opencode", board: "dev" })));
     expect(api.startThreadChat).not.toHaveBeenCalled();
+  });
+
+  it("routes simple questions to chat even when Build is selected", async () => {
+    api.fetchThread.mockResolvedValue(detail);
+    api.startThreadChat.mockResolvedValue({ ok: true, turn_id: "chat_q", provider: "opencode", board: "dev", mode: "ask" });
+    const user = userEvent.setup();
+    render(<ThreadPane threadId="demo-mode" boardName="dev" />);
+    await screen.findByText("Static demo hosting");
+    await user.click(screen.getByRole("combobox", { name: "Composer mode" }));
+    await user.click(screen.getByRole("option", { name: /^Build/ }));
+    await user.type(screen.getByTestId("thread-composer"), "What does this project do?");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(api.startThreadChat).toHaveBeenCalledWith("demo-mode", {
+      text: "What does this project do?",
+      provider: "opencode",
+      model: undefined,
+      board: "dev",
+    }));
+    expect(api.startThreadBuild).not.toHaveBeenCalled();
   });
 
   it("renders streamed assistant deltas as one bubble", async () => {
@@ -369,10 +390,10 @@ describe("ThreadPane", () => {
     render(<ThreadPane threadId={detail.id} />);
     await screen.findByText("Static demo hosting");
 
-    const chip = screen.getByRole("button", { name: "Add regression test" });
+    const chip = screen.getByRole("button", { name: "Explain project architecture" });
     expect(chip).toBeInTheDocument();
     await user.click(chip);
-    expect(screen.getByTestId("thread-composer")).toHaveValue("Add regression test");
+    expect(screen.getByTestId("thread-composer")).toHaveValue("Explain project architecture");
   });
 
   it("hides code-fix suggestions and explains auth failures", async () => {

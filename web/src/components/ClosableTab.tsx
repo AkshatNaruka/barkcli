@@ -35,6 +35,11 @@ export function ClosableTab({
   const resolvedCloseLabel = closeLabel ?? `Close ${label}`;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
     if (
       event.key !== "ArrowRight" &&
       event.key !== "ArrowLeft" &&

@@ -4,6 +4,7 @@ import { useBrowserHistory } from "../lib/useBrowserHistory";
 import { WORKBENCH_SURFACES, type WorkbenchTab } from "../lib/workbench";
 import { Icon, type IconName } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
+import { ClosableTab } from "../components/ClosableTab";
 import type { ReviewState, RunGate, ThreadDetail, ProjectSnapshot, WorktreeInfo } from "../lib/types";
 import { fetchReview, fetchRunGate, fetchWorktrees, gitCommit, gitPush, openInEditor, runProjectCommand } from "../lib/api";
 import { revealProject, openTerminal, isDesktop } from "../lib/desktop";
@@ -675,41 +676,32 @@ export function SurfacesPanel({
                 </button>
               </div>
             )}
-            {dockView === "terminal" &&
-              terminalTabs.map((tab) => (
-                <div
-                  key={tab.id}
-                  onClick={() => setActiveTermTab(tab.id)}
-                  className={`group flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer select-none ${
-                    activeTermTab === tab.id
-                      ? "border border-border/80 bg-surface text-text shadow-xs"
-                      : "border border-transparent text-muted hover:bg-surface/50 hover:text-text"
-                  }`}
-                >
-                  <Icon name="terminal" size={12} className="text-muted-strong" />
-                  <span>{tab.label}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
+            {dockView === "terminal" && (
+              <div role="tablist" aria-label="Terminal tabs" className="flex min-w-0 items-center gap-1">
+                {terminalTabs.map((tab) => (
+                  <ClosableTab
+                    key={tab.id}
+                    id={`terminal-tab-${tab.id}`}
+                    label={tab.label}
+                    icon={<Icon name="terminal" size={12} className="text-muted-strong" />}
+                    selected={activeTermTab === tab.id}
+                    onSelect={() => setActiveTermTab(tab.id)}
+                    onClose={() => {
                       if (terminalTabs.length <= 1) {
                         setDockView("launcher");
                       } else {
                         const next = terminalTabs.filter((t) => t.id !== tab.id);
                         setTerminalTabs(next);
-                        if (activeTermTab === tab.id && next[0]) {
-                          setActiveTermTab(next[0].id);
+                        if (activeTermTab === tab.id) {
+                          setActiveTermTab(next[0]?.id ?? 1);
                         }
                       }
                     }}
-                    title={`Close ${tab.label}`}
-                    aria-label={`Close ${tab.label}`}
-                    className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text cursor-pointer transition-colors"
-                  >
-                    <Icon name="x" size={10} />
-                  </button>
-                </div>
-              ))}
+                    closeLabel={`Close ${tab.label}`}
+                  />
+                ))}
+              </div>
+            )}
 
           </div>
 

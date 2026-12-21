@@ -1,5 +1,7 @@
 import { BrowserStartPage } from "../components/BrowserStartPage";
 import { IconButton } from "../components/IconButton";
+import { ActionMenu, ActionMenuItem } from "../components/ActionMenu";
+import { InteractiveRow } from "../components/InteractiveRow";
 import { useBrowserHistory } from "../lib/useBrowserHistory";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -256,6 +258,7 @@ export function InspectorPane({
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
   const surfaceMenuRef = useRef<HTMLDivElement>(null);
+  const surfaceMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Sync with location.panel when navigated externally
   useEffect(() => {
@@ -315,6 +318,41 @@ export function InspectorPane({
         if (onBack) onBack();
         else updateRouteState({ panel: undefined, file: undefined });
       }
+    }
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, tabId: string) => {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      handleCloseTab(tabId);
+      return;
+    }
+    if (
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const tabs = Array.from(
+      event.currentTarget
+        .closest('[role="tablist"]')
+        ?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []
+    );
+    if (tabs.length === 0) return;
+    const currentIdx = tabs.indexOf(event.currentTarget);
+    if (currentIdx === -1) return;
+    let nextIdx = currentIdx;
+    if (event.key === "ArrowRight") nextIdx = (currentIdx + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = tabs.length - 1;
+    event.preventDefault();
+    const nextTab = tabs[nextIdx];
+    if (nextTab && nextTab !== event.currentTarget) {
+      nextTab.focus();
+      nextTab.click();
     }
   };
 
@@ -958,15 +996,18 @@ export function InspectorPane({
                   ? diffCount
                   : null;
             return (
-              <div
+              <button
                 key={tabId}
+                type="button"
                 role="tab"
                 id={`workbench-tab-${tabId}`}
                 aria-selected={isActive}
+                aria-controls="workbench-panel"
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => handleSelectTab(tabId)}
+                onKeyDown={(e) => handleTabKeyDown(e, tabId)}
                 title={info.label}
-                className={`group flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer select-none ${
+                className={`group flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
                   isActive
                     ? "border border-border/80 bg-surface text-text shadow-xs"
                     : "border border-transparent text-muted hover:bg-surface/50 hover:text-text"
@@ -984,30 +1025,32 @@ export function InspectorPane({
                     }`}
                   />
                 )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCloseTab(tabId);
-                  }}
-                  aria-label={`Close ${info.label} tab`}
-                  title={`Close ${info.label}`}
-                  className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-text transition-colors cursor-pointer"
-                >
-                  <Icon name="x" size={10} />
-                </button>
-              </div>
+              </button>
             );
           })}
         </div>
 
+        {openTabs.length > 0 && activeTab && (
+          <button
+            type="button"
+            onClick={() => handleCloseTab(activeTab)}
+            aria-label={`Close ${getTabDisplay(activeTab).label} tab`}
+            title={`Close ${getTabDisplay(activeTab).label}`}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted/60 transition-colors hover:bg-surface/60 hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <Icon name="x" size={11} />
+          </button>
+        )}
+
         {/* Floating Selection Trigger (+) matching Screenshot 2 */}
         <div ref={surfaceMenuRef} className="relative flex items-center shrink-0">
           <button
+            ref={surfaceMenuTriggerRef}
             type="button"
             onClick={() => setSurfaceMenuOpen((prev) => !prev)}
             title="Open a surface"
             aria-label="Open a surface"
+            aria-haspopup="menu"
             aria-expanded={surfaceMenuOpen}
             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer ${
               surfaceMenuOpen
@@ -1019,14 +1062,18 @@ export function InspectorPane({
           </button>
 
           {surfaceMenuOpen && (
-            <div role="menu" aria-label="Surfaces menu" className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95">
+            <ActionMenu
+              label="Surfaces menu"
+              onClose={() => setSurfaceMenuOpen(false)}
+              triggerRef={surfaceMenuTriggerRef}
+              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-[#161618]/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
+            >
               <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
-                  <button
+                  <ActionMenuItem
                     key={item.id}
-                    type="button"
                     onClick={() => handleOpenSurface(item.id)}
-                    className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-[12px] text-text/90 transition-colors hover:bg-white/[0.06] hover:text-text cursor-pointer group"
+                    className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-[12px] text-text/90 transition-colors hover:bg-white/[0.06] hover:text-text cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                   >
                     <span className="text-muted group-hover:text-text transition-colors">
                       {item.icon(14)}
@@ -1038,10 +1085,10 @@ export function InspectorPane({
                     <kbd className="flex h-5 w-5 items-center justify-center rounded border border-border/80 bg-surface/50 font-mono text-[9px] font-semibold uppercase text-muted">
                       {item.letter}
                     </kbd>
-                  </button>
+                  </ActionMenuItem>
                 ))}
               </div>
-            </div>
+            </ActionMenu>
           )}
         </div>
 
@@ -1994,12 +2041,12 @@ export function InspectorPane({
                   </div>
                 ) : (
                   filteredFiles.map((file) => (
-                    <div
+                    <InteractiveRow
                       key={file}
-                      className="flex items-center justify-between rounded px-2 py-1 hover:bg-surface/60 group cursor-pointer"
                       onClick={() => void openInEditor(file)}
+                      className="flex items-center justify-between rounded px-2 py-1 hover:bg-surface/60 group cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
                         <Icon
                           name="doc"
                           size={12}
@@ -2008,18 +2055,14 @@ export function InspectorPane({
                         <span className="truncate text-text/90 group-hover:text-text">
                           {file}
                         </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void openInEditor(file);
-                        }}
-                        className="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 text-[9.5px] rounded bg-surface border border-border/60 text-muted hover:text-text cursor-pointer transition-opacity"
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 text-[9.5px] rounded bg-surface border border-border/60 text-muted transition-opacity"
                       >
                         Open
-                      </button>
-                    </div>
+                      </span>
+                    </InteractiveRow>
                   ))
                 )}
               </div>
