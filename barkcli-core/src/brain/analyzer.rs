@@ -381,7 +381,7 @@ fn register_core_services(
             "service:memory_store",
             "MemoryStore",
             NodeKind::Service,
-            "Autonomous knowledge storage with tier promotion, consolidation, and semantic retrieval.",
+            "Autonomous knowledge storage with tier promotion, consolidation, and lexical retrieval.",
             "subsystem:barkcli-core",
             vec!["barkcli-core/src/memory/store.rs".into()],
             vec!["MemoryStore".into(), "MemoryEntry".into()],

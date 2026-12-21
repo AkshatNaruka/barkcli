@@ -81,16 +81,16 @@ Opens `http://localhost:4321` in your browser.
 
 ## Authentication
 
-Start with a token:
+Every server bind requires a token:
 
 ```bash
-barkcli serve --token mysecret
+barkcli serve --token mysecret   # or let barkcli generate one into .board/server-token (0600)
 ```
 
-Pass token via:
-- Query: `http://localhost:4321?token=mysecret`
-- Header: `Authorization: Bearer mysecret`
-- Browser: Stored in sessionStorage
+Pass the token via:
+- Browser bootstrap: open `http://localhost:4321/?token=<token>` once; the server sets an HttpOnly `SameSite=Strict` cookie and redirects to the clean URL.
+- Header: `Authorization: Bearer <token>` (required for exec-scope routes such as `/api/exec` and git writes).
+- Query-string tokens on `/api/*` are rejected with `401`.
 
 ## Real-time Updates
 

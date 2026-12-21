@@ -55,7 +55,7 @@ Intent in, plans out. barkcli is **the management layer for AI agents**: humans 
 
 | Serial Terminal CLIs (Claude Code, OpenCode, Codex) | barkcli Management Layer |
 |---|---|
-| **Single Working Tree**: Agents mutate your current uncommitted files directly, causing dirty diffs, conflicts, and state contamination. | **Isolated Git Worktrees**: Every agent attempt runs inside an isolated git worktree under `.worktrees/` (OS-level sandboxing is planned for M2). Your active working tree remains untouched. |
+| **Single Working Tree**: Agents mutate your current uncommitted files directly, causing dirty diffs, conflicts, and state contamination. | **Isolated Git Worktrees**: Every agent attempt runs inside an isolated git worktree under `.worktrees/`. Bark's native agent tools run under an OS sandbox (macOS `sandbox-exec` seatbelt / Linux bubblewrap) with a visible enforcement badge; CLI providers keep their own sandbox flags. Your active working tree remains untouched. |
 | **Self-Reported Success**: "I have fixed the issue" (often hallucinated or untested). | **Acceptance Gate as True Contract**: Done = project tests pass in the worktree (`cargo test`, `pytest`, `npm test`). No pass = no merge. |
 | **Serial Babysitting**: Runs one task at a time; you wait in a terminal loop. | **Parallel Pool & Merge Train**: `--agents N` spawns parallel worktrees. Passing branches merge in order; conflicted branches re-run solo. |
 | **Context Amnesia**: Every new chat window starts from scratch or drowns in pasted context. | **Living Context & 4-Tier Memory**: Self-healing `project_context.md` + long-term gotchas and conventions persist across agent sessions. |
@@ -195,10 +195,12 @@ Bark is local-first. To reach it from a phone or another machine on your LAN:
 barkcli serve --host 0.0.0.0 --open
 ```
 
-A network bind always requires an access token: pass `--token`, or barkcli
-generates one and prints a `From another device: http://…/?token=…` URL. Open
-that URL on the other device. The web UI is
-responsive and the native notifications keep you posted when an agent finishes.
+Every bind requires an access token: pass `--token`, or barkcli generates one
+and writes it (with the port) to `.board/server-token` in mode 0600. Open
+`/?token=<token>` once on the other device to exchange it for an HttpOnly
+session cookie; API clients send `Authorization: Bearer <token>`. The token is
+never printed to terminal output. The web UI is responsive and the native
+notifications keep you posted when an agent finishes.
 
 ### macOS app (Bark)
 

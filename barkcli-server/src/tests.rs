@@ -80,7 +80,9 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
 /// route, so the public-route exemption is exercised, not just the handler.
 fn test_router(state: Arc<AppState>) -> Router {
     Router::new()
+        .route("/", get(|| async { "index" }))
         .route("/api/ping", get(ping_handler))
+        .route("/api/auth/session", get(auth_session_handler))
         .route("/api/config", get(|| async { "config" }))
         // B5.4: representative high-risk surfaces (dummy handlers; auth_layer exercised)
         .route("/api/exec", post(|| async { "exec-ok" }))
@@ -326,15 +328,85 @@ async fn protected_route_accepts_valid_bearer_token() {
     assert_eq!(res.status(), StatusCode::OK);
 }
 
-/// B5.2 / N7: query token accepted for compatibility (transitional; leaks via URL/logs).
+/// N7 (hardened): query-string tokens are rejected on protected APIs —
+/// they leak through logs, history and Referer headers. Browsers exchange the
+/// token once at `/?token=…` for an HttpOnly cookie; API clients use Bearer.
 #[tokio::test]
-async fn protected_route_accepts_valid_query_token_transitional() {
+async fn protected_route_rejects_query_token() {
     let app = test_router(test_state(Some("secret")));
     let res = app
         .oneshot(get_request("/api/config?token=secret"))
         .await
         .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Session cookie (set by the root bootstrap) authenticates read/operate
+/// routes, including the same-origin token bootstrap endpoint.
+#[tokio::test]
+async fn session_cookie_authenticates_read_and_session_routes() {
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .uri("/api/config")
+        .header(header::COOKIE, "theme=dark; barkcli_session=secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .uri("/api/auth/session")
+        .header(header::COOKIE, "barkcli_session=secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), 4096).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["token"], "secret");
+}
+
+/// Exec scope requires the bearer token itself; an ambient cookie alone
+/// cannot reach shell/git-push/open routes.
+#[tokio::test]
+async fn exec_scope_rejects_cookie_only_auth() {
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/exec")
+        .header(header::COOKIE, "barkcli_session=secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+
+    let app = test_router(test_state(Some("secret")));
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/exec")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::OK);
+}
+
+/// Browser bootstrap: `GET /?token=…` sets the HttpOnly SameSite=Strict
+/// cookie and redirects to the token-free URL so the secret leaves history.
+#[tokio::test]
+async fn root_bootstrap_sets_session_cookie_and_strips_token() {
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/?token=secret")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(res.headers().get(header::LOCATION).unwrap(), "/");
+    let cookie = res.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(cookie.contains("barkcli_session=secret"), "{cookie}");
+    assert!(cookie.contains("HttpOnly"), "{cookie}");
+    assert!(cookie.contains("SameSite=Strict"), "{cookie}");
+
+    // Wrong token does not mint a cookie, but still strips the URL param.
+    let app = test_router(test_state(Some("secret")));
+    let res = app.oneshot(get_request("/?token=wrong")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert!(res.headers().get(header::SET_COOKIE).is_none());
 }
 
 /// B5.4 / N10: high-risk exec surface requires auth when token is configured.
@@ -1333,13 +1405,14 @@ async fn steer_run_reports_delivered_when_the_running_handle_accepts() {
 
 // ── Review (M4b): LAN serving without --token must still work, with a token ──
 #[test]
-fn non_loopback_bind_without_token_gets_a_generated_token() {
-    assert_eq!(effective_token("127.0.0.1", None), None);
-    assert_eq!(effective_token("localhost", None), None);
-    assert_eq!(effective_token("0.0.0.0", Some("mine".into())).as_deref(), Some("mine"));
-    let generated = effective_token("0.0.0.0", None).expect("a token for a network bind");
-    assert!(generated.len() >= 32 && generated.chars().all(|c| c.is_ascii_alphanumeric()), "{generated}");
-    assert_ne!(effective_token("0.0.0.0", None), Some(generated), "random per start");
+fn every_bind_without_token_gets_a_generated_token() {
+    assert_eq!(effective_token("127.0.0.1", Some("mine".into())), "mine");
+    assert_eq!(effective_token("0.0.0.0", Some("mine".into())), "mine");
+    for host in ["127.0.0.1", "localhost", "0.0.0.0"] {
+        let generated = effective_token(host, None);
+        assert!(generated.len() >= 32 && generated.chars().all(|c| c.is_ascii_alphanumeric()), "{generated}");
+        assert_ne!(effective_token(host, None), generated, "random per start");
+    }
 }
 
 // ── Inbuilt browser security (launch Waves 1-3, Task 1) ──
@@ -2916,14 +2989,16 @@ async fn review_queue_background_refresher_warms_and_refreshes_on_reload() {
         review_queue_refresher_loop_with_debounce(bg_state, Duration::from_millis(25)).await;
     });
 
-    // Wait for startup warmup to populate cache
+    // Wait for startup warmup to populate cache for THIS project. Warmup also
+    // indexes recent projects listed on the machine, so count builds per root
+    // instead of using the global build counter.
     for _ in 0..40 {
-        if state.review_queue_cache.build_count() >= 1 {
+        if state.review_queue_cache.build_count_for(root) >= 1 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let warm_builds = state.review_queue_cache.build_count();
+    let warm_builds = state.review_queue_cache.build_count_for(root);
     assert!(warm_builds >= 1, "startup warmup must pre-build cache");
 
     // HTTP request should hit the warmed cache with 0 extra builds
@@ -2936,7 +3011,7 @@ async fn review_queue_background_refresher_warms_and_refreshes_on_reload() {
     )
     .await;
     assert_eq!(body["items"].as_array().unwrap().len(), 1);
-    assert_eq!(state.review_queue_cache.build_count(), warm_builds);
+    assert_eq!(state.review_queue_cache.build_count_for(root), warm_builds);
 
     // Modify board and broadcast reload; background loop should debounce & refresh
     write_test_review_board(
@@ -2951,12 +3026,12 @@ async fn review_queue_background_refresher_warms_and_refreshes_on_reload() {
     let _ = state.tx.send("reload".to_string());
 
     for _ in 0..40 {
-        if state.review_queue_cache.build_count() > warm_builds {
+        if state.review_queue_cache.build_count_for(root) > warm_builds {
             break;
         }
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
-    let after_reload_builds = state.review_queue_cache.build_count();
+    let after_reload_builds = state.review_queue_cache.build_count_for(root);
     assert!(
         after_reload_builds > warm_builds,
         "background refresher must rebuild dirty project after reload"
@@ -2970,7 +3045,7 @@ async fn review_queue_background_refresher_warms_and_refreshes_on_reload() {
     )
     .await;
     assert_eq!(body2["items"].as_array().unwrap().len(), 2);
-    assert_eq!(state.review_queue_cache.build_count(), after_reload_builds);
+    assert_eq!(state.review_queue_cache.build_count_for(root), after_reload_builds);
 
     bg_handle.abort();
 }

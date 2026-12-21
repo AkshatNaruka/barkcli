@@ -82,8 +82,8 @@ read -r PORT TOKEN < <(
 [[ -n "${PORT:-}" && -n "${TOKEN:-}" ]] || die "could not parse the smoke handshake"
 
 BASE="http://127.0.0.1:$PORT"
-get() { curl -fsS --max-time 10 "$BASE$1?token=$TOKEN"; }
-code() { curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$BASE$1?token=$TOKEN"; }
+get() { curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
+code() { curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
 check_200() {
   local path="$1" status
   status="$(code "$path")"
@@ -104,7 +104,7 @@ check_200 /api/review/queue
 curl -fsS --max-time 10 -X POST \
   -H 'Content-Type: application/json' \
   -d '{"text":"Smoke thread","backend":"board","kind":"feature"}' \
-  "$BASE/api/threads?token=$TOKEN" >"$TMP/thread.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/threads" >"$TMP/thread.json"
 python3 - "$TMP/thread.json" <<'PY'
 import json
 import sys
@@ -150,7 +150,7 @@ PY
 
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{"command":"printf bark-smoke && pwd"}' \
-  "$BASE/api/exec?token=$TOKEN" >"$TMP/exec.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/exec" >"$TMP/exec.json"
 python3 - "$TMP/exec.json" "$TMP" <<'PY'
 import json
 import os
@@ -166,7 +166,7 @@ PY
 
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{"text":"Where is the smoke card?","backend":"opencode","mode":"chat"}' \
-  "$BASE/api/threads?token=$TOKEN" >"$TMP/chat-thread.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/threads" >"$TMP/chat-thread.json"
 python3 - "$TMP/chat-thread.json" <<'PY'
 import json
 import sys
@@ -194,12 +194,12 @@ PY
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' \
   -d '{"title":"Smoke hypothesis","kind":"hypothesis","text":"The command runner works"}' \
-  "$BASE/api/contributions?token=$TOKEN" >"$TMP/contribution-1.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/contributions" >"$TMP/contribution-1.json"
 CONTRIBUTION_1="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-1.json")"
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' \
   -d "{\"title\":\"Smoke result\",\"kind\":\"result\",\"parent\":\"$CONTRIBUTION_1\"}" \
-  "$BASE/api/contributions?token=$TOKEN" >"$TMP/contribution-2.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/contributions" >"$TMP/contribution-2.json"
 CONTRIBUTION_2="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-2.json")"
 get /api/contributions >"$TMP/contributions.json"
 python3 - "$TMP/contributions.json" <<'PY'
@@ -226,7 +226,7 @@ PY
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' \
   -d '{"intent":"summarize the README","every":"1h","backend":"opencode"}' \
-  "$BASE/api/schedules?token=$TOKEN" >"$TMP/schedule.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/schedules" >"$TMP/schedule.json"
 SCHEDULE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/schedule.json")"
 get /api/schedules >"$TMP/schedules.json"
 python3 - "$TMP/schedules.json" <<'PY'
@@ -239,18 +239,18 @@ print("  ok  automation scheduled")
 PY
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/schedules-run-due?token=$TOKEN" >/dev/null
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/schedules-run-due" >/dev/null
 curl -fsS --max-time 60 -X DELETE \
-  "$BASE/api/schedules/$SCHEDULE_ID?token=$TOKEN" >/dev/null
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/schedules/$SCHEDULE_ID" >/dev/null
 
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/project/onboard?token=$TOKEN" >"$TMP/onboard.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/project/onboard" >"$TMP/onboard.json"
 CONTRIBUTION_1="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-1.json")"
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' \
   -d "{\"title\":\"Smoke result\",\"kind\":\"result\",\"parent\":\"$CONTRIBUTION_1\"}" \
-  "$BASE/api/contributions?token=$TOKEN" >"$TMP/contribution-2.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/contributions" >"$TMP/contribution-2.json"
 CONTRIBUTION_2="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-2.json")"
 
 get /api/contributions >"$TMP/contributions.json"
@@ -277,7 +277,7 @@ PY
 
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/project/onboard?token=$TOKEN" >"$TMP/onboard.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/project/onboard" >"$TMP/onboard.json"
 python3 - "$TMP/onboard.json" <<'PY'
 import json
 import sys
@@ -306,7 +306,7 @@ get /api/boards | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.
 
 curl -fsS --max-time 10 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/guard/scan?token=$TOKEN" >"$TMP/guard.json"
+  -H "Authorization: Bearer $TOKEN" "$BASE/api/guard/scan" >"$TMP/guard.json"
 python3 - "$TMP/guard.json" <<'PY'
 import json
 import sys
@@ -316,12 +316,12 @@ assert "passed" in report, report
 print(f"  ok  guard scan: {len(report.get('findings', []))} finding(s), passed={report['passed']}")
 PY
 
-curl -fsS --max-time 10 "$BASE/?token=$TOKEN" >"$TMP/index.html"
+curl -fsS --max-time 10 "$BASE/" >"$TMP/index.html"
 grep -q 'assets/index.js' "$TMP/index.html" \
   || die "index.html does not load assets/index.js"
 ok "serves the bundled index.html"
 
-curl -fsS --max-time 10 "$BASE/assets/index.js?token=$TOKEN" >"$TMP/index.js"
+curl -fsS --max-time 10 "$BASE/assets/index.js" >"$TMP/index.js"
 grep -q 'review/queue' "$TMP/index.js" \
   || die "served JS is missing the trust-layer review queue"
 ok "serves the trust-layer UI"

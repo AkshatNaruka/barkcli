@@ -446,7 +446,7 @@ barkcli-core/src/commands/monitor.rs     # Status dashboard
 barkcli-core/src/commands/review.rs      # Output validation
 barkcli-core/src/memory/mod.rs           # Memory system root
 barkcli-core/src/memory/embeddings.rs    # Local embedding generation
-barkcli-core/src/memory/search.rs        # BM25 + semantic search
+barkcli-core/src/memory/search.rs        # BM25 + TF-IDF lexical search
 barkcli-core/src/memory/tiers.rs         # Memory tier management
 ```
 

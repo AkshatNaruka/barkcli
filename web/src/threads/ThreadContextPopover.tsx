@@ -192,7 +192,7 @@ export function ThreadContextPopover({
   return (
     <div
       ref={popoverRef}
-      className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-2xl border border-border/80 bg-[#1c1c1f]/95 p-3 text-[12px] shadow-2xl backdrop-blur-md select-none text-text"
+      className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-2xl border border-border/80 bg-card/95 p-3 text-[12px] shadow-2xl backdrop-blur-md select-none text-text"
       role="dialog"
       aria-label="Thread context"
     >

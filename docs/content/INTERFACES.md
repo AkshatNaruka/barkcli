@@ -100,7 +100,7 @@ barkcli serve --host 0.0.0.0     # expose on LAN (prints a URL with a generated 
 
 - Binds to `127.0.0.1` by default (localhost only)
 - Use `--host 0.0.0.0` to expose on LAN (warning printed)
-- Use `--token <t>` to require authentication
+- Every bind requires a token (explicit `--token <t>`, or generated into `.board/server-token` at mode 0600)
 
 ### API Endpoints
 

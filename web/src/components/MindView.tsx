@@ -122,8 +122,7 @@ export function MindView({ boardName, board }: { boardName: string | null; board
   const load = useCallback(async (isCancelled?: () => boolean) => {
     if (typeof isCancelled === "function" && isCancelled()) return;
     const params = boardName ? `?name=${encodeURIComponent(boardName)}` : "";
-    const token = new URLSearchParams(window.location.search).get("token");
-    const q = params + (token ? `${params ? "&" : "?"}token=${encodeURIComponent(token)}` : "");
+    const q = params;
     const [a, b, c, d, e, f] = await Promise.all([
       fetch(`/api/mind${q}`).then(r => r.json()).catch(() => null),
       fetch(`/api/mind/digest${q}`).then(r => r.json()).catch(() => null),

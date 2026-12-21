@@ -20,8 +20,7 @@ pub fn read_milestones(board_name: &str) -> Result<Vec<Milestone>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(&path).context("failed to read milestones")?;
-    let milestones: Vec<Milestone> = serde_json::from_str(&content).unwrap_or_default();
+    let milestones: Vec<Milestone> = crate::storage::json_state::read_json(&path)?;
     Ok(milestones)
 }
 

@@ -401,10 +401,10 @@ The app uses WebSocket for live reload:
 
 ## Authentication
 
-If the server was started with `--token`:
-- The token is passed via URL: `http://localhost:4321/?token=mysecret`
-- Stored in sessionStorage for the tab's lifetime
-- Sent on all API requests automatically
+Every server bind requires a token (explicit `--token`, or generated into `.board/server-token` in mode 0600):
+- Open `http://localhost:4321/?token=<token>` once; the server redirects to the clean URL and sets an HttpOnly `SameSite=Strict` cookie
+- The same-origin app reads the token from `/api/auth/session` and attaches `Authorization: Bearer` automatically
+- Query-string tokens on `/api/*` are rejected; exec-scope routes require Bearer (cookie-only requests get 403)
 
 ## Tips
 

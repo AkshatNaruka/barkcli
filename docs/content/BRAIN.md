@@ -8,7 +8,7 @@ modern, human-brain-like form of the memory store:
   consolidation path in human memory:
   - `working` — the always-on buffer (current task context)
   - `short_term` — episodic memories from recent agent sessions
-  - `long_term` — semantic facts/decisions that survived consolidation
+  - `long_term` — durable facts/decisions that survived consolidation
   - `external` — archive of old sessions, cards, agents
 - **Nodes** — memories, project facts, sessions, cards, agents
   (`kind: memory | fact | session | card | agent`)

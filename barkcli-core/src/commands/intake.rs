@@ -296,8 +296,7 @@ pub(crate) fn create_spec_from_intake(
     std::fs::create_dir_all(specs_path.parent().unwrap()).ok();
 
     let mut specs: Vec<crate::models::spec::Spec> = if specs_path.exists() {
-        let content = std::fs::read_to_string(&specs_path)?;
-        serde_json::from_str(&content).unwrap_or_default()
+        crate::storage::json_state::read_json(&specs_path)?
     } else {
         Vec::new()
     };

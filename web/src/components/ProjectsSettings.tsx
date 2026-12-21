@@ -279,7 +279,7 @@ export function ProjectsSettings({ onClose, onOpenSources }: ProjectsSettingsPro
                   interactive={!proj.isScratch}
                   onClick={() => handleSelectProject(proj)}
                   className={`w-full flex items-center justify-between px-4 py-3 text-left transition-colors ${
-                    proj.isScratch ? "cursor-default" : "hover:bg-[#16161c] cursor-pointer"
+                    proj.isScratch ? "cursor-default" : "hover:bg-card-hover cursor-pointer"
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">

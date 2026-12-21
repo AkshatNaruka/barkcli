@@ -55,8 +55,7 @@ pub fn load() -> Result<LockFile> {
     if !path.exists() {
         return Ok(LockFile::default());
     }
-    let json = std::fs::read_to_string(&path).context("Failed to read skills.lock")?;
-    Ok(serde_json::from_str(&json).unwrap_or_default())
+    crate::storage::json_state::read_json(&path).context("Failed to read skills.lock")
 }
 
 pub fn save(lock: &LockFile) -> Result<()> {

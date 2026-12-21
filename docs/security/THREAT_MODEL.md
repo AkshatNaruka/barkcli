@@ -10,8 +10,8 @@ BarkCLI is the management layer for coding agents (CLI/TUI/web/desktop) backed b
 ## 2. Trust boundaries
 | Boundary | Trusted side | Untrusted / less-trusted side | Notes |
 |---|---|---|---|
-| Browser/UI ↔ daemon | Authenticated local app/session (when token+origin satisfied) | Remote browser, malicious web page, stale tab | CSRF/drive-by risk mitigated by Origin check when Origin present; `/api/ping` public exact literal. |
-| Local ↔ remote network | Loopback bind | LAN/internet clients when bound externally (`--host 0.0.0.0` etc.) | Server warns on non-loopback without token; **external bind must be paired with strong auth + transport controls** (B5/B1S/P4-04). |
+| Browser/UI ↔ daemon | Authenticated local app/session (token always configured) | Remote browser, malicious web page, stale tab | Browser exchanges `/?token=…` once for an HttpOnly `SameSite=Strict` cookie; APIs use `Authorization: Bearer`; Origin check on protected routes; `/api/ping` public exact literal. |
+| Local ↔ remote network | Loopback bind | LAN/internet clients when bound externally (`--host 0.0.0.0` etc.) | Every bind requires a token (generated if not supplied) persisted 0600 in `.board/server-token` and never printed; **external bind should still use TLS/SSH/Tailscale** (B5/B1S/P4-04). |
 | Human ↔ agent | Human approval/policy | Agent output, tool results, retrieved context, model claims | Never merge on agent claim alone; gates/guard/review/receipt evidence required. |
 | Project files ↔ executable instructions | Explicit user intent + policy | Repo text, comments, retrieved context, plugin/tool output | Treat as untrusted information (prompt injection/supply-chain). |
 | Core ↔ plugins/extensions | Core permission/policy engine | Third-party provider/context/tool integrations | Future extensions must be capability-scoped, consented, sandboxed/child-process (B/P3). |
@@ -27,8 +27,8 @@ BarkCLI is the management layer for coding agents (CLI/TUI/web/desktop) backed b
 | Surface | Examples | Observed control | Gap / risk |
 |---|---|---|---|
 | Public API (exact) | `GET /api/ping` | Exempt from token middleware; uncached | Intentional; must remain exact literal (tests exist). |
-| Protected data/WS | `/api/*` except `/api/ping`, `/ws` | `auth_layer`: when `--token` configured, requires `Authorization: Bearer` or `?token=` (constant-time compare); rejects 401 on missing/invalid. Origin check when `Origin` header present (rejects 403 on disallowed cross-origin). | Token in URL query can leak via logs/history/referrers — prefer header; B5 should deprecate/limit query token for sensitive ops. If no token configured, API protection depends on deployment; avoid exposing non-loopback without token. |
-| Command execution | `POST /api/exec` | Protected by auth_layer (when token used) | **High impact**: arbitrary/controlled command execution risk; needs scope, allow/deny policy, cwd/root confinement, output caps, audit, explicit permission (B5/B6). |
+| Protected data/WS | `/api/*` except `/api/ping`, `/ws` | `auth_layer`: requires `Authorization: Bearer` or HttpOnly `barkcli_session` cookie (constant-time compare); rejects 401 on missing/invalid and rejects `?token=` on APIs. Exec-scope routes require the bearer token (cookie-only gets 403). Origin check when `Origin` header present (rejects 403). | Token is minted at `GET /?token=…` into an HttpOnly `SameSite=Strict` cookie and stripped via redirect; `/api/auth/session` lets same-origin JS read the token for `Bearer` on exec routes. Browser bootstrap URL still appears briefly in history/argv when `--open`/desktop launches; no token in logs or terminal output. |
+| Command execution | `POST /api/exec` | Protected by auth_layer; exec scope requires Bearer token (cookie-only 403) | **High impact**: arbitrary/controlled command execution risk; needs scope, allow/deny policy, cwd/root confinement, output caps, audit, explicit permission (B5/B6). |
 | Filesystem read | `GET /api/repo/file`, `/api/repo/tree` | Protected | Path traversal/symlink escape/cross-project read risk (B6). |
 | Git operations | `/api/git/*`, worktrees | Protected | Can mutate repo state/push/merge/PR; requires scoped authz + SHA/approval checks (B4/B5). |
 | Run/session control | `/api/runs/*`, `/api/sessions/*`, `/api/tasks/*`, `/api/threads/*` chat/stop/fork | Protected | Stop/merge/approve/steer are privileged actions; need idempotency, revision binding, per-action scopes (B1/B2/B4/B5). |
@@ -61,7 +61,8 @@ BarkCLI is the management layer for coding agents (CLI/TUI/web/desktop) backed b
 | N4 | `/api/ping?token=stale` | 200 (public) | **Covered** (`ping_ignores_a_bogus_token_query_param`) |
 | N5 | Protected route with invalid Bearer token | 401 | **Covered (B5.1)** `protected_route_rejects_invalid_bearer_token` |
 | N6 | Protected route with valid Bearer token | 200 | **Covered (B5.1)** `protected_route_accepts_valid_bearer_token` |
-| N7 | Protected route with valid `?token=` (transitional) | 200; document leak risk | **Covered (B5.2, transitional)** `protected_route_accepts_valid_query_token_transitional` — prefer `Authorization: Bearer` |
+| N7 | Protected route with `?token=` | 401; bootstrap only at `GET /?token=` (cookie + redirect) | **Covered** `protected_route_rejects_query_token`, `root_bootstrap_sets_session_cookie_and_strips_token` |
+| N7b | Exec-scope route with cookie only vs Bearer | 403 / 200 | **Covered** `exec_scope_rejects_cookie_only_auth` |
 | N8 | Cross-origin `Origin` not allowed | 403 | **Partial** `cross_origin_csrf_rejected_on_localhost` exists; expand matrix (B5) |
 | N9 | `/ws` upgrade without auth | rejected/401 | **Covered (B5.5, auth-layer path)** `ws_upgrade_rejects_without_token`; `/ws` is in protected path set. Add full WS upgrade/message-action authz tests in follow-up. |
 | N10 | `/api/exec` unauthorized | 401/403 | **Covered (B5.4, auth-layer)** `sensitive_exec_rejects_without_token` (dummy handler; verifies middleware on exec path) |
@@ -72,15 +73,13 @@ BarkCLI is the management layer for coding agents (CLI/TUI/web/desktop) backed b
 | N15 | MCP/tool call attempts privileged action without permission | rejected, audited | **TODO (P3-02)** |
 
 ## 7. Residual risks / assumptions
-- No token configured => local trust model; dangerous on non-loopback networks.
-- Granular RBAC/scopes and per-action approval are not fully implemented (planned B5).
-- Query-string token support increases leakage risk; acceptable only as transitional compatibility.
+- Tokenless production mode is removed (loopback included); tests may build tokenless state to exercise the Host guard.
+- Route scopes are enforced at the middleware level (`exec` requires Bearer); per-action checks inside WS/stream handlers and multi-user remote RBAC remain future work.
+- Browser bootstrap puts the token in the initial URL once (desktop/`--open`); the server redirects to strip it and sets an HttpOnly `SameSite=Strict` cookie. Same-origin JS can read the token from `/api/auth/session` so it can send Bearer for exec routes.
 - Origin enforcement depends on `Origin` header presence; non-browser clients need token/scope controls.
 - This document is not a substitute for crash/security conformance tests (B2/B5/B6) or external review.
 
 ## 8. Next actions
-1. Add N5–N9 server negative tests (auth/origin/ws) — B5 start.
-2. Add N10–N14 path/exec/git/run negative tests with disposable fixtures — B5/B6/B4.
-3. Implement centralized authz scopes and sensitive-route registry — B5.
-4. Canonicalize filesystem roots and harden exec — B6.
-5. Re-run threat model after B5/B6/E (streams/reconnect/remote).
+1. Add per-action checks inside WS/stream handlers and remaining cross-project negative tests (N12–N15).
+2. Canonicalize filesystem roots and harden exec — B6.
+3. Re-run threat model after B5/B6/E (streams/reconnect/remote).

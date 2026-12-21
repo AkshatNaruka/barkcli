@@ -28,6 +28,6 @@ Goal: prove every marketing-critical flow works, no small errors stop a prompt, 
 - Build-only gate verdicts are tagged V1 and cannot authorize merge; only V2/V3 pass.
 
 ## Remaining blockers (not marketing-ready)
-- Server auth still allows tokenless loopback and accepts `?token=`; route scopes are classified but not enforced; see security-review findings. Needs a dedicated auth redesign (cookie exchange).
-- Provider prompts for opencode/codex still pass via argv (ARG_MAX/ps exposure); native sandbox badge and per-provider keychain work remain.
-- Corrupt state files are still silently defaulted in several stores; memory 'semantic search' is lexical TF-IDF. Label honestly or fix before claiming semantic memory.
+- Server auth: **fixed** — always-token (loopback included), `/?token=` bootstrap sets HttpOnly `SameSite=Strict` cookie and redirects, `?token=` rejected on APIs, token persisted 0600 at `.board/server-token` and never printed, exec-scope routes require Bearer (cookie-only 403).
+- Provider prompts: **fixed** — OpenCode and Codex prompts now go over stdin (no argv exposure); native agent summary includes `sandbox`/`sandbox_badge`, CLI prints badge; provider API keys stored in macOS Keychain when available (0600 settings fallback).
+- Corrupt state: **fixed** — `storage::json_state::read_json` quarantines unreadable files to `.corrupt-<timestamp>` and returns an explicit error (brain graph rebuilds with a warning; settings migrate loudly). Memory search is now labeled lexical TF-IDF everywhere.

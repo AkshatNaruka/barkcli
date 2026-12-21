@@ -123,11 +123,10 @@ pub async fn run_with_shutdown<F>(
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    // A network bind without --token gets a generated one, so the API is
-    // never reachable from the LAN unauthenticated (and the DNS-rebinding
-    // Host check, which applies only without a token, cannot lock LAN
-    // clients out).
-    let token = effective_token(host, token);
+    // Every bind requires a token: an explicit `--token`, else a fresh
+    // random one (loopback is not a security boundary against other local
+    // processes or browser CSRF). It is persisted 0600 and never printed.
+    let token = Some(effective_token(host, token));
 
     // Auto-init: create .board/ if it doesn't exist
     auto_init().await;
@@ -301,6 +300,7 @@ where
         .route("/api/git/pull-requests/{number}", get(git_get_pr_handler))
         // Liveness probe (public — see `auth_layer`); no disk access.
         .route("/api/ping", get(ping_handler))
+        .route("/api/auth/session", get(auth_session_handler))
         // Management layer endpoints
         .route("/api/tasks", get(list_tasks_handler).post(create_task_handler))
         .route(
@@ -498,12 +498,24 @@ where
     if !is_loopback_host(host) {
         eprintln!(
             "warning: binding to {} — the board is reachable from your network; \
-             every API call requires the access token below (open the URL with ?token=…).",
+             every API call requires the session token.",
             host
         );
     }
     if let Some(t) = &state.token {
-        eprintln!("note: API access requires token '{}'", t);
+        // Never print the secret: it would land in terminal scrollback, logs,
+        // and CI output. Persist it 0600 beside the board metadata instead;
+        // browsers exchange it once via `/?token=…` for an HttpOnly cookie.
+        let token_path = write_session_token(t, port);
+        match &token_path {
+            Ok(path) => eprintln!(
+                "note: API access requires a session token (stored in {}, mode 0600; open /?token=… once in a browser or send Authorization: Bearer)",
+                path.display()
+            ),
+            Err(_) => eprintln!(
+                "note: API access requires a session token (use --token to supply one; open /?token=… once in a browser or send Authorization: Bearer)"
+            ),
+        }
     }
 
     let addr = format!("{}:{}", host, port);
@@ -515,9 +527,12 @@ where
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
     SERVER_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
     println!("Board server listening on http://localhost:{}", port);
-    if let (false, Some(t)) = (is_loopback_host(host), &state.token) {
+    if !is_loopback_host(host) {
         let shown = if matches!(host, "0.0.0.0" | "::" | "[::]") { "<this-machine-ip>" } else { host };
-        println!("From another device: http://{}:{}/?token={}", shown, port, t);
+        println!(
+            "From another device: http://{}:{} (send Authorization: Bearer with the token from the session-token file)",
+            shown, port
+        );
     }
 
     if open_browser {
@@ -535,10 +550,54 @@ where
         .await;
 
     watch_handle.abort();
+    if let Some(token) = state.token.as_deref() {
+        remove_session_token(token);
+    }
 
     serve_result.context("server error")?;
 
     Ok(())
+}
+
+/// Path of the 0600 session-token file persisted beside `.board` metadata.
+pub(crate) fn session_token_path() -> Option<std::path::PathBuf> {
+    barkcli_core::storage::board_dir::find_board_dir()
+        .ok()
+        .map(|dir| dir.join("server-token"))
+}
+
+fn write_session_token(token: &str, port: u16) -> Result<std::path::PathBuf> {
+    let path = session_token_path().context("no board directory for session token")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let body = serde_json::json!({
+        "token": token,
+        "port": port,
+        "created_at": Utc::now().to_rfc3339(),
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&body)?)
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(path)
+}
+
+fn remove_session_token(expected: &str) {
+    let Some(path) = session_token_path() else { return };
+    // Multiple servers (desktop app + standalone `serve`) can share a board
+    // directory; only remove the file if it still holds our token.
+    let ours = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value.get("token").and_then(|v| v.as_str()).map(str::to_string))
+        .is_some_and(|token| token == expected);
+    if ours {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Locate a static asset directory from the executable, not just the cwd.
@@ -844,14 +903,13 @@ fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
-/// The token the server enforces: the explicit one, else a fresh random token
-/// for any non-loopback bind, else none (loopback stays tokenless and is
-/// guarded by the Host check in auth.rs).
-fn effective_token(host: &str, token: Option<String>) -> Option<String> {
-    if token.is_some() || is_loopback_host(host) {
-        return token;
-    }
-    Some(format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()))
+/// The token the server enforces: the explicit one, else a fresh random token.
+/// Every bind — loopback included — is authenticated; loopback is not a
+/// security boundary against other local processes or browser CSRF.
+fn effective_token(_host: &str, token: Option<String>) -> String {
+    token.unwrap_or_else(|| {
+        format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+    })
 }
 
 fn steer_response_body(session_id: &str, guidance: &str) -> serde_json::Value {

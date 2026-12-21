@@ -541,11 +541,10 @@ export function SettingsView({
   };
 
   const copyRemoteUrl = async () => {
-    const access = apiAccess();
-    const url = `${access.base}${access.token ? `?token=${access.token}` : ""}`;
+    const url = apiAccess().base;
     try {
       await navigator.clipboard.writeText(url);
-      notify("Copied remote access URL");
+      notify("Copied server URL");
     } catch {
       notify("Failed to copy");
     }
@@ -893,7 +892,7 @@ export function SettingsView({
     <div className="settings-shell flex h-full w-full min-h-0 overflow-hidden bg-bg text-text">
       {/* Left Sidebar (desktop >= 768px) */}
       {!isNarrow && (
-        <aside className="w-64 shrink-0 border-r border-border bg-[#141416]/95 flex flex-col h-full min-h-0 select-none">
+        <aside className="w-64 shrink-0 border-r border-border bg-surface/95 flex flex-col h-full min-h-0 select-none">
           {renderSidebarContent(false)}
         </aside>
       )}
@@ -906,7 +905,7 @@ export function SettingsView({
           scrimClassName="bark-drawer-scrim"
           className="bark-drawer-left"
         >
-          <div className="flex flex-col h-full min-h-0 bg-[#141416] select-none">
+          <div className="flex flex-col h-full min-h-0 bg-card select-none">
             {renderSidebarContent(true)}
           </div>
         </AccessibleDialog>
@@ -1713,7 +1712,7 @@ export function SettingsView({
           <>
             <Section
               title="Cloud Model Providers"
-              description="Stored only on this machine (~/.bark/settings.json, mode 0600) and passed to agents as their standard environment variables."
+              description="Stored on this machine in the macOS Keychain when available (otherwise ~/.bark/settings.json, mode 0600) and passed to agents as their standard environment variables."
             >
               <div className="space-y-3">
                 {[
@@ -2610,8 +2609,8 @@ export function SettingsView({
               <div className="settings-copy-row">
                 <input
                   readOnly
-                  value={`${apiAccess().base}${apiAccess().token ? `?token=${apiAccess().token}` : ""}`}
-                  aria-label="Remote access URL"
+                  value={apiAccess().base}
+                  aria-label="Server URL"
                 />
                 <button type="button" className="bark-button" onClick={() => void copyRemoteUrl()}>
                   Copy URL
@@ -2619,7 +2618,10 @@ export function SettingsView({
               </div>
               <p className="settings-note">
                 Start with <code>barkcli serve --host 0.0.0.0</code> to reach this project
-                from another device. Keep the token secret.
+                from another device. API requests need <code>Authorization: Bearer</code> with
+                the token stored in <code>.board/server-token</code> (mode 0600). API requests
+                never accept tokens in the URL; open <code>/?token=…</code> once in a browser to
+                exchange it for an HttpOnly session cookie.
               </p>
             </Section>
           </>

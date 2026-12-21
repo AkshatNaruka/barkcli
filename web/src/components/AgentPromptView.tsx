@@ -757,8 +757,8 @@ ${AGENT_PROMPT}`;
               </ul>
               <p className="border-t border-border px-3 py-1.5 text-[9px] text-muted">
                 {access.tokenSet
-                  ? "Send Authorization: Bearer <token> or append ?token=…"
-                  : "Open local server — no auth header needed."}
+                  ? "Authorized through this browser session (Bearer token attached to API requests)."
+                  : "Session cookie only — exec-scope routes require Authorization: Bearer <token>."}
               </p>
             </section>
           </div>

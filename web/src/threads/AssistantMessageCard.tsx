@@ -347,7 +347,7 @@ export function LiveAgentWorkingBubble({
 
         {/* Live Output Preview (Intermediate Output) */}
         {displayOutput && (
-          <div className="rounded-lg border border-border/70 bg-[#080808] p-2.5 font-mono text-[11px] shadow-inner space-y-1.5" data-testid="live-output-preview">
+          <div className="rounded-lg border border-border/70 bg-bg p-2.5 font-mono text-[11px] shadow-inner space-y-1.5" data-testid="live-output-preview">
             <div className="flex items-center justify-between text-[10px] text-muted border-b border-border/40 pb-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Icon name="terminal" size={11} className="text-accent shrink-0" />

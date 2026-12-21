@@ -5,7 +5,7 @@
 
 ## Implemented
 - **B6.1:** Core `repo::safe_join`/`read_file` reject absolute/`..`/symlink escapes (tests pass: `repo_paths_reject_traversal`, `repo_paths_reject_symlink_escape` on unix).
-- **B5:** Auth layer protects `/api/exec`, `/api/repo/*`, git mutation surfaces when token configured; N10 covered with representative tests.
+- **B5:** Auth layer always requires a token; `/api/exec`, `/api/open`, and git mutation surfaces are classified `exec` and require `Authorization: Bearer` (cookie-only sessions get 403); N10 covered with representative tests.
 
 ## Current risk
 - `POST /api/exec` (`exec_handler`) executes `sh -lc <command>` in project root with timeout/output cap. Protected by auth/origin when configured, but **no command allowlist, cwd policy beyond project root, audit event, or per-scope token**. Local-trusted default; unsafe if exposed beyond trusted local boundary.

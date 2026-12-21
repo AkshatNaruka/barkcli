@@ -552,6 +552,19 @@ pub(crate) async fn config_handler() -> Result<Json<ConfigResponse>, ServerError
 
 /// Read the user's stored settings. The server is local (or token-guarded), so
 /// the app can read values back to edit them; they are never sent to a model.
+/// Same-origin bootstrap for the web client: a browser that exchanged the
+/// token for its HttpOnly session cookie can read the token here to attach
+/// `Authorization: Bearer` on exec-scope requests. Cross-origin pages cannot
+/// read this response (no CORS, SameSite=Strict cookie).
+pub(crate) async fn auth_session_handler(
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({ "token": state.token })),
+    )
+}
+
 pub(crate) async fn get_settings_handler(
 ) -> Result<Json<barkcli_core::settings::StoredSettings>, ServerError> {
     Ok(Json(barkcli_core::settings::load()))
