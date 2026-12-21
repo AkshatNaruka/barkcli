@@ -145,24 +145,75 @@ pub fn apply_ollama_endpoint(base_url: &str, endpoint: &str) -> String {
     }
 }
 
-/// Probe an Ollama server for its installed models.
+/// Validate and normalize an Ollama endpoint URL before probing `/api/tags`.
 ///
-/// Runs server-side so the Settings pane is not blocked by browser CORS rules,
-/// and so the same code path is used in the desktop shell and the web app.
-pub fn probe_ollama(endpoint: &str) -> Result<Vec<String>> {
-    let endpoint = endpoint.trim().trim_end_matches('/');
-    let base = endpoint.strip_suffix("/v1").unwrap_or(endpoint);
-    if base.is_empty() {
+/// Rejects non-HTTP(S) schemes, embedded userinfo, query strings, fragments
+/// (`#`), paths other than root or `/v1`, and link-local / cloud metadata IPs.
+pub fn validate_ollama_endpoint(
+    endpoint: &str,
+) -> Result<crate::util::url_guard::ValidatedTarget> {
+    let endpoint = endpoint.trim();
+    if endpoint.is_empty() {
         anyhow::bail!("no endpoint configured");
     }
-    let url = format!("{base}/api/tags");
-    let resp = ureq::get(&url)
+    if endpoint.contains('#') {
+        anyhow::bail!("Ollama endpoint must not contain a fragment (#)");
+    }
+    if endpoint.contains('?') {
+        anyhow::bail!("Ollama endpoint must not contain a query string (?)");
+    }
+
+    let parsed = crate::util::url_guard::parse_http_url(endpoint)
+        .map_err(|e| anyhow::anyhow!("invalid Ollama endpoint: {e}"))?;
+
+    if parsed.fragment().is_some() {
+        anyhow::bail!("Ollama endpoint must not contain a fragment (#)");
+    }
+    if parsed.query().is_some() {
+        anyhow::bail!("Ollama endpoint must not contain a query string (?)");
+    }
+
+    let normalized_path = parsed.path().trim_end_matches('/');
+    if !normalized_path.is_empty() && normalized_path != "/v1" {
+        anyhow::bail!(
+            "Ollama endpoint path must be root or /v1 (got '{}')",
+            parsed.path()
+        );
+    }
+
+    let mut tags_url = parsed;
+    tags_url.set_path("/api/tags");
+    tags_url.set_query(None);
+    tags_url.set_fragment(None);
+
+    crate::util::url_guard::validate_parsed_url(
+        tags_url,
+        crate::util::url_guard::OutboundPolicy::AllowLocalBlockMetadata,
+    )
+    .map_err(|e| anyhow::anyhow!("blocked Ollama endpoint: {e}"))
+}
+
+/// Probe a pre-validated Ollama target for its installed models with redirects
+/// disabled and DNS pinned to the validated socket addresses.
+pub fn probe_ollama_validated(
+    target: &crate::util::url_guard::ValidatedTarget,
+) -> Result<Vec<String>> {
+    let origin = target.url.origin().ascii_serialization();
+    let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(4))
+        .redirects(0)
+        .resolver(target.pinned_resolver())
+        .build();
+    let resp = agent
+        .get(target.url.as_str())
         .call()
-        .map_err(|e| anyhow::anyhow!("could not reach {base}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("could not reach {origin}: {e}"))?;
+    if (300..400).contains(&resp.status()) {
+        anyhow::bail!("unexpected redirect ({}) from {origin}", resp.status());
+    }
     let body: serde_json::Value = resp
         .into_json()
-        .map_err(|e| anyhow::anyhow!("unexpected response from {base}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("unexpected response from {origin}: {e}"))?;
     Ok(body
         .get("models")
         .and_then(|value| value.as_array())
@@ -173,6 +224,15 @@ pub fn probe_ollama(endpoint: &str) -> Result<Vec<String>> {
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Probe an Ollama server for its installed models.
+///
+/// Runs server-side so the Settings pane is not blocked by browser CORS rules,
+/// and so the same code path is used in the desktop shell and the web app.
+pub fn probe_ollama(endpoint: &str) -> Result<Vec<String>> {
+    let target = validate_ollama_endpoint(endpoint)?;
+    probe_ollama_validated(&target)
 }
 
 /// `provider` name → base URL + default model (for `ai config set provider`).
@@ -291,6 +351,90 @@ mod tests {
         assert_eq!(
             apply_ollama_endpoint("", "http://127.0.0.1:11434"),
             "http://127.0.0.1:11434/v1"
+        );
+    }
+
+    #[test]
+    fn validate_ollama_endpoint_accepts_root_and_v1_loopback() {
+        for raw in [
+            "http://127.0.0.1:11434",
+            "http://127.0.0.1:11434/",
+            "http://127.0.0.1:11434/v1",
+            "http://127.0.0.1:11434/v1/",
+            "http://localhost:11434",
+            "http://[::1]:11434/v1",
+        ] {
+            let target = validate_ollama_endpoint(raw).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(target.url.path(), "/api/tags", "{raw}");
+            assert!(target.is_all_loopback(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn validate_ollama_endpoint_rejects_fragments_queries_userinfo_paths_and_metadata() {
+        let invalid = [
+            "",
+            "http://127.0.0.1:11434/custom#",
+            "http://127.0.0.1:11434#",
+            "http://127.0.0.1:11434/?foo=bar",
+            "http://127.0.0.1:11434/v1?x=1",
+            "http://127.0.0.1:11434/custom",
+            "http://127.0.0.1:11434/v2",
+            "http://user:pass@127.0.0.1:11434",
+            "file:///etc/passwd",
+            "http://169.254.169.254",
+            "http://[::ffff:169.254.169.254]",
+            "http://[fe80::1]:11434",
+            "http://0.0.0.0:11434",
+        ];
+        for raw in invalid {
+            assert!(
+                validate_ollama_endpoint(raw).is_err(),
+                "expected '{raw}' to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn probe_ollama_reads_models_and_rejects_redirects() {
+        use std::io::{Read, Write};
+
+        let ok_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let ok_addr = ok_listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = ok_listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let req = String::from_utf8_lossy(&buf);
+                assert!(req.starts_with("GET /api/tags "), "unexpected request: {req}");
+                let body = r#"{"models":[{"name":"llama3.2:latest"}]}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+            }
+        });
+        let models = probe_ollama(&format!("http://{ok_addr}/v1")).unwrap();
+        assert_eq!(models, vec!["llama3.2:latest".to_string()]);
+
+        let redir_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let redir_addr = redir_listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = redir_listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: http://{ok_addr}/api/tags\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        let err = probe_ollama(&format!("http://{redir_addr}")).unwrap_err();
+        assert!(
+            err.to_string().contains("redirect"),
+            "expected redirect error, got: {err}"
         );
     }
 }

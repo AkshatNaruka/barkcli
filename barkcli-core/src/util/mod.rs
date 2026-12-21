@@ -6,3 +6,4 @@ pub mod metrics;
 pub mod redact;
 pub mod slug;
 pub mod style;
+pub mod url_guard;

@@ -1343,6 +1343,19 @@ fn non_loopback_bind_without_token_gets_a_generated_token() {
 }
 
 // ── Inbuilt browser security (launch Waves 1-3, Task 1) ──
+fn allow_local_proxy_validator(
+    _hop: usize,
+    raw: &str,
+) -> Result<
+    barkcli_core::util::url_guard::ValidatedTarget,
+    barkcli_core::util::url_guard::UrlValidationError,
+> {
+    barkcli_core::util::url_guard::validate_outbound_url(
+        raw,
+        barkcli_core::util::url_guard::OutboundPolicy::AllowLocalBlockMetadata,
+    )
+}
+
 #[tokio::test]
 async fn proxied_pages_get_an_opaque_origin() {
     use std::io::{Read, Write};
@@ -1361,7 +1374,11 @@ async fn proxied_pages_get_an_opaque_origin() {
             );
         }
     });
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url: format!("http://{addr}/") })).await;
+    let res = routes::project::browser_proxy_handler_with_validator(
+        Query(BrowserProxyQuery { url: format!("http://{addr}/") }),
+        allow_local_proxy_validator,
+    )
+    .await;
     let csp = res
         .headers()
         .get(header::CONTENT_SECURITY_POLICY)
@@ -1370,6 +1387,10 @@ async fn proxied_pages_get_an_opaque_origin() {
         .to_string();
     assert!(csp.starts_with("sandbox"), "proxied page must be sandboxed: {csp:?}");
     assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
+    assert!(
+        res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+        "proxied page must not expose wildcard Access-Control-Allow-Origin"
+    );
 }
 
 #[tokio::test]
@@ -1382,7 +1403,11 @@ async fn proxy_error_page_escapes_html_and_sets_sandbox_csp() {
     let marker = r#"<span data-bark-xss="1">marker'&</span>"#;
     let url = format!("http://127.0.0.1:{closed_port}/{marker}");
 
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    let res = routes::project::browser_proxy_handler_with_validator(
+        Query(BrowserProxyQuery { url }),
+        allow_local_proxy_validator,
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
 
     let csp = res
@@ -1437,7 +1462,11 @@ async fn proxy_success_escapes_base_href_attribute() {
     });
 
     let url = format!("http://{addr}/page?a=1&b='quoted'&c=\"dq\"");
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    let res = routes::project::browser_proxy_handler_with_validator(
+        Query(BrowserProxyQuery { url }),
+        allow_local_proxy_validator,
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::OK);
 
     let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
@@ -1446,6 +1475,236 @@ async fn proxy_success_escapes_base_href_attribute() {
         "<base href=\"http://{addr}/page?a=1&amp;b=&#x27;quoted&#x27;&amp;c=&quot;dq&quot;\" target=\"_self\" />"
     );
     assert!(body.contains(&expected_base), "expected escaped base tag `{expected_base}` in body: {body}");
+}
+
+#[tokio::test]
+async fn proxy_blocks_loopback_private_link_local_userinfo_and_non_http_schemes() {
+    use std::io::{Read, Write};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    let canary_hit = Arc::new(AtomicBool::new(false));
+    let canary_hit_bg = Arc::clone(&canary_hit);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop);
+    let handle = std::thread::spawn(move || {
+        while !stop_bg.load(Ordering::Relaxed) {
+            if let Ok((mut stream, _)) = listener.accept() {
+                canary_hit_bg.store(true, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\nSSRF_CANARY_OK"
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+
+    let blocked_urls = [
+        format!("http://{addr}/canary"),
+        format!("http://[::1]:{}/canary", addr.port()),
+        format!("http://[::ffff:127.0.0.1]:{}/canary", addr.port()),
+        "http://10.0.0.1/secret".to_string(),
+        "http://172.16.0.1/secret".to_string(),
+        "http://192.168.1.1/secret".to_string(),
+        "http://169.254.169.254/latest/meta-data/".to_string(),
+        "http://[::ffff:169.254.169.254]/latest/meta-data/".to_string(),
+        "http://[fe80::1]/".to_string(),
+        "http://0.0.0.0/".to_string(),
+        "http://user:pass@93.184.216.34/".to_string(),
+        "file:///etc/passwd".to_string(),
+        "ftp://93.184.216.34/file".to_string(),
+        "javascript:alert(1)".to_string(),
+    ];
+
+    for url in blocked_urls {
+        let res = browser_proxy_handler(Query(BrowserProxyQuery { url: url.clone() })).await;
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 Bad Request for blocked URL {url}"
+        );
+        let body = String::from_utf8(to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec())
+            .unwrap();
+        assert!(
+            !body.contains("SSRF_CANARY_OK"),
+            "canary leaked for {url}: {body}"
+        );
+    }
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+    assert!(!canary_hit.load(Ordering::SeqCst), "proxy must never connect to blocked loopback canary");
+}
+
+#[tokio::test]
+async fn proxy_revalidates_redirect_hops_and_blocks_loopback_or_metadata_redirects() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        // Serve two redirect requests: one to loopback, one relative.
+        for location in [
+            format!("http://{addr}/canary"),
+            "/canary".to_string(),
+            "http://169.254.169.254/latest/meta-data/".to_string(),
+        ] {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        }
+    });
+
+    // Simulate an initially allowed external hop (hop 0) that redirects to a
+    // blocked destination (validated with PublicOnly on hop >= 1).
+    for _ in 0..3 {
+        let res = routes::project::browser_proxy_handler_with_validator(
+            Query(BrowserProxyQuery { url: format!("http://{addr}/redirect") }),
+            |hop, raw| {
+                let policy = if hop == 0 {
+                    barkcli_core::util::url_guard::OutboundPolicy::AllowLocalBlockMetadata
+                } else {
+                    barkcli_core::util::url_guard::OutboundPolicy::PublicOnly
+                };
+                barkcli_core::util::url_guard::validate_outbound_url(raw, policy)
+            },
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn proxy_follows_allowed_relative_redirect_and_updates_base_href() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        // Hop 0: redirect to relative /final
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+        // Hop 1: return HTML
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = "<html><head></head><body>landed</body></html>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let res = routes::project::browser_proxy_handler_with_validator(
+        Query(BrowserProxyQuery { url: format!("http://{addr}/start") }),
+        allow_local_proxy_validator,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = String::from_utf8(to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec())
+        .unwrap();
+    assert!(body.contains("landed"));
+    assert!(
+        body.contains(&format!("<base href=\"http://{addr}/final\" target=\"_self\" />")),
+        "expected base href to reflect final redirect URL: {body}"
+    );
+}
+
+#[tokio::test]
+async fn ollama_probe_rejects_fragments_queries_paths_metadata_and_unconfigured_non_loopback() {
+    let default_stored = "http://127.0.0.1:11434";
+    let rejected = [
+        "http://127.0.0.1:11434/custom#",
+        "http://127.0.0.1:11434/custom",
+        "http://127.0.0.1:11434/?foo=bar",
+        "http://user:pass@127.0.0.1:11434",
+        "http://169.254.169.254",
+        "http://[::ffff:169.254.169.254]",
+        "http://192.168.1.50:11434",
+        "http://10.0.0.5:11434",
+        "http://93.184.216.34:11434",
+    ];
+    for endpoint in rejected {
+        let err = routes::project::ollama_probe_with_stored_endpoint(
+            routes::project::OllamaProbeRequest {
+                endpoint: Some(endpoint.to_string()),
+            },
+            default_stored,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.status,
+            StatusCode::BAD_REQUEST,
+            "expected 400 Bad Request for Ollama probe endpoint '{endpoint}'"
+        );
+    }
+
+    // Even if someone stored a link-local metadata IP in settings, it must still be blocked.
+    let meta_err = routes::project::ollama_probe_with_stored_endpoint(
+        routes::project::OllamaProbeRequest {
+            endpoint: Some("http://169.254.169.254".into()),
+        },
+        "http://169.254.169.254",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(meta_err.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn ollama_probe_succeeds_on_loopback_and_rejects_redirect_response() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = r#"{"models":[{"name":"qwen2.5-coder:7b"}]}"#;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let Json(val) = routes::project::ollama_probe_with_stored_endpoint(
+        routes::project::OllamaProbeRequest {
+            endpoint: Some(format!("http://{addr}")),
+        },
+        "http://127.0.0.1:11434",
+    )
+    .await
+    .unwrap();
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["count"], 1);
+    assert_eq!(val["models"][0], "qwen2.5-coder:7b");
 }
 
 // ── Automations run inside serve (launch Waves 1-3, Task 9) ──

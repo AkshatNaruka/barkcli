@@ -393,38 +393,127 @@ pub(crate) fn escape_html(input: &str) -> String {
     escaped
 }
 
+const MAX_PROXY_REDIRECTS: usize = 5;
+
+enum ProxyFetchError {
+    Blocked(barkcli_core::util::url_guard::UrlValidationError),
+    Upstream(String),
+}
+
+/// Prepend `http://` only for bare host/host:port inputs without an explicit
+/// URI scheme, so non-HTTP(S) schemes like `file://`, `ftp://`, or
+/// `javascript:` are passed through to the strict validator and rejected.
+fn normalize_proxy_input_url(target: &str) -> String {
+    if target.contains("://") {
+        return target.to_string();
+    }
+    if target.starts_with('[') {
+        return format!("http://{target}");
+    }
+    if let Some((_, after_colon)) = target.split_once(':') {
+        let port_like = after_colon
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_digit())
+            .unwrap_or(false);
+        if port_like {
+            format!("http://{target}")
+        } else {
+            target.to_string()
+        }
+    } else {
+        format!("http://{target}")
+    }
+}
+
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
+    browser_proxy_with_validator(query, |_hop, raw| {
+        barkcli_core::util::url_guard::validate_outbound_url(
+            raw,
+            barkcli_core::util::url_guard::OutboundPolicy::PublicOnly,
+        )
+    })
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn browser_proxy_handler_with_validator<F>(
+    Query(query): Query<BrowserProxyQuery>,
+    validate_hop: F,
+) -> Response
+where
+    F: Fn(usize, &str) -> Result<
+            barkcli_core::util::url_guard::ValidatedTarget,
+            barkcli_core::util::url_guard::UrlValidationError,
+        > + Send
+        + 'static,
+{
+    browser_proxy_with_validator(query, validate_hop).await
+}
+
+async fn browser_proxy_with_validator<F>(
+    query: BrowserProxyQuery,
+    validate_hop: F,
+) -> Response
+where
+    F: Fn(usize, &str) -> Result<
+            barkcli_core::util::url_guard::ValidatedTarget,
+            barkcli_core::util::url_guard::UrlValidationError,
+        > + Send
+        + 'static,
+{
     let target = query.url.trim().to_string();
     if target.is_empty() {
         return (StatusCode::BAD_REQUEST, "Missing url parameter").into_response();
     }
 
-    let url_str = if !target.starts_with("http://") && !target.starts_with("https://") {
-        format!("http://{}", target)
-    } else {
-        target.clone()
-    };
+    let initial_url = normalize_proxy_input_url(&target);
 
     let fetch_result = tokio::task::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(15))
-            .redirects(5)
-            .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .build();
+        let mut current_url = initial_url.clone();
+        let mut display_final_url = initial_url;
 
-        let res = agent.get(&url_str).call();
-        match res {
-            Ok(resp) => {
-                let status = resp.status();
-                let content_type = resp.header("content-type").unwrap_or("text/html").to_string();
-                let mut reader = resp.into_reader();
-                let mut bytes = Vec::new();
-                use std::io::Read;
-                let _ = reader.read_to_end(&mut bytes);
-                Ok((status, content_type, bytes, url_str))
+        for hop in 0..=MAX_PROXY_REDIRECTS {
+            let validated = validate_hop(hop, &current_url).map_err(ProxyFetchError::Blocked)?;
+
+            let agent = ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(15))
+                .redirects(0)
+                .resolver(validated.pinned_resolver())
+                .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .build();
+
+            let resp = agent
+                .get(validated.url.as_str())
+                .call()
+                .map_err(|e| ProxyFetchError::Upstream(e.to_string()))?;
+
+            let status = resp.status();
+            if (300..400).contains(&status) {
+                if let Some(location) = resp.header("location") {
+                    if hop == MAX_PROXY_REDIRECTS {
+                        return Err(ProxyFetchError::Upstream("Too many redirects".into()));
+                    }
+                    let next_url = barkcli_core::util::url_guard::resolve_redirect_url(
+                        &validated.url,
+                        location,
+                    )
+                    .map_err(ProxyFetchError::Blocked)?;
+                    current_url = next_url.to_string();
+                    display_final_url = current_url.clone();
+                    continue;
+                }
             }
-            Err(e) => Err(e.to_string()),
+
+            let content_type = resp.header("content-type").unwrap_or("text/html").to_string();
+            let mut reader = resp.into_reader();
+            let mut bytes = Vec::new();
+            use std::io::Read;
+            let _ = reader.read_to_end(&mut bytes);
+            return Ok((status, content_type, bytes, display_final_url));
         }
+
+        Err(ProxyFetchError::Upstream("Too many redirects".into()))
     }).await;
 
     match fetch_result {
@@ -472,13 +561,12 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
                 header::CONTENT_SECURITY_POLICY,
                 header::HeaderValue::from_static("sandbox allow-scripts allow-forms allow-popups"),
             );
-            headers.insert(
-                header::HeaderName::from_static("access-control-allow-origin"),
-                header::HeaderValue::from_static("*"),
-            );
             resp
         }
-        Ok(Err(err)) => {
+        Ok(Err(ProxyFetchError::Blocked(err))) => {
+            (StatusCode::BAD_REQUEST, format!("Blocked outbound URL: {err}")).into_response()
+        }
+        Ok(Err(ProxyFetchError::Upstream(err))) => {
             let escaped_target = escape_html(&target);
             let escaped_err = escape_html(&err);
             let error_html = format!(
@@ -560,7 +648,7 @@ pub(crate) async fn get_settings_handler(
 #[derive(Deserialize)]
 pub(crate) struct OllamaProbeRequest {
     #[serde(default)]
-    endpoint: Option<String>,
+    pub(crate) endpoint: Option<String>,
 }
 
 /// Probe the configured Ollama server. Server-side so the Settings pane works
@@ -568,13 +656,45 @@ pub(crate) struct OllamaProbeRequest {
 pub(crate) async fn ollama_probe_handler(
     Json(req): Json<OllamaProbeRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    let stored_endpoint = barkcli_core::settings::load().api_keys.ollama_endpoint;
+    ollama_probe_with_stored_endpoint(req, &stored_endpoint).await
+}
+
+pub(crate) async fn ollama_probe_with_stored_endpoint(
+    req: OllamaProbeRequest,
+    stored_endpoint: &str,
+) -> Result<Json<serde_json::Value>, ServerError> {
     let endpoint = req
         .endpoint
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| barkcli_core::settings::load().api_keys.ollama_endpoint);
-    let probe = tokio::task::spawn_blocking({
-        let endpoint = endpoint.clone();
-        move || barkcli_core::ai::provider::probe_ollama(&endpoint)
+        .unwrap_or_else(|| stored_endpoint.to_string());
+
+    let stored_endpoint_owned = stored_endpoint.to_string();
+    let endpoint_for_validate = endpoint.clone();
+    let validated = tokio::task::spawn_blocking(move || {
+        let target = barkcli_core::ai::provider::validate_ollama_endpoint(&endpoint_for_validate)
+            .map_err(|e| e.to_string())?;
+        if !target.is_all_loopback() {
+            let configured_host =
+                barkcli_core::util::url_guard::parse_http_url(&stored_endpoint_owned)
+                    .ok()
+                    .and_then(|u| u.host().map(|h| h.to_owned()));
+            let requested_host = target.url.host().map(|h| h.to_owned());
+            if configured_host.is_none() || configured_host != requested_host {
+                return Err(
+                    "non-loopback Ollama probe targets must match the host configured in settings"
+                        .to_string(),
+                );
+            }
+        }
+        Ok(target)
+    })
+    .await
+    .map_err(|error| ServerError::internal(error.to_string()))?
+    .map_err(ServerError::bad)?;
+
+    let probe = tokio::task::spawn_blocking(move || {
+        barkcli_core::ai::provider::probe_ollama_validated(&validated)
     })
     .await
     .map_err(|error| ServerError::internal(error.to_string()))?;
