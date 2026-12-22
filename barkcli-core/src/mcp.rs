@@ -2325,10 +2325,12 @@ impl McpServer {
 
     fn resolve_board(&self, args: &Value) -> Result<String> {
         if let Some(name) = args.get("board").and_then(|v| v.as_str()) {
-            return Ok(name.to_string());
+            let valid = crate::util::path::validate_resource_id(name)?;
+            return Ok(valid.to_string());
         }
         if let Some(name) = &self.board_name {
-            return Ok(name.clone());
+            let valid = crate::util::path::validate_resource_id(name)?;
+            return Ok(valid.to_string());
         }
         // Respect config default_board like the CLI does (not just first file).
         if let Ok(Some(name)) = crate::commands::boards::default_board_name() {
@@ -3073,12 +3075,7 @@ impl McpServer {
             .ok_or_else(|| anyhow::anyhow!("file required"))?;
         
         let root = crate::storage::board_dir::find_project_root()?;
-        let file_path = root.join(file);
-        
-        let content = std::fs::read_to_string(&file_path)?;
-        let metrics = crate::code::metrics::compute_metrics(file, &content);
-
-        Ok(serde_json::json!(metrics))
+        metrics_get_in_root(&root, file)
     }
 
     fn tool_sprint_list(&self, args: Value) -> Result<Value> {
@@ -4458,4 +4455,82 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(outside);
     }
+
+    #[test]
+    fn metrics_get_in_root_rejects_traversal_absolute_windows_and_symlinks() {
+        let parent = std::env::temp_dir().join(format!(
+            "bark_mcp_metrics_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let workspace = parent.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+
+        let outside = parent.join("outside_canary.rs");
+        std::fs::write(&outside, "pub fn secret() {}\n").unwrap();
+
+        let inside = workspace.join("inside.rs");
+        std::fs::write(&inside, "pub fn ok() -> usize { 1 }\n").unwrap();
+
+        // Valid workspace-relative file succeeds.
+        assert!(metrics_get_in_root(&workspace, "inside.rs").is_ok());
+
+        // Traversal, absolute, and Windows separator paths fail.
+        for bad in [
+            "../outside_canary.rs",
+            outside.to_string_lossy().as_ref(),
+            "..\\outside_canary.rs",
+            "inside.rs\0.txt",
+        ] {
+            assert!(
+                metrics_get_in_root(&workspace, bad).is_err(),
+                "metrics_get_in_root should reject {bad:?}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let escape = workspace.join("escape.rs");
+            symlink(&outside, &escape).unwrap();
+            assert!(
+                metrics_get_in_root(&workspace, "escape.rs").is_err(),
+                "metrics_get_in_root should reject symlink escape"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn resolve_board_rejects_traversal_names() {
+        let server = McpServer::new();
+        for bad in [
+            "../outside_canary",
+            "/etc/passwd",
+            "a\\b",
+            ".hidden",
+            "trailing.",
+            "foo\0bar",
+        ] {
+            assert!(
+                server
+                    .resolve_board(&serde_json::json!({ "board": bad }))
+                    .is_err(),
+                "resolve_board should reject {bad:?}"
+            );
+        }
+        assert_eq!(
+            server
+                .resolve_board(&serde_json::json!({ "board": "my-board_v1.2" }))
+                .unwrap(),
+            "my-board_v1.2"
+        );
+    }
+}
+
+pub(crate) fn metrics_get_in_root(root: &std::path::Path, file: &str) -> Result<Value> {
+    let file_path = crate::util::path::resolve_confined_path(root, file)?;
+    let content = std::fs::read_to_string(&file_path)?;
+    let metrics = crate::code::metrics::compute_metrics(file, &content);
+    Ok(serde_json::json!(metrics))
 }

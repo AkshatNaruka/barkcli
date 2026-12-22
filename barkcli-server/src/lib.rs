@@ -645,28 +645,9 @@ fn static_dir(rel: &str) -> std::path::PathBuf {
 /// (`../`, absolute paths, leading/trailing dots, null bytes) by only allowing safe identifiers.
 fn sanitize_name(name: &str) -> Result<String, ServerError> {
     let name = name.trim();
-    if name.is_empty() {
-        return Err(ServerError::bad("board name is empty"));
-    }
-    if name.len() > 64 {
-        return Err(ServerError::bad("board name too long (max 64 chars)"));
-    }
-    if name.contains("..") || name.starts_with('.') || name.ends_with('.') || name.contains('/') || name.contains('\\') {
-        return Err(ServerError::bad(format!(
-            "invalid board name '{}': path traversal sequences and leading/trailing dots are not allowed",
-            name
-        )));
-    }
-    if !name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-    {
-        return Err(ServerError::bad(format!(
-            "invalid board name '{}': only letters, digits, '.', '_' and '-' allowed",
-            name
-        )));
-    }
-    Ok(name.to_string())
+    barkcli_core::util::path::validate_resource_id_with_max_len(name, 64)
+        .map(str::to_string)
+        .map_err(|e| ServerError::bad(format!("invalid board name: {e}")))
 }
 
 #[derive(Deserialize)]

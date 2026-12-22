@@ -181,7 +181,15 @@ pub fn plan_train(
 /// Persist / load a train.
 pub fn train_path(train_id: &str) -> Result<PathBuf> {
     let board_dir = crate::storage::board_dir::find_board_dir()?;
-    Ok(board_dir.join("merge-trains").join(format!("{}.json", train_id)))
+    train_path_in(&board_dir, train_id)
+}
+
+pub fn train_path_in(board_dir: &Path, train_id: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(train_id)?;
+    crate::util::path::resolve_confined_path(
+        &board_dir.join("merge-trains"),
+        &format!("{}.json", train_id),
+    )
 }
 
 pub fn save_train(train: &MergeTrain) -> Result<()> {

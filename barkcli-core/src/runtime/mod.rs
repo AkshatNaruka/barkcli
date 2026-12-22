@@ -87,7 +87,7 @@ impl RuntimeService {
         if start.raw_log_path.is_none() {
             start.raw_log_path = Some(
                 self.store
-                    .raw_log_path(&start.run_id)
+                    .raw_log_path(&start.run_id)?
                     .to_string_lossy()
                     .to_string(),
             );

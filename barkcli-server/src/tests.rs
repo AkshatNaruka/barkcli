@@ -3121,3 +3121,84 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test]
+async fn traversal_inputs_return_4xx_across_resource_routes() {
+    use axum::routing::{get, post};
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/threads/{id}", get(get_thread_handler))
+        .route("/api/runs/{id}/link", post(link_run_handler))
+        .route(
+            "/api/bundles/{id}",
+            get(get_bundle_handler).delete(delete_bundle_handler),
+        )
+        .route("/api/merge-trains/{id}", get(get_train_handler))
+        .with_state(state);
+
+    // 1. GET /api/threads/{id}?name=../outside_canary -> 400
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/threads/canary-card-1?name=../outside_canary"))
+        .await
+        .unwrap();
+    assert!(
+        res.status().is_client_error(),
+        "GET /api/threads with traversal board name should return 4xx, got {}",
+        res.status()
+    );
+
+    // 2. POST /api/runs/{id}/link with traversal parent_id -> 400
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/runs/run_valid/link",
+            serde_json::json!({ "parent_id": "../outside_canary" }),
+        ))
+        .await
+        .unwrap();
+    assert!(
+        res.status().is_client_error(),
+        "POST /api/runs/{{id}}/link with traversal parent_id should return 4xx, got {}",
+        res.status()
+    );
+
+    // 3. GET /api/bundles/{id} with traversal id -> 400
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/bundles/..%2Foutside_canary"))
+        .await
+        .unwrap();
+    assert!(
+        res.status().is_client_error(),
+        "GET /api/bundles/{{id}} with traversal id should return 4xx, got {}",
+        res.status()
+    );
+
+    // 4. DELETE /api/bundles/{id} with traversal id -> 400
+    let delete_req = Request::builder()
+        .method("DELETE")
+        .uri("/api/bundles/..%2Foutside_canary")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(delete_req).await.unwrap();
+    assert!(
+        res.status().is_client_error(),
+        "DELETE /api/bundles/{{id}} with traversal id should return 4xx, got {}",
+        res.status()
+    );
+
+    // 5. GET /api/merge-trains/{id} with traversal id -> 400
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/merge-trains/..%2Foutside_canary"))
+        .await
+        .unwrap();
+    assert!(
+        res.status().is_client_error(),
+        "GET /api/merge-trains/{{id}} with traversal id should return 4xx, got {}",
+        res.status()
+    );
+}
+
