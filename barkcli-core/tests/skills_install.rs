@@ -155,5 +155,21 @@ fn skills_install_from_local_repo_pins_lockfile() -> Result<()> {
     assert_ne!(e3.sha256, sha, "hash tracks the new content");
     // git-hygiene unchanged → still pinned against rev2 now (upserted).
     assert_eq!(l3.get("git-hygiene").unwrap().rev, rev2);
+
+    // 4. Symlinked source root (mirrors macOS /var -> /private/var tempdirs):
+    // `origin_path` must remain `skills/oauth.md` rather than falling back to `oauth`.
+    #[cfg(unix)]
+    {
+        let link_parent = temp_root("registry_link", 3);
+        let registry_link = link_parent.join("symlinked_registry");
+        std::os::unix::fs::symlink(&registry, &registry_link)?;
+        install::install_from_source(registry_link.to_str().unwrap(), Some("skills")).unwrap();
+        let l4 = lock::load().unwrap();
+        assert_eq!(l4.get("oauth").unwrap().origin_path, "skills/oauth.md");
+        assert_eq!(
+            l4.get("git-hygiene").unwrap().origin_path,
+            "skills/git-hygiene.md"
+        );
+    }
     Ok(())
 }

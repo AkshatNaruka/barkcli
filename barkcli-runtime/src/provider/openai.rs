@@ -103,7 +103,7 @@ impl OpenAiProvider {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.filter(|k| !k.is_empty()),
             flavor,
-            http: reqwest::Client::builder().build().unwrap_or_else(|_| reqwest::Client::new()),
+            http: super::build_http_client(),
         }
     }
 
