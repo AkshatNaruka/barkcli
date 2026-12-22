@@ -393,39 +393,106 @@ pub(crate) fn escape_html(input: &str) -> String {
     escaped
 }
 
+const MAX_PROXY_REDIRECTS: usize = 5;
+
+enum ProxyFetchError {
+    Blocked(String),
+    Upstream(String),
+}
+
+fn normalize_proxy_target(target: &str) -> String {
+    let lower = target.to_ascii_lowercase();
+    if target.contains("://")
+        || lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("mailto:")
+    {
+        target.to_string()
+    } else {
+        format!("http://{}", target)
+    }
+}
+
 pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>) -> Response {
+    browser_proxy_with_validator(
+        query,
+        barkcli_core::util::outbound_url::validate_public_url,
+    )
+    .await
+}
+
+pub(crate) async fn browser_proxy_with_validator<F>(
+    query: BrowserProxyQuery,
+    validator: F,
+) -> Response
+where
+    F: Fn(&str) -> Result<
+            barkcli_core::util::outbound_url::ValidatedTarget,
+            barkcli_core::util::outbound_url::OutboundUrlError,
+        > + Send
+        + Sync
+        + 'static,
+{
     let target = query.url.trim().to_string();
     if target.is_empty() {
         return (StatusCode::BAD_REQUEST, "Missing url parameter").into_response();
     }
 
-    let url_str = if !target.starts_with("http://") && !target.starts_with("https://") {
-        format!("http://{}", target)
-    } else {
-        target.clone()
-    };
+    let initial_url = normalize_proxy_target(&target);
 
     let fetch_result = tokio::task::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(15))
-            .redirects(5)
-            .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .build();
+        let mut current_url = initial_url;
+        let mut redirects_followed = 0usize;
 
-        let res = agent.get(&url_str).call();
-        match res {
-            Ok(resp) => {
-                let status = resp.status();
-                let content_type = resp.header("content-type").unwrap_or("text/html").to_string();
-                let mut reader = resp.into_reader();
-                let mut bytes = Vec::new();
-                use std::io::Read;
-                let _ = reader.read_to_end(&mut bytes);
-                Ok((status, content_type, bytes, url_str))
+        loop {
+            let validated = validator(&current_url)
+                .map_err(|e| ProxyFetchError::Blocked(e.to_string()))?;
+
+            let agent = ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(15))
+                .redirects(0)
+                .resolver(barkcli_core::util::outbound_url::PinnedResolver::new(
+                    validated.addrs,
+                ))
+                .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .build();
+
+            let resp = agent
+                .get(validated.url.as_str())
+                .call()
+                .map_err(|e| ProxyFetchError::Upstream(e.to_string()))?;
+
+            let status = resp.status();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                if redirects_followed >= MAX_PROXY_REDIRECTS {
+                    return Err(ProxyFetchError::Upstream(format!(
+                        "too many redirects (max {MAX_PROXY_REDIRECTS})"
+                    )));
+                }
+                let Some(location) = resp.header("location") else {
+                    return Err(ProxyFetchError::Upstream(format!(
+                        "redirect response ({status}) missing Location header"
+                    )));
+                };
+                current_url = barkcli_core::util::outbound_url::resolve_redirect_url(
+                    &validated.url,
+                    location,
+                )
+                .map_err(|e| ProxyFetchError::Blocked(e.to_string()))?;
+                redirects_followed += 1;
+                continue;
             }
-            Err(e) => Err(e.to_string()),
+
+            let content_type = resp.header("content-type").unwrap_or("text/html").to_string();
+            let mut reader = resp.into_reader();
+            let mut bytes = Vec::new();
+            use std::io::Read;
+            let _ = reader.read_to_end(&mut bytes);
+            return Ok((status, content_type, bytes, current_url));
         }
-    }).await;
+    })
+    .await;
 
     match fetch_result {
         Ok(Ok((status, content_type, mut bytes, final_url))) => {
@@ -453,7 +520,8 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
             let mut resp = (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
                 bytes,
-            ).into_response();
+            )
+                .into_response();
 
             let headers = resp.headers_mut();
             if let Ok(ct) = header::HeaderValue::from_str(&content_type) {
@@ -472,13 +540,12 @@ pub(crate) async fn browser_proxy_handler(Query(query): Query<BrowserProxyQuery>
                 header::CONTENT_SECURITY_POLICY,
                 header::HeaderValue::from_static("sandbox allow-scripts allow-forms allow-popups"),
             );
-            headers.insert(
-                header::HeaderName::from_static("access-control-allow-origin"),
-                header::HeaderValue::from_static("*"),
-            );
             resp
         }
-        Ok(Err(err)) => {
+        Ok(Err(ProxyFetchError::Blocked(reason))) => {
+            (StatusCode::BAD_REQUEST, format!("Blocked proxy destination: {reason}")).into_response()
+        }
+        Ok(Err(ProxyFetchError::Upstream(err))) => {
             let escaped_target = escape_html(&target);
             let escaped_err = escape_html(&err);
             let error_html = format!(
@@ -581,13 +648,28 @@ pub(crate) struct OllamaProbeRequest {
 pub(crate) async fn ollama_probe_handler(
     Json(req): Json<OllamaProbeRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    let configured_endpoint = barkcli_core::settings::load().api_keys.ollama_endpoint;
     let endpoint = req
         .endpoint
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| barkcli_core::settings::load().api_keys.ollama_endpoint);
-    let probe = tokio::task::spawn_blocking({
+        .unwrap_or_else(|| configured_endpoint.clone());
+
+    let validated = tokio::task::spawn_blocking({
         let endpoint = endpoint.clone();
-        move || barkcli_core::ai::provider::probe_ollama(&endpoint)
+        let configured_endpoint = configured_endpoint.clone();
+        move || {
+            barkcli_core::util::outbound_url::validate_ollama_url(
+                &endpoint,
+                Some(&configured_endpoint),
+            )
+        }
+    })
+    .await
+    .map_err(|error| ServerError::internal(error.to_string()))?
+    .map_err(|error| ServerError::bad(format!("Invalid Ollama endpoint: {error}")))?;
+
+    let probe = tokio::task::spawn_blocking(move || {
+        barkcli_core::ai::provider::probe_ollama_target(validated)
     })
     .await
     .map_err(|error| ServerError::internal(error.to_string()))?;

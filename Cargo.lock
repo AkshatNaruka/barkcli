@@ -258,6 +258,7 @@ dependencies = [
  "similar",
  "thiserror 1.0.69",
  "ureq",
+ "url",
  "uuid",
  "walkdir",
 ]

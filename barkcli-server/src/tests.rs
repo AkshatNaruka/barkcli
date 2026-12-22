@@ -1416,6 +1416,18 @@ fn every_bind_without_token_gets_a_generated_token() {
 }
 
 // ── Inbuilt browser security (launch Waves 1-3, Task 1) ──
+
+fn test_loopback_proxy_validator(
+    raw: &str,
+) -> Result<
+    barkcli_core::util::outbound_url::ValidatedTarget,
+    barkcli_core::util::outbound_url::OutboundUrlError,
+> {
+    let url = barkcli_core::util::outbound_url::parse_strict_http_url(raw)?;
+    let addrs = barkcli_core::util::outbound_url::resolve_url_addrs(&url)?;
+    Ok(barkcli_core::util::outbound_url::ValidatedTarget { url, addrs })
+}
+
 #[tokio::test]
 async fn proxied_pages_get_an_opaque_origin() {
     use std::io::{Read, Write};
@@ -1434,7 +1446,11 @@ async fn proxied_pages_get_an_opaque_origin() {
             );
         }
     });
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url: format!("http://{addr}/") })).await;
+    let res = routes::project::browser_proxy_with_validator(
+        BrowserProxyQuery { url: format!("http://{addr}/") },
+        test_loopback_proxy_validator,
+    )
+    .await;
     let csp = res
         .headers()
         .get(header::CONTENT_SECURITY_POLICY)
@@ -1443,6 +1459,10 @@ async fn proxied_pages_get_an_opaque_origin() {
         .to_string();
     assert!(csp.starts_with("sandbox"), "proxied page must be sandboxed: {csp:?}");
     assert!(!csp.contains("allow-same-origin"), "proxied page must not share Bark's origin: {csp}");
+    assert!(
+        res.headers().get("access-control-allow-origin").is_none(),
+        "proxied page must not expose wildcard Access-Control-Allow-Origin"
+    );
 }
 
 #[tokio::test]
@@ -1455,7 +1475,11 @@ async fn proxy_error_page_escapes_html_and_sets_sandbox_csp() {
     let marker = r#"<span data-bark-xss="1">marker'&</span>"#;
     let url = format!("http://127.0.0.1:{closed_port}/{marker}");
 
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    let res = routes::project::browser_proxy_with_validator(
+        BrowserProxyQuery { url },
+        test_loopback_proxy_validator,
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
 
     let csp = res
@@ -1510,7 +1534,11 @@ async fn proxy_success_escapes_base_href_attribute() {
     });
 
     let url = format!("http://{addr}/page?a=1&b='quoted'&c=\"dq\"");
-    let res = browser_proxy_handler(Query(BrowserProxyQuery { url })).await;
+    let res = routes::project::browser_proxy_with_validator(
+        BrowserProxyQuery { url },
+        test_loopback_proxy_validator,
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::OK);
 
     let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
@@ -1519,6 +1547,263 @@ async fn proxy_success_escapes_base_href_attribute() {
         "<base href=\"http://{addr}/page?a=1&amp;b=&#x27;quoted&#x27;&amp;c=&quot;dq&quot;\" target=\"_self\" />"
     );
     assert!(body.contains(&expected_base), "expected escaped base tag `{expected_base}` in body: {body}");
+}
+
+#[tokio::test]
+async fn proxy_blocks_ssrf_loopback_private_link_local_and_schemes() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    let canary = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let canary_addr = canary.local_addr().unwrap();
+    canary.set_nonblocking(true).unwrap();
+    let canary_hit = Arc::new(AtomicBool::new(false));
+    let canary_hit_clone = canary_hit.clone();
+    let canary_thread = std::thread::spawn(move || {
+        for _ in 0..25 {
+            if canary.accept().is_ok() {
+                canary_hit_clone.store(true, Ordering::SeqCst);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+
+    let blocked_urls = [
+        format!("http://{canary_addr}/canary"),
+        format!("http://localhost:{}/canary", canary_addr.port()),
+        "http://[::1]:8080/secret".to_string(),
+        format!("http://[::ffff:127.0.0.1]:{}/canary", canary_addr.port()),
+        "http://10.0.0.1/admin".to_string(),
+        "http://172.16.0.1/internal".to_string(),
+        "http://192.168.1.1/router".to_string(),
+        "http://169.254.169.254/latest/meta-data/".to_string(),
+        "http://[::ffff:169.254.169.254]/latest/meta-data/".to_string(),
+        "http://[fe80::1]/".to_string(),
+        "http://0.0.0.0:8080/".to_string(),
+        "http://user:pass@93.184.216.34/".to_string(),
+        "file:///etc/passwd".to_string(),
+        "ftp://93.184.216.34/file".to_string(),
+        "gopher://127.0.0.1:6379/_INFO".to_string(),
+    ];
+
+    for url in blocked_urls {
+        let res = browser_proxy_handler(Query(BrowserProxyQuery { url: url.clone() })).await;
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 Bad Request for blocked URL {url}"
+        );
+    }
+
+    canary_thread.join().unwrap();
+    assert!(
+        !canary_hit.load(Ordering::SeqCst),
+        "blocked loopback proxy request must never contact canary listener"
+    );
+}
+
+#[tokio::test]
+async fn proxy_blocks_redirect_to_loopback_and_follows_safe_relative_redirect() {
+    use std::io::{Read, Write};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    // 1. Redirect from an allowed origin to a loopback canary must be blocked
+    let canary = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let canary_addr = canary.local_addr().unwrap();
+    canary.set_nonblocking(true).unwrap();
+    let canary_hit = Arc::new(AtomicBool::new(false));
+    let canary_hit_clone = canary_hit.clone();
+    let canary_thread = std::thread::spawn(move || {
+        for _ in 0..25 {
+            if canary.accept().is_ok() {
+                canary_hit_clone.store(true, Ordering::SeqCst);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+
+    let redirector = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let redirector_addr = redirector.local_addr().unwrap();
+    let redirector_port = redirector_addr.port();
+    let redir_thread = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = redirector.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: http://{canary_addr}/canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    });
+
+    // Allow only the redirector port as a simulated public hop; everything else
+    // (including the loopback canary) uses the real public-only validator.
+    let res = routes::project::browser_proxy_with_validator(
+        BrowserProxyQuery {
+            url: format!("http://{redirector_addr}/start"),
+        },
+        move |raw| {
+            let parsed = barkcli_core::util::outbound_url::parse_strict_http_url(raw)?;
+            if parsed.port_or_known_default() == Some(redirector_port) {
+                let addrs = barkcli_core::util::outbound_url::resolve_url_addrs(&parsed)?;
+                return Ok(barkcli_core::util::outbound_url::ValidatedTarget {
+                    url: parsed,
+                    addrs,
+                });
+            }
+            barkcli_core::util::outbound_url::validate_public_url(raw)
+        },
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::BAD_REQUEST,
+        "redirect to loopback canary must be blocked with 400"
+    );
+    redir_thread.join().unwrap();
+    canary_thread.join().unwrap();
+    assert!(
+        !canary_hit.load(Ordering::SeqCst),
+        "redirect to loopback must never contact canary listener"
+    );
+
+    // 2. Relative Location redirect on an allowed origin resolves and succeeds
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let server_addr = server.local_addr().unwrap();
+    let server_thread = std::thread::spawn(move || {
+        for _ in 0..2 {
+            if let Ok((mut stream, _)) = server.accept() {
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.starts_with("GET /hop1 ") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                } else {
+                    let body = "<html><head></head><body>arrived</body></html>";
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                }
+            }
+        }
+    });
+
+    let res = routes::project::browser_proxy_with_validator(
+        BrowserProxyQuery {
+            url: format!("http://{server_addr}/hop1"),
+        },
+        test_loopback_proxy_validator,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let body_bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body_bytes.to_vec()).unwrap();
+    assert!(body.contains("arrived"));
+    assert!(body.contains(&format!("<base href=\"http://{server_addr}/final\"")));
+    server_thread.join().unwrap();
+}
+
+#[tokio::test]
+async fn ollama_probe_blocks_ssrf_and_allows_local_ollama() {
+    use std::io::{Read, Write};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    let canary = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let canary_addr = canary.local_addr().unwrap();
+    canary.set_nonblocking(true).unwrap();
+    let canary_hit = Arc::new(AtomicBool::new(false));
+    let canary_hit_clone = canary_hit.clone();
+    let canary_thread = std::thread::spawn(move || {
+        for _ in 0..25 {
+            if canary.accept().is_ok() {
+                canary_hit_clone.store(true, Ordering::SeqCst);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+
+    let app = Router::new().route("/api/ollama/probe", post(ollama_probe_handler));
+    let blocked_endpoints = [
+        format!("http://{canary_addr}/custom#"),
+        format!("http://{canary_addr}/?a=1"),
+        format!("http://{canary_addr}/admin"),
+        format!("http://user:pass@{canary_addr}"),
+        "http://169.254.169.254".to_string(),
+        "http://[::ffff:169.254.169.254]".to_string(),
+        "http://[fe80::1]:11434".to_string(),
+        "http://10.255.255.1:11434".to_string(),
+    ];
+
+    for endpoint in blocked_endpoints {
+        let res = app
+            .clone()
+            .oneshot(post_json_request(
+                "/api/ollama/probe",
+                serde_json::json!({ "endpoint": endpoint }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 Bad Request for blocked Ollama endpoint {endpoint}"
+        );
+    }
+
+    canary_thread.join().unwrap();
+    assert!(
+        !canary_hit.load(Ordering::SeqCst),
+        "blocked Ollama probe must never contact canary listener"
+    );
+
+    // Valid local loopback Ollama server still succeeds
+    let ollama = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ollama_addr = ollama.local_addr().unwrap();
+    let ollama_thread = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = ollama.accept() {
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(req.starts_with("GET /api/tags "), "unexpected path: {req}");
+            let body = r#"{"models":[{"name":"qwen2.5-coder:7b"}]}"#;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let res = app
+        .oneshot(post_json_request(
+            "/api/ollama/probe",
+            serde_json::json!({ "endpoint": format!("http://{ollama_addr}") }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value = json_body(res).await;
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["models"], serde_json::json!(["qwen2.5-coder:7b"]));
+    ollama_thread.join().unwrap();
 }
 
 // ── Automations run inside serve (launch Waves 1-3, Task 9) ──
