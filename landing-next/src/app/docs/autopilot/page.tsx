@@ -57,8 +57,8 @@ export default function AutopilotGuidePage() {
       <div className="mb-12 rounded-xl border border-white/10 bg-white/5 p-6">
         <h2 className="mb-3 text-lg font-bold">Fastest start</h2>
         <div className="bg-black/50 rounded-lg p-4 font-mono text-sm space-y-1">
-          <div><span className="text-white/40">$</span> barkcli init --yes</div>
-          <div><span className="text-white/40">$</span> barkcli serve --open</div>
+          <div><span className="text-muted">$</span> barkcli init --yes</div>
+          <div><span className="text-muted">$</span> barkcli serve --open</div>
         </div>
         <p className="text-sm text-white/60 mt-4">
           Then type intent in the Mind tab. That&apos;s the whole manual.

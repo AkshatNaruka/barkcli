@@ -54,14 +54,14 @@ export function BenchmarkPlayground() {
   return (
     <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-6 mt-6">
       <div className="flex items-center justify-between mb-3">
-        <label htmlFor="benchmark-json-input" className="text-xs font-mono text-white/40">
+        <label htmlFor="benchmark-json-input" className="text-xs font-mono text-muted">
           paste `--json` output (client-side only)
         </label>
         <span className="flex gap-3">
           <button
             type="button"
             onClick={() => navigator.clipboard?.writeText("barkcli context benchmark --json")}
-            className="text-[10px] font-mono text-white/30 hover:text-white/60 transition-colors"
+            className="text-[10px] font-mono text-muted hover:text-paper transition-colors cursor-pointer"
           >
             copy command
           </button>
@@ -91,19 +91,19 @@ export function BenchmarkPlayground() {
             <div className="text-4xl font-bold text-[#f2a93b] font-mono">
               {ratio ? `${ratio.toFixed(1)}×` : "—"}
             </div>
-            <div className="text-white/40 text-xs">
+            <div className="text-muted text-xs">
               cold {coldTotal.toLocaleString()} tk vs{" "}
               {parsed.data.warm_available ? `warm ${parsed.data.warm_tokens} tk` : "no context file yet"}
             </div>
             {parsed.data.repo && (
-              <div className="text-white/30 text-xs font-mono ml-auto">{parsed.data.repo}</div>
+              <div className="text-muted text-xs font-mono ml-auto">{parsed.data.repo}</div>
             )}
           </div>
           {parts.length > 0 && (
             <div className="space-y-2">
               {parts.map((p) => (
                 <div key={p.label} className="flex items-center gap-3">
-                  <span className="text-[10px] font-mono text-white/40 w-16 shrink-0">{p.label}</span>
+                  <span className="text-[10px] font-mono text-muted w-16 shrink-0">{p.label}</span>
                   <div className="h-4 flex-1 bg-white/5 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#f2a93b]/70 to-[#f5bd63]/70 rounded-full"

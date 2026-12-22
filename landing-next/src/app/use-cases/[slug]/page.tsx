@@ -52,7 +52,7 @@ export default async function UseCasePage({ params }: PageProps) {
         <ul className="space-y-2">
           {uc.benefits.map((benefit) => (
             <li key={benefit} className="flex items-start gap-2 text-white/60">
-              <span className="text-white/40">✓</span>
+              <span className="text-muted">✓</span>
               {benefit}
             </li>
           ))}

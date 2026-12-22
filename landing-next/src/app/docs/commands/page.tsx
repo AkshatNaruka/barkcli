@@ -44,7 +44,7 @@ export default function CommandsPage() {
                       <code className="text-sm font-mono text-white">{cmd.name}</code>
                       <p className="mt-1 text-sm text-white/50">{cmd.description}</p>
                     </div>
-                    <span className="text-white/30">→</span>
+                    <span className="text-muted">→</span>
                   </Link>
                 ))}
               </div>
