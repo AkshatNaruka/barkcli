@@ -644,6 +644,11 @@ fn static_dir(rel: &str) -> std::path::PathBuf {
 /// Validate a board name supplied by the client. Blocks path traversal
 /// (`../`, absolute paths, leading/trailing dots, null bytes) by only allowing safe identifiers.
 fn sanitize_name(name: &str) -> Result<String, ServerError> {
+    if name.chars().any(|c| c.is_control()) {
+        return Err(ServerError::bad(
+            "invalid board name: control characters are not allowed",
+        ));
+    }
     let name = name.trim();
     if name.is_empty() {
         return Err(ServerError::bad("board name is empty"));
@@ -683,13 +688,14 @@ fn resolve_board_name(state: &AppState, query: Option<String>) -> Result<String,
                 .and_then(|d| config_store::read_config(&d).ok())
                 .and_then(|c| c.default_board);
             if let Some(n) = def {
-                n
+                sanitize_name(&n)?
             } else {
                 let boards = list_board_files().map_err(|e| ServerError::internal(e.to_string()))?;
-                boards
+                let first = boards
                     .first()
                     .cloned()
-                    .ok_or_else(|| ServerError::bad("No boards found. Create one with `board create <name>`."))?
+                    .ok_or_else(|| ServerError::bad("No boards found. Create one with `board create <name>`."))?;
+                sanitize_name(&first)?
             }
         }
     };
