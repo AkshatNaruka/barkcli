@@ -80,7 +80,7 @@ const KIND_META: Record<
 };
 
 const INPUT =
-  "w-full bg-card border border-border/80 rounded-md px-2.5 py-1.5 text-[11px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70";
+  "w-full bg-card border border-border/80 rounded-md px-2.5 py-1.5 text-[11px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/70";
 
 const DAY_MS = 86_400_000;
 
@@ -295,7 +295,7 @@ function TypeChip({ type }: { type: string }) {
 
 function ChurnBar({ additions = 0, deletions = 0 }: { additions?: number; deletions?: number }) {
   const total = additions + deletions;
-  if (total <= 0) return <span className="text-[8.5px] text-muted/50">no diff</span>;
+  if (total <= 0) return <span className="text-[8.5px] text-muted-subtle">no diff</span>;
   const pct = Math.max(4, Math.round((additions / total) * 100));
   return (
     <span className="inline-flex w-12 h-1 rounded-full overflow-hidden bg-danger/60 shrink-0" title={`${additions} additions, ${deletions} deletions`}>
@@ -318,14 +318,14 @@ function SearchBox({
       <Icon
         name="search"
         size={11}
-        className="absolute left-2 top-1/2 -translate-y-1/2 text-muted/60 pointer-events-none"
+        className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-subtle pointer-events-none"
       />
       <input
         aria-label={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="h-7 w-full bg-card border border-border/80 rounded-md pl-6 pr-6 text-[10.5px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70"
+        className="h-7 w-full bg-card border border-border/80 rounded-md pl-6 pr-6 text-[10.5px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/70"
       />
       {value && (
         <button
@@ -486,12 +486,12 @@ function ActivityPulse({ events }: { events: StreamEvent[] }) {
               {events.length === 1 ? "event" : "events"}
             </span>
           </div>
-          <div className="mt-1.5 text-[9px] font-mono text-muted/60">
+          <div className="mt-1.5 text-[9px] font-mono text-muted-subtle">
             {windowTotal} in the last 14 days
           </div>
           <div className="mt-2 flex flex-col gap-1">
             {(["board", "agent", "git"] as const).map((kind) => (
-              <span key={kind} className="inline-flex items-center gap-1.5 text-[9px] font-mono text-muted/80">
+              <span key={kind} className="inline-flex items-center gap-1.5 text-[9px] font-mono text-muted">
                 <span className="w-1.5 h-1.5 rounded-full" style={{ background: KIND_META[kind].color }} />
                 <span className="w-10">{KIND_META[kind].label}</span>
                 <span className="text-muted-strong tabular-nums">{counts[kind]}</span>
@@ -501,7 +501,7 @@ function ActivityPulse({ events }: { events: StreamEvent[] }) {
         </div>
 
         <div className="flex-1 min-w-[260px]">
-          <div className="flex items-center justify-between text-[8.5px] font-mono uppercase tracking-[0.12em] text-muted/50 mb-1.5">
+          <div className="flex items-center justify-between text-[8.5px] font-mono uppercase tracking-[0.12em] text-muted-subtle mb-1.5">
             <span>14-day pulse</span>
             <span>{plural(windowTotal, "event")}</span>
           </div>
@@ -538,7 +538,7 @@ function ActivityPulse({ events }: { events: StreamEvent[] }) {
               <span
                 key={day.key}
                 className={`flex-1 text-center text-[8px] font-mono ${
-                  index === days.length - 1 ? "text-accent-text" : "text-muted/45"
+                  index === days.length - 1 ? "text-accent-text" : "text-muted-subtle"
                 }`}
               >
                 {day.date.toLocaleDateString(undefined, { weekday: "narrow" })}
@@ -575,7 +575,7 @@ function boardDescription(entry: HistoryEntry): React.ReactNode {
           <span className="font-mono text-muted-strong">{entry.field || "field"}</span>
           {entry.old_value || entry.new_value ? (
             <>
-              <span className="text-muted/40">·</span>
+              <span className="text-muted-subtle">·</span>
               <span className="font-mono">{formatValue(entry.old_value)}</span>
               <span className="text-accent-text">→</span>
               <span className="font-mono text-accent-text">{formatValue(entry.new_value)}</span>
@@ -654,15 +654,15 @@ function StreamRow({
         <span style={{ color }} className="uppercase tracking-[0.1em]">
           {op.label}
         </span>
-        <span className="text-muted/40">·</span>
+        <span className="text-muted-subtle">·</span>
         <span>{entry.board || "board"}</span>
         {entry.card && card && (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             <button
               type="button"
               onClick={() => onOpenCard?.(card)}
-              className="inline-flex items-center gap-1 text-muted/70 hover:text-accent-text transition-colors"
+              className="inline-flex items-center gap-1 text-muted hover:text-accent-text transition-colors"
               title={`Open ${card.title}`}
             >
               <Icon name="board" size={9} />
@@ -691,32 +691,32 @@ function StreamRow({
         <span className="uppercase tracking-[0.1em]" style={{ color }}>
           {kindLabel}
         </span>
-        <span className="text-muted/40">·</span>
+        <span className="text-muted-subtle">·</span>
         <span className="inline-flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: dot }} />
           {session.agent || "agent"}
         </span>
         {session.model && (
           <>
-            <span className="text-muted/40">·</span>
-            <span className="text-muted/60">{session.model}</span>
+            <span className="text-muted-subtle">·</span>
+            <span className="text-muted-subtle">{session.model}</span>
           </>
         )}
         {session.duration_ms ? (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             <span>{duration(session.duration_ms)}</span>
           </>
         ) : null}
         {session.files_touched?.length ? (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             <span>{plural(session.files_touched.length, "file")}</span>
           </>
         ) : null}
         {session.commit_sha && (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             <button
               type="button"
               onClick={() => onInspect(session.commit_sha!)}
@@ -773,31 +773,31 @@ function StreamRow({
         </button>
         {commit.is_merge && (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             <span className="text-warning">merge</span>
           </>
         )}
-        <span className="text-muted/40">·</span>
+        <span className="text-muted-subtle">·</span>
         <span>{commit.author || "unknown"}</span>
-        <span className="text-muted/40">·</span>
+        <span className="text-muted-subtle">·</span>
         <ChurnBar additions={commit.additions ?? 0} deletions={commit.deletions ?? 0} />
         <span className="text-success">+{shortNumber(commit.additions ?? 0)}</span>
         <span className="text-danger">-{shortNumber(commit.deletions ?? 0)}</span>
         {cardId && (
           <>
-            <span className="text-muted/40">·</span>
+            <span className="text-muted-subtle">·</span>
             {card && onOpenCard ? (
               <button
                 type="button"
                 onClick={() => onOpenCard(card)}
-                className="inline-flex items-center gap-1 text-muted/70 hover:text-accent-text transition-colors"
+                className="inline-flex items-center gap-1 text-muted hover:text-accent-text transition-colors"
                 title={`Open ${card.title}`}
               >
                 <Icon name="board" size={9} />
                 {card.title}
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1 text-muted/70">
+              <span className="inline-flex items-center gap-1 text-muted">
                 <Icon name="board" size={9} />
                 {cardId}
               </span>
@@ -852,7 +852,7 @@ function StreamRow({
             <time
               dateTime={event.at.toISOString()}
               title={fullDate(event.at)}
-              className="shrink-0 text-[9px] font-mono text-muted/55"
+              className="shrink-0 text-[9px] font-mono text-muted-subtle"
             >
               {relative(event.at)}
             </time>
@@ -862,8 +862,8 @@ function StreamRow({
               {description}
             </div>
           )}
-          <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[9px] font-mono text-muted/75">
-            <span className="hidden sm:inline text-muted/45">{clock(event.at)}</span>
+          <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[9px] font-mono text-muted">
+            <span className="hidden sm:inline text-muted-subtle">{clock(event.at)}</span>
             {meta}
           </div>
         </div>
@@ -931,7 +931,7 @@ function CommitRow({
                 <span className="text-[8.5px] font-mono text-warning">merge</span>
               )}
               <span
-                className="ml-auto text-[9px] font-mono text-muted/55"
+                className="ml-auto text-[9px] font-mono text-muted-subtle"
                 title={date ? fullDate(date) : commit.date}
               >
                 {date ? relative(date) : ""}
@@ -947,28 +947,28 @@ function CommitRow({
               {cleanSubject(commit.subject) || "Untitled commit"}
             </button>
 
-            <div className="mt-1 flex items-center gap-2 flex-wrap text-[9px] font-mono text-muted/70">
+            <div className="mt-1 flex items-center gap-2 flex-wrap text-[9px] font-mono text-muted">
               <span>{commit.author || "unknown"}</span>
-              <span className="text-muted/40">·</span>
+              <span className="text-muted-subtle">·</span>
               <span>{plural(files.length, "file")}</span>
               <ChurnBar additions={commit.additions ?? 0} deletions={commit.deletions ?? 0} />
               <span className="text-success">+{shortNumber(commit.additions ?? 0)}</span>
               <span className="text-danger">-{shortNumber(commit.deletions ?? 0)}</span>
               {cardId && (
                 <>
-                  <span className="text-muted/40">·</span>
+                  <span className="text-muted-subtle">·</span>
                   {card && onOpenCard ? (
                     <button
                       type="button"
                       onClick={() => onOpenCard(card)}
-                      className="inline-flex items-center gap-1 text-muted/70 hover:text-accent-text transition-colors"
+                      className="inline-flex items-center gap-1 text-muted hover:text-accent-text transition-colors"
                       title={`Open ${card.title}`}
                     >
                       <Icon name="board" size={9} />
                       {card.title}
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-muted/70">
+                    <span className="inline-flex items-center gap-1 text-muted">
                       <Icon name="board" size={9} />
                       {cardId}
                     </span>
@@ -1053,11 +1053,11 @@ function BundleCard({
             >
               {status.label}
             </span>
-            <span className="font-mono text-[8.5px] text-muted/60 truncate max-w-[180px]" title={bundle.branch}>
+            <span className="font-mono text-[8.5px] text-muted-subtle truncate max-w-[180px]" title={bundle.branch}>
               {bundle.branch}
             </span>
             {bundle.confidence > 0 && (
-              <span className="text-[8.5px] font-mono text-muted/55">
+              <span className="text-[8.5px] font-mono text-muted-subtle">
                 {Math.round(bundle.confidence * 100)}%
               </span>
             )}
@@ -1070,14 +1070,14 @@ function BundleCard({
             <p className="mt-0.5 text-[10.5px] text-muted leading-relaxed line-clamp-2">{bundle.summary}</p>
           )}
 
-          <div className="mt-2 flex items-center gap-2 flex-wrap text-[9px] font-mono text-muted/70">
+          <div className="mt-2 flex items-center gap-2 flex-wrap text-[9px] font-mono text-muted">
             <span className="inline-flex items-center gap-1">
               <Icon name="history" size={9} />
               {bundle.commit_count} {bundle.commit_count === 1 ? "commit" : "commits"}
             </span>
             {bundle.first_sha && (
               <>
-                <span className="text-muted/40">·</span>
+                <span className="text-muted-subtle">·</span>
                 <span>
                   {bundle.first_sha.slice(0, 7)}
                   {bundle.last_sha && bundle.last_sha !== bundle.first_sha
@@ -1088,19 +1088,19 @@ function BundleCard({
             )}
             {bundle.card_id && (
               <>
-                <span className="text-muted/40">·</span>
+                <span className="text-muted-subtle">·</span>
                 {card && onOpenCard ? (
                   <button
                     type="button"
                     onClick={() => onOpenCard(card)}
-                    className="inline-flex items-center gap-1 text-muted/70 hover:text-accent-text transition-colors"
+                    className="inline-flex items-center gap-1 text-muted hover:text-accent-text transition-colors"
                     title={`Open ${card.title}`}
                   >
                     <Icon name="board" size={9} />
                     {bundle.card_id}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-muted/70">
+                  <span className="inline-flex items-center gap-1 text-muted">
                     <Icon name="board" size={9} />
                     {bundle.card_id}
                   </span>
@@ -1178,13 +1178,13 @@ function BundleCard({
                 onClick={() => onInspect(commit.sha)}
                 className="w-full flex items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-card-hover transition-colors"
               >
-                <span className="font-mono text-[8.5px] text-muted/60 shrink-0">
+                <span className="font-mono text-[8.5px] text-muted-subtle shrink-0">
                   {commit.sha.slice(0, 7)}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[10px] text-text" title={commit.subject}>
                   {commit.subject}
                 </span>
-                <span className="shrink-0 text-[8.5px] font-mono text-muted/50">
+                <span className="shrink-0 text-[8.5px] font-mono text-muted-subtle">
                   {date ? relative(date) : commit.date}
                 </span>
               </button>
@@ -1564,7 +1564,7 @@ export function HistoryView({
         })}
 
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden sm:inline text-[9px] font-mono text-muted/60">
+          <span className="hidden sm:inline text-[9px] font-mono text-muted-subtle">
             {boardName || "all boards"}
           </span>
           <button
@@ -1600,7 +1600,7 @@ export function HistoryView({
                     Board changes, agent sessions, and commits in one stream.
                   </p>
                 </div>
-                <div className="text-right text-[9px] font-mono text-muted/60">
+                <div className="text-right text-[9px] font-mono text-muted-subtle">
                   <div>{boardName ? `${boardName}.board` : "all boards"}</div>
                   <div className="mt-0.5">
                     {allEvents.length > 0 ? `updated ${relative(allEvents[0].at)}` : "no activity yet"}
@@ -1666,7 +1666,7 @@ export function HistoryView({
                       <span className="text-[9px] font-medium uppercase tracking-[0.13em] text-muted-strong">
                         {group.label}
                       </span>
-                      <span className="text-[9px] font-mono text-muted/60">{group.events.length}</span>
+                      <span className="text-[9px] font-mono text-muted-subtle">{group.events.length}</span>
                       <span className="flex-1 h-px bg-border/50" />
                     </div>
                     <div className="relative pl-8">
@@ -1701,7 +1701,7 @@ export function HistoryView({
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="hidden sm:inline-flex items-center gap-2 text-[9px] font-mono text-muted/70">
+                  <span className="hidden sm:inline-flex items-center gap-2 text-[9px] font-mono text-muted">
                     <span className="text-success">+{shortNumber(commitAdditions)}</span>
                     <span className="text-danger">-{shortNumber(commitDeletions)}</span>
                   </span>
@@ -1719,7 +1719,7 @@ export function HistoryView({
                       ))}
                     </QuietSelect>
                   ) : (
-                    <span className="text-[9px] font-mono text-muted/60">{resolvedBranch}</span>
+                    <span className="text-[9px] font-mono text-muted-subtle">{resolvedBranch}</span>
                   )}
                 </div>
               </header>
@@ -1780,13 +1780,13 @@ export function HistoryView({
               ) : (
                 <div className="mt-3 rounded-xl border border-border/80 bg-surface/10 overflow-hidden">
                   <div className="h-8 px-3 border-b border-border/60 flex items-center gap-2">
-                    <span className="text-[8.5px] font-mono uppercase tracking-[0.13em] text-muted/60">
+                    <span className="text-[8.5px] font-mono uppercase tracking-[0.13em] text-muted-subtle">
                       Commit timeline
                     </span>
-                    <span className="text-[8.5px] font-mono text-muted/40">
+                    <span className="text-[8.5px] font-mono text-muted-subtle">
                       {resolvedBranch}
                     </span>
-                    <span className="ml-auto text-[8.5px] font-mono text-muted/50">
+                    <span className="ml-auto text-[8.5px] font-mono text-muted-subtle">
                       {filteredCommits.length} of {commits.length}
                     </span>
                   </div>
@@ -1932,7 +1932,7 @@ export function HistoryView({
                 <div className="text-[12px] font-medium text-text truncate">
                   {selectedCommit ? cleanSubject(selectedCommit.subject) : "Commit diff"}
                 </div>
-                <div className="text-[9px] font-mono text-muted/60 truncate">
+                <div className="text-[9px] font-mono text-muted-subtle truncate">
                   {selectedCommit ? `${selectedCommit.author} · ${commitType(selectedCommit.subject)}` : "Inspecting commit"}
                 </div>
               </div>
@@ -1971,11 +1971,11 @@ export function HistoryView({
                       <span>{plural(diffData.files_changed.length, "file")}</span>
                       {selectedCommit && (
                         <>
-                          <span className="text-muted/40">·</span>
+                          <span className="text-muted-subtle">·</span>
                           <span>{selectedCommit.author}</span>
                           {parseDate(selectedCommit.date) && (
                             <>
-                              <span className="text-muted/40">·</span>
+                              <span className="text-muted-subtle">·</span>
                               <span>{fullDate(parseDate(selectedCommit.date)!)}</span>
                             </>
                           )}
@@ -1986,7 +1986,7 @@ export function HistoryView({
 
                   {diffData.files_changed.length > 0 && (
                     <div>
-                      <div className="text-[8.5px] font-sans uppercase tracking-[0.13em] text-muted/60 mb-1.5">
+                      <div className="text-[8.5px] font-sans uppercase tracking-[0.13em] text-muted-subtle mb-1.5">
                         Files
                       </div>
                       <div className="flex flex-wrap gap-1">
@@ -2003,7 +2003,7 @@ export function HistoryView({
                   )}
 
                   <div>
-                    <div className="text-[8.5px] font-sans uppercase tracking-[0.13em] text-muted/60 mb-1.5">
+                    <div className="text-[8.5px] font-sans uppercase tracking-[0.13em] text-muted-subtle mb-1.5">
                       Unified diff
                     </div>
                     <div className="rounded-lg border border-border/70 bg-surface/30 p-2.5 overflow-x-auto text-[10px] leading-relaxed">

@@ -1,18 +1,10 @@
 // Label color system — auto-assign from a 10-color palette by name hash.
 // Colors come from CSS vars (--label-0 .. --label-9) so they adapt to theme.
 
-export const LABEL_COLORS = [
-  "#ef4444", // red
-  "#f97316", // orange
-  "#f59e0b", // amber
-  "#10b981", // emerald
-  "#14b8a6", // teal
-  "#38bdf8", // sky
-  "#71717a", // zinc
-  "#a1a1aa", // slate light
-  "#94a3b8", // slate
-  "#52525b", // dark zinc
-];
+import { LABEL_PALETTES } from "./theme";
+
+export const LABEL_COLORS = LABEL_PALETTES.dark;
+export const LABEL_BG_TINT_PERCENT = 14;
 
 function hashString(s: string): number {
   let h = 0;
@@ -30,10 +22,10 @@ export interface LabelStyle {
 
 export function labelColor(name: string): LabelStyle {
   const idx = hashString(name.toLowerCase()) % LABEL_COLORS.length;
-  const color = LABEL_COLORS[idx];
+  const color = `var(--label-${idx})`;
   return {
     color,
-    bg: `color-mix(in srgb, ${color} 18%, transparent)`,
+    bg: `color-mix(in srgb, ${color} ${LABEL_BG_TINT_PERCENT}%, transparent)`,
     className: "",
   };
 }
@@ -41,5 +33,5 @@ export function labelColor(name: string): LabelStyle {
 /** Tailwind-friendly class string using arbitrary values with CSS vars */
 export function labelClasses(name: string): string {
   const idx = hashString(name.toLowerCase()) % LABEL_COLORS.length;
-  return `text-[var(--label-${idx})] bg-[color-mix(in_srgb,var(--label-${idx})_18%,transparent)]`;
+  return `text-[var(--label-${idx})] bg-[color-mix(in_srgb,var(--label-${idx})_${LABEL_BG_TINT_PERCENT}%,transparent)]`;
 }

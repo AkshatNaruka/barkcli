@@ -44,7 +44,7 @@ const SEVERITY_LABEL: Record<GuardSeverity, string> = {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted/70">
+    <div className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted">
       {children}
     </div>
   );
@@ -68,13 +68,13 @@ function Finding({ finding }: { finding: GuardFinding }) {
         className={`mt-[5px] h-1 w-1 shrink-0 rounded-full bg-current ${SEVERITY_STYLES[finding.severity]}`}
       />
       <span className="min-w-0">
-        <span className="font-mono text-[9.5px] text-muted/70">
+        <span className="font-mono text-[9.5px] text-muted">
           {finding.path}
           {finding.line != null ? `:${finding.line}` : ""}
         </span>
         <span className="ml-1.5 text-text">{finding.message}</span>
         {finding.suggestion && (
-          <span className="mt-0.5 block text-[10px] text-muted/70">
+          <span className="mt-0.5 block text-[10px] text-muted">
             {finding.suggestion}
           </span>
         )}
@@ -154,7 +154,7 @@ export function ReceiptPanel({
               <span className="h-1 w-1 rounded-full bg-current" />
               {CONFIDENCE_LABEL[receipt.confidence.level]}
             </span>
-            <span className="font-mono text-[9px] text-muted/60">
+            <span className="font-mono text-[9px] text-muted-subtle">
               {receipt.id}
             </span>
           </div>
@@ -258,7 +258,7 @@ export function ReceiptPanel({
       <div className="mt-4">
         <div className="flex items-center justify-between">
           <SectionLabel>Guard</SectionLabel>
-          <span className="font-mono text-[9px] text-muted/70">
+          <span className="font-mono text-[9px] text-muted">
             {receipt.guard.ran
               ? guardFindings > 0
                 ? `${receipt.guard.errors} errors · ${receipt.guard.warnings} warnings`
@@ -295,7 +295,7 @@ export function ReceiptPanel({
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 font-mono text-[9px] text-muted/60">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 font-mono text-[9px] text-muted-subtle">
         <span>
           {receipt.agent.provider}
           {receipt.agent.model ? ` · ${receipt.agent.model}` : ""}

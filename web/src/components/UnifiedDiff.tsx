@@ -143,7 +143,7 @@ function CommentComposer({
 }) {
   return (
     <div className="border-y border-accent/30 bg-surface px-3 py-2">
-      <div className="flex items-center gap-2 text-[9px] uppercase tracking-wide text-muted/60">
+      <div className="flex items-center gap-2 text-[9px] uppercase tracking-wide text-muted-subtle">
         <Icon name="comment" size={9} />
         Comment on {label}
       </div>
@@ -179,7 +179,7 @@ function CommentComposer({
         >
           Cancel
         </button>
-        <span className="ml-auto text-[9px] text-muted/45">⌘↵ to add</span>
+        <span className="ml-auto text-[9px] text-muted-subtle">⌘↵ to add</span>
       </div>
     </div>
   );
@@ -388,7 +388,7 @@ export function UnifiedDiff({
                   setTimeout(() => setCopiedPath(null), 1200);
                 }}
                 title="Copy file path"
-                className="shrink-0 rounded px-1 py-0.5 text-[9.5px] text-muted/70 hover:bg-white/[0.06] hover:text-text"
+                className="shrink-0 rounded px-1 py-0.5 text-[9.5px] text-muted hover:bg-white/[0.06] hover:text-text"
               >
                 {copiedPath === file.path ? "Copied" : "Copy"}
               </button>
@@ -440,7 +440,7 @@ export function UnifiedDiff({
 
             {comments.length > 0 && (
               <div className="border-b border-border/60 bg-bg/40 px-3 py-2">
-                <div className="flex items-center gap-2 text-[9px] uppercase tracking-wide text-muted/60">
+                <div className="flex items-center gap-2 text-[9px] uppercase tracking-wide text-muted-subtle">
                   <Icon name="comment" size={9} />
                   {openComments.length} open · {comments.length} total
                 </div>
@@ -450,16 +450,16 @@ export function UnifiedDiff({
                       key={comment.id}
                       className={`rounded border px-2 py-1.5 text-[10px] ${
                         comment.resolved
-                          ? "border-border/50 text-muted/50"
+                          ? "border-border/50 text-muted-subtle"
                           : "border-warning/25 bg-warning-soft text-text"
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-[9px] text-muted/65">
+                        <span className="font-mono text-[9px] text-muted-subtle">
                           {lineLabel(comment.line)}
                         </span>
                         {comment.side && (
-                          <span className="font-mono text-[8.5px] uppercase text-muted/50">
+                          <span className="font-mono text-[8.5px] uppercase text-muted-subtle">
                             {comment.side}
                           </span>
                         )}
@@ -479,7 +479,7 @@ export function UnifiedDiff({
                             <button
                               type="button"
                               onClick={() => onDeleteComment(comment.id)}
-                              className="rounded px-1 py-0.5 text-[9px] text-muted/60 hover:bg-danger-soft hover:text-danger"
+                              className="rounded px-1 py-0.5 text-[9px] text-muted-subtle hover:bg-danger-soft hover:text-danger"
                               aria-label="Delete comment"
                             >
                               ×
@@ -534,7 +534,7 @@ export function UnifiedDiff({
                               ? "text-emerald-400 font-bold"
                               : line.kind === "delete"
                                 ? "text-rose-400 font-bold"
-                                : "text-muted/45";
+                                : "text-muted-subtle";
                           const codeTone =
                             line.kind === "add"
                               ? "text-emerald-200"
@@ -544,11 +544,11 @@ export function UnifiedDiff({
                           const oldNumTone =
                             line.kind === "delete"
                               ? "text-rose-400/70"
-                              : "text-muted/45";
+                              : "text-muted-subtle";
                           const newNumTone =
                             line.kind === "add"
                               ? "text-emerald-400/70"
-                              : "text-muted/45";
+                              : "text-muted-subtle";
                           const lineNumber = line.newNumber ?? line.oldNumber;
                           const side = line.kind === "delete" ? "old" : "new";
                           return (

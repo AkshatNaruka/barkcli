@@ -83,7 +83,7 @@ function SectionHeader({
         <Icon name={icon} size={13} />
       </span>
       <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted">{title}</h3>
-      <span className="text-[11px] text-muted/80 font-mono">{count}</span>
+      <span className="text-[11px] text-muted font-mono">{count}</span>
     </div>
   );
 }
@@ -445,7 +445,7 @@ function NewContributionDialog({
               onChange={(event) => setTitle(event.target.value)}
               autoFocus
               placeholder="What did you learn?"
-              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-text placeholder:text-muted/60 focus:border-accent focus:outline-none"
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-text placeholder:text-muted-subtle focus:border-accent focus:outline-none"
             />
           </label>
           <div className="grid grid-cols-2 gap-3">
@@ -488,7 +488,7 @@ function NewContributionDialog({
               onChange={(event) => setText(event.target.value)}
               rows={4}
               placeholder="What supports this? Link a result, a reproduction, or an observation."
-              className="w-full resize-none rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] leading-relaxed text-text placeholder:text-muted/60 focus:border-accent focus:outline-none"
+              className="w-full resize-none rounded-md border border-border bg-surface px-3 py-2 text-[12.5px] leading-relaxed text-text placeholder:text-muted-subtle focus:border-accent focus:outline-none"
             />
           </label>
           {error && (

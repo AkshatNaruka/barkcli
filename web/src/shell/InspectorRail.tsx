@@ -238,7 +238,7 @@ export function InspectorRail({
 
       <div className="px-3.5 pt-5 pb-2 flex items-center justify-between shrink-0">
         <span className="text-[10px] uppercase tracking-[0.14em] text-muted">Attention</span>
-        <span className="text-[10px] font-mono text-muted/70">{attention.length}</span>
+        <span className="text-[10px] font-mono text-muted">{attention.length}</span>
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 min-h-0">
@@ -269,11 +269,11 @@ export function InspectorRail({
                 <div className="flex items-center gap-2">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone} ${t.label === "running" ? "animate-pulse" : ""}`} />
                   <span className="text-[12.5px] text-text truncate flex-1">{t.title}</span>
-                  <span className="text-[10px] font-mono text-muted/80 shrink-0">{ago(t.at)}</span>
+                  <span className="text-[10px] font-mono text-muted shrink-0">{ago(t.at)}</span>
                 </div>
                 <div className="pl-3.5 mt-0.5 flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wide text-muted/80">{t.label}</span>
-                  {t.meta && <span className="text-[10px] font-mono text-muted/60">{t.meta}</span>}
+                  <span className="text-[10px] uppercase tracking-wide text-muted">{t.label}</span>
+                  {t.meta && <span className="text-[10px] font-mono text-muted-subtle">{t.meta}</span>}
                 </div>
               </button>
             );
@@ -304,10 +304,10 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: "suc
     tone === "success" ? "text-success" : tone === "warning" ? "text-warning" : "text-accent-text";
   return (
     <div className="rounded-md border border-border/70 bg-card/30 px-2 py-1.5">
-      <div className={`text-[18px] leading-none font-mono tabular-nums ${value > 0 ? color : "text-muted/50"}`}>
+      <div className={`text-[18px] leading-none font-mono tabular-nums ${value > 0 ? color : "text-muted-subtle"}`}>
         {value}
       </div>
-      <div className="mt-1 text-[10px] uppercase tracking-[0.1em] text-muted/80">{label}</div>
+      <div className="mt-1 text-[10px] uppercase tracking-[0.1em] text-muted">{label}</div>
     </div>
   );
 }

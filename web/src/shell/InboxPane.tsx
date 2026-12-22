@@ -64,15 +64,15 @@ function ThreadRow({
         <span className={`min-w-0 flex-1 truncate text-[12.5px] ${selected ? "font-medium" : ""}`}>
           {thread.title}
         </span>
-        <span className="shrink-0 font-mono text-[9.5px] text-muted/80">
+        <span className="shrink-0 font-mono text-[9.5px] text-muted">
           {relativeTime(thread.updated_at)}
         </span>
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 pl-3.5 font-mono text-[9.5px] text-muted/75">
+      <span className="flex min-w-0 items-center gap-1.5 pl-3.5 font-mono text-[9.5px] text-muted">
         <span className="truncate">{thread.id}</span>
         {thread.backend && (
           <>
-            <span className="text-muted/35">·</span>
+            <span className="text-muted-subtle">·</span>
             <span className="truncate">{thread.backend}</span>
           </>
         )}
@@ -154,7 +154,7 @@ export function InboxPane({
             ) : (
               <span className="text-[12px] font-medium text-text">Bark</span>
             )}
-            <span className="font-mono text-[9.5px] text-muted/70">{threads.length}</span>
+            <span className="font-mono text-[9.5px] text-muted">{threads.length}</span>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <button
@@ -189,7 +189,7 @@ export function InboxPane({
         </div>
 
         <div className="group relative flex h-8 items-center rounded-md border border-border/80 bg-surface/40 transition-colors focus-within:border-border-strong focus-within-ring">
-          <Icon name="search" size={12} className="ml-2.5 shrink-0 text-muted/70" />
+          <Icon name="search" size={12} className="ml-2.5 shrink-0 text-muted" />
           <input
             ref={searchRef}
             type="search"
@@ -204,7 +204,7 @@ export function InboxPane({
             placeholder="Search threads"
             aria-label="Search threads"
             data-testid="thread-search"
-            className="min-w-0 flex-1 bg-transparent px-2 text-[11.5px] text-text placeholder:text-muted/70"
+            className="min-w-0 flex-1 bg-transparent px-2 text-[11.5px] text-text placeholder:text-muted"
           />
           {search ? (
             <button
@@ -216,7 +216,7 @@ export function InboxPane({
               <Icon name="x" size={10} />
             </button>
           ) : (
-            <kbd className="mr-2 shrink-0 rounded border border-border/80 px-1 font-mono text-[9px] leading-4 text-muted/60">
+            <kbd className="mr-2 shrink-0 rounded border border-border/80 px-1 font-mono text-[9px] leading-4 text-muted-subtle">
               /
             </kbd>
           )}
@@ -228,7 +228,7 @@ export function InboxPane({
           <SkeletonRows />
         ) : filtered.length === 0 ? (
           <div className="px-2 py-10 text-center">
-            <Icon name="inbox" size={16} className="mx-auto text-muted/50" />
+            <Icon name="inbox" size={16} className="mx-auto text-muted-subtle" />
             <p className="mt-2 text-[11px] text-muted">
               {search ? "No threads match that search." : "No threads on this board yet."}
             </p>
@@ -258,7 +258,7 @@ export function InboxPane({
                 <section key={group.key} aria-labelledby={`thread-group-${group.key}`}>
                   <h2
                     id={`thread-group-${group.key}`}
-                    className="flex h-7 items-center gap-1.5 px-2.5 text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted/75"
+                    className="flex h-7 items-center gap-1.5 px-2.5 text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted"
                   >
                     <span
                       className={`h-1 w-1 rounded-full ${
@@ -270,7 +270,7 @@ export function InboxPane({
                       }`}
                     />
                     <span>{group.label}</span>
-                    <span className="ml-auto font-mono text-[9px] tracking-normal text-muted/55">
+                    <span className="ml-auto font-mono text-[9px] tracking-normal text-muted-subtle">
                       {group.items.length}
                     </span>
                   </h2>

@@ -289,7 +289,7 @@ function StatTile({
       </div>
       <div className="min-w-0">
         <div className="text-[9px] uppercase tracking-[0.14em] text-muted">{label}</div>
-        <div className="text-[9.5px] text-muted/70 truncate mt-0.5">{hint}</div>
+        <div className="text-[9.5px] text-muted truncate mt-0.5">{hint}</div>
       </div>
       <div className="ml-auto shrink-0">{visual}</div>
     </div>
@@ -342,12 +342,12 @@ function WorkerRow({
                 e.stopPropagation();
                 onStop(worker.session!);
               }}
-              className="ml-auto p-0.5 rounded text-muted/70 hover:text-danger hover:bg-danger/10 transition-colors"
+              className="ml-auto p-0.5 rounded text-muted hover:text-danger hover:bg-danger/10 transition-colors"
             >
               <Icon name="stop" size={10} />
             </IconButton>
           )}
-          <span className={`${canStop ? "" : "ml-auto"} text-[8.5px] font-mono text-muted/80 uppercase shrink-0`}>
+          <span className={`${canStop ? "" : "ml-auto"} text-[8.5px] font-mono text-muted uppercase shrink-0`}>
             {worker.backend}
           </span>
         </div>
@@ -365,7 +365,7 @@ function WorkerRow({
           <span className="ml-auto shrink-0 opacity-70">{worker.active ? since(worker.startedAt) : ""}</span>
         </div>
         {worker.note && (
-          <div className="mt-1 text-[9px] text-muted/70 truncate">{worker.note}</div>
+          <div className="mt-1 text-[9px] text-muted truncate">{worker.note}</div>
         )}
       </div>
     </div>
@@ -437,14 +437,14 @@ function AgentCard({
           </div>
           <div className="flex items-center gap-2 mt-0.5">
             <span className="text-[9.5px] text-muted">{ROLE_LABEL[agent.role] ?? agent.role}</span>
-            <span className="text-muted/30">·</span>
+            <span className="text-muted-subtle">·</span>
             <span className={`text-[9.5px] ${working ? "text-accent-text" : "text-muted"}`}>
               {working ? "working" : "idle"}
             </span>
           </div>
         </div>
         <span className="mt-1 shrink-0" style={{ color: working ? color : "var(--muted)" }}>
-          <Wave active={working} className={working ? "" : "text-muted/40"} />
+          <Wave active={working} className={working ? "" : "text-muted-subtle"} />
         </span>
         {!agent.synthetic && (
           <button
@@ -452,7 +452,7 @@ function AgentCard({
             onClick={() => onRemove(agent)}
             title={removeArmed ? "Click again to remove" : "Remove agent"}
             aria-label={removeArmed ? "Confirm remove agent" : "Remove agent"}
-            className={`ml-1 shrink-0 rounded text-muted/60 hover:text-danger transition-all ${
+            className={`ml-1 shrink-0 rounded text-muted-subtle hover:text-danger transition-all ${
               removeArmed
                 ? "px-1.5 py-0.5 text-[9px] bg-danger/10 text-danger opacity-100"
                 : "p-1 opacity-0 group-hover:opacity-100"
@@ -482,7 +482,7 @@ function AgentCard({
               />
             ))}
             {hidden > 0 && (
-              <div className="pl-[11px] text-[9px] font-mono text-muted/70">+{hidden} earlier attempts</div>
+              <div className="pl-[11px] text-[9px] font-mono text-muted">+{hidden} earlier attempts</div>
             )}
           </div>
         )}
@@ -493,7 +493,7 @@ function AgentCard({
         {(agent.failed_tasks?.length ?? 0) > 0 && (
           <span className="text-danger">{agent.failed_tasks.length} failed</span>
         )}
-        <span className="text-muted/60">{activeCount} active</span>
+        <span className="text-muted-subtle">{activeCount} active</span>
         <span className="ml-auto flex items-center gap-1">
           <Icon name="clock" size={9} />
           {lastSeen
@@ -544,7 +544,7 @@ function RegisterAgentModal({
   };
 
   const field =
-    "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70";
+    "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/70";
 
   return (
     <AccessibleDialog
@@ -619,7 +619,7 @@ function RegisterAgentModal({
             </div>
           </label>
           {error && <p className="text-[10.5px] text-danger">{error}</p>}
-          <p className="text-[9.5px] text-muted/70 leading-relaxed">
+          <p className="text-[9.5px] text-muted leading-relaxed">
             Agents appear in the orchestra and can be assigned to cards. Work runs in an isolated worktree.
           </p>
         </div>
@@ -681,7 +681,7 @@ function QueueRow({
           onClick={() => onDelete(task)}
           title="Delete task"
           aria-label="Delete task"
-          className="ml-auto p-0.5 rounded text-muted/50 hover:text-danger opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+          className="ml-auto p-0.5 rounded text-muted-subtle hover:text-danger opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
         >
           <Icon name="x" size={10} />
         </button>
@@ -695,7 +695,7 @@ function QueueRow({
           {task.priority.slice(0, 1).toUpperCase()}
         </span>
         <span className="truncate">{task.assigned_agent || "unassigned"}</span>
-        <span className="text-muted/40">·</span>
+        <span className="text-muted-subtle">·</span>
         <span className="shrink-0">{since(task.created_at)}</span>
         {task.stalled && (
           <span className="ml-auto shrink-0 text-warning/80">no heartbeat</span>
@@ -1222,7 +1222,7 @@ export function OrchestrateView({ boardName }: { boardName: string | null }) {
           <div className="border-t border-border/70 p-3 shrink-0">
             <div className="flex items-center gap-1.5 mb-1.5">
               <span className="text-[9px] uppercase tracking-[0.14em] text-muted">Orchestration</span>
-              <span className="text-[9px] font-mono text-muted/60">{status?.status || "idle"}</span>
+              <span className="text-[9px] font-mono text-muted-subtle">{status?.status || "idle"}</span>
             </div>
             <div className="grid grid-cols-4 gap-1">
               {[

@@ -156,7 +156,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               }}
               placeholder="Open file by name or path…"
               aria-label="Search files"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted/60"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted-subtle"
             />
             <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted">
               esc
@@ -191,7 +191,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                       : "text-muted-strong hover:bg-white/[0.04] hover:text-text"
                   }`}
                 >
-                  <Icon name="doc" size={12} className="shrink-0 text-muted/70" />
+                  <Icon name="doc" size={12} className="shrink-0 text-muted" />
                   <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
                     {entry.path}
                   </span>
@@ -199,7 +199,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               ))
             )}
           </div>
-          <div className="flex h-9 shrink-0 items-center justify-between border-t border-border/70 px-3 font-mono text-[9px] text-muted/60">
+          <div className="flex h-9 shrink-0 items-center justify-between border-t border-border/70 px-3 font-mono text-[9px] text-muted-subtle">
             <span>↑↓ move · enter ask</span>
             <span>{results.length} files</span>
           </div>
@@ -211,7 +211,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               {selected || "No file selected"}
             </span>
             {file && (
-              <span className="shrink-0 font-mono text-[9.5px] text-muted/60">
+              <span className="shrink-0 font-mono text-[9.5px] text-muted-subtle">
                 {file.bytes.toLocaleString()} bytes
               </span>
             )}
@@ -259,7 +259,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                   <div
                     data-testid="quick-open-gutter"
                     aria-hidden="true"
-                    className="shrink-0 select-none whitespace-pre border-r border-border/50 px-2 text-right text-muted/40"
+                    className="shrink-0 select-none whitespace-pre border-r border-border/50 px-2 text-right text-muted-subtle"
                   >
                     {lines.slice(0, 800).map((_, i) => i + 1).join("\n")}
                   </div>

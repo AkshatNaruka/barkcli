@@ -130,7 +130,7 @@ function ModalShell({
 }
 
 const fieldCls =
-  "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted/50 outline-none focus:border-accent/70 transition-colors";
+  "w-full bg-card border border-border rounded-md px-2.5 py-2 text-[12px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/70 transition-colors";
 
 function CreateSkillModal({
   onClose,
@@ -232,7 +232,7 @@ function CreateSkillModal({
         </Field>
       </div>
       {error && <p className="mt-2 text-[11px] text-danger">{error}</p>}
-      <p className="mt-2 text-[10px] text-muted/70">
+      <p className="mt-2 text-[10px] text-muted">
         Saved to <span className="font-mono">.board/skills/</span>. New skills start enabled.
       </p>
     </ModalShell>
@@ -342,7 +342,7 @@ function InstallSkillModal({
         </div>
       )}
 
-      <p className="mt-3 text-[10px] text-muted/70">
+      <p className="mt-3 text-[10px] text-muted">
         Markdown with frontmatter is picked up. Installs are pinned in <span className="font-mono">skills.lock</span>.
       </p>
     </ModalShell>
@@ -421,7 +421,7 @@ function DiscoverSkillsModal({
       ) : skills.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
           <p className="text-[12px] text-muted">No skill files found.</p>
-          <p className="mt-1 text-[10.5px] leading-relaxed text-muted/60">
+          <p className="mt-1 text-[10.5px] leading-relaxed text-muted-subtle">
             Looked in <span className="font-mono">.board/skills</span>,{" "}
             <span className="font-mono">skills</span>,{" "}
             <span className="font-mono">.claude/skills</span>,{" "}
@@ -435,7 +435,7 @@ function DiscoverSkillsModal({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[12px] font-medium text-text">{skill.name}</span>
-                  <span className="font-mono text-[8.5px] uppercase text-muted/50">
+                  <span className="font-mono text-[8.5px] uppercase text-muted-subtle">
                     {skill.source}
                   </span>
                   {skill.always && (
@@ -447,7 +447,7 @@ function DiscoverSkillsModal({
                 <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted">
                   {skill.description || "No description"}
                 </p>
-                <div className="mt-1 truncate font-mono text-[8.5px] text-muted/45">
+                <div className="mt-1 truncate font-mono text-[8.5px] text-muted-subtle">
                   {skill.path}
                 </div>
                 {skill.triggers.length > 0 && (
@@ -455,7 +455,7 @@ function DiscoverSkillsModal({
                     {skill.triggers.slice(0, 6).map((trigger) => (
                       <span
                         key={trigger}
-                        className="rounded border border-border/70 px-1 py-0.5 font-mono text-[8px] text-muted/70"
+                        className="rounded border border-border/70 px-1 py-0.5 font-mono text-[8px] text-muted"
                       >
                         {trigger}
                       </span>
@@ -480,7 +480,7 @@ function DiscoverSkillsModal({
         </div>
       )}
       {error && <p className="mt-3 text-[11px] text-danger">{error}</p>}
-      <p className="mt-3 text-[10px] text-muted/70">
+      <p className="mt-3 text-[10px] text-muted">
         Imports are copied into <span className="font-mono">.board/skills/</span> and start enabled.
       </p>
     </ModalShell>
@@ -815,7 +815,7 @@ export function SkillsView() {
           <div className="flex items-center gap-2 flex-wrap min-w-0 max-w-full md:shrink-0 md:ml-auto">
             {viewTab !== "toolchain" && (
               <div className="relative min-w-0 max-w-full flex-1 sm:flex-initial">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted/70 pointer-events-none">
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
                   <Icon name="search" size={12} />
                 </span>
                 <input
@@ -823,7 +823,7 @@ export function SkillsView() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={viewTab === "skills_sh" ? "Search skills.sh…" : "Search skills…"}
-                  className="h-8 w-full sm:w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted/60 outline-none focus:border-accent/60"
+                  className="h-8 w-full sm:w-[190px] bg-card border border-border rounded-md pl-7 pr-2.5 text-[11.5px] text-text placeholder:text-muted-subtle outline-none focus:border-accent/60"
                 />
               </div>
             )}
@@ -1006,13 +1006,15 @@ export function SkillsView() {
                     className={`group relative text-left rounded-lg border p-3 flex flex-col gap-2 cursor-pointer transition-all focus-within:ring-2 focus-within:ring-accent ${
                       s.enabled
                         ? "bg-card border-border hover:border-border-strong"
-                        : "bg-card/40 border-border/60 opacity-60 hover:opacity-80"
+                        : "bg-surface border-dashed border-border-strong hover:border-muted-subtle"
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
                       <span
                         className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-                          s.enabled ? "bg-accent-soft text-accent-text" : "bg-white/[0.04] text-muted"
+                          s.enabled
+                            ? "bg-accent-soft text-accent-text"
+                            : "bg-card border border-border text-muted"
                         }`}
                       >
                         <Icon name={meta.icon} size={14} />
@@ -1027,7 +1029,7 @@ export function SkillsView() {
                             {s.name}
                           </button>
                         </div>
-                        <span className="text-[9.5px] font-mono text-muted/70">{s.id}</span>
+                        <span className="text-[9.5px] font-mono text-muted-subtle">{s.id}</span>
                       </div>
                       <div className="relative z-10 shrink-0">
                         <Toggle
@@ -1051,12 +1053,15 @@ export function SkillsView() {
                     <div className="flex flex-wrap items-center gap-1 mt-auto">
                       <span className={`text-[9px] px-1.5 py-[2px] rounded border ${meta.tone}`}>{meta.label}</span>
                       {s.triggers.slice(0, 3).map((t) => (
-                        <span key={t} className="text-[9.5px] font-mono px-1.5 py-[2px] rounded bg-white/[0.04] text-muted">
+                        <span
+                          key={t}
+                          className="text-[9.5px] font-mono px-1.5 py-[2px] rounded bg-card border border-border text-muted"
+                        >
                           {t}
                         </span>
                       ))}
                       {s.triggers.length > 3 && (
-                        <span className="text-[9.5px] font-mono text-muted/60">+{s.triggers.length - 3}</span>
+                        <span className="text-[9.5px] font-mono text-muted-subtle">+{s.triggers.length - 3}</span>
                       )}
                     </div>
                   </div>
@@ -1195,7 +1200,7 @@ export function SkillsView() {
                           </div>
                         )}
                         {pkg.binary_path && (
-                          <div className="truncate text-muted/60 font-mono text-[9px] mt-1">
+                          <div className="truncate text-muted-subtle font-mono text-[9px] mt-1">
                             {pkg.binary_path}
                           </div>
                         )}

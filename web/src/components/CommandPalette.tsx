@@ -302,7 +302,7 @@ export function CommandPalette({
             aria-controls="command-palette-list"
             aria-autocomplete="list"
             aria-activedescendant={rows[active] ? `command-palette-row-${active}` : undefined}
-            className="w-full bg-transparent text-[15px] tracking-[-0.01em] text-text placeholder:text-muted/50"
+            className="w-full bg-transparent text-[15px] tracking-[-0.01em] text-text placeholder:text-muted-subtle"
           />
         </div>
 
@@ -318,7 +318,7 @@ export function CommandPalette({
               <p className="text-[13px] text-muted-strong">
                 No matches{query.trim() ? ` for “${query.trim()}”` : ""}.
               </p>
-              <p className="mt-1 text-[12px] text-muted/60">
+              <p className="mt-1 text-[12px] text-muted-subtle">
                 Try a thread title, a tool, or a command like “theme”.
               </p>
             </div>
@@ -350,7 +350,7 @@ export function CommandPalette({
           ))}
         </div>
 
-        <div className="flex h-8 shrink-0 items-center justify-between border-t border-white/[0.04] px-4 text-[10.5px] text-muted/45">
+        <div className="flex h-8 shrink-0 items-center justify-between border-t border-white/[0.04] px-4 text-[10.5px] text-muted-subtle">
           <span>↑↓ navigate · ↵ open · esc close</span>
           <span>
             {rows.length} {rows.length === 1 ? "result" : "results"}

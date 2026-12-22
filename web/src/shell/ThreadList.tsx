@@ -401,7 +401,7 @@ export function ThreadList({
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search"
             aria-label="Search threads"
-            className="w-full bg-transparent text-[12px] text-text placeholder:text-muted/60"
+            className="w-full bg-transparent text-[12px] text-text placeholder:text-muted-subtle"
           />
           {search && (
             <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="cursor-pointer">

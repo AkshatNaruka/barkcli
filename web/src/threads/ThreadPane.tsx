@@ -205,7 +205,7 @@ function EventTime({ iso }: { iso: string }) {
   return (
     <time
       dateTime={iso}
-      className="font-mono text-[9.5px] text-muted/65 tabular-nums"
+      className="font-mono text-[9.5px] text-muted-subtle tabular-nums"
       title={date.toLocaleString()}
     >
       {absolute} · {relativeTime(iso)}
@@ -325,12 +325,12 @@ function UserMessageCard({
                     />
                   </button>
                 ) : (
-                  <Icon name={att.isImage ? "image" : "file"} size={12} className="text-muted/80 shrink-0" />
+                  <Icon name={att.isImage ? "image" : "file"} size={12} className="text-muted shrink-0" />
                 )}
                 <span className="font-mono text-[11px] text-text font-medium max-w-[160px] truncate" title={att.name}>
                   {att.name}
                 </span>
-                <span className="font-mono text-[9px] text-muted/60">
+                <span className="font-mono text-[9px] text-muted-subtle">
                   {formatFileSize(att.size)}
                 </span>
               </div>
@@ -1425,7 +1425,7 @@ export function ThreadPane({
               className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                 threadContextOpen
                   ? "bg-surface text-text shadow-xs"
-                  : "text-muted/80 hover:bg-surface/80 hover:text-text"
+                  : "text-muted hover:bg-surface/80 hover:text-text"
               }`}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
@@ -1467,7 +1467,7 @@ export function ThreadPane({
               className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                 isTerminalOpen
                   ? "bg-surface text-text shadow-xs"
-                  : "text-muted/80 hover:bg-surface/80 hover:text-text"
+                  : "text-muted hover:bg-surface/80 hover:text-text"
               }`}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
@@ -1488,7 +1488,7 @@ export function ThreadPane({
               className={`thread-action-inspector flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
                 inspectorOpen
                   ? "hidden"
-                  : "text-muted/80 hover:bg-surface/80 hover:text-text"
+                  : "text-muted hover:bg-surface/80 hover:text-text"
               }`}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
@@ -1645,7 +1645,7 @@ export function ThreadPane({
                         {data.title || data.text || event.text}
                       </p>
                       {data.detail && (
-                        <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-muted/80 bg-surface/60 rounded p-2">
+                        <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-muted bg-surface/60 rounded p-2">
                           {data.detail}
                         </p>
                       )}
@@ -1668,7 +1668,7 @@ export function ThreadPane({
                             Reject
                           </button>
                           {data.branch && (
-                            <span className="font-mono text-[10px] text-muted/70 bg-surface px-2 py-0.5 rounded">
+                            <span className="font-mono text-[10px] text-muted bg-surface px-2 py-0.5 rounded">
                               {data.branch}
                             </span>
                           )}
@@ -1717,7 +1717,7 @@ export function ThreadPane({
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-500/60 shrink-0" />
                           <span className="truncate flex-1">{event.text}</span>
-                          <span className="ml-auto text-muted/50 text-[10px] shrink-0">
+                          <span className="ml-auto text-muted-subtle text-[10px] shrink-0">
                             <EventTime iso={event.created_at} />
                           </span>
                         </div>
@@ -1749,7 +1749,7 @@ export function ThreadPane({
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                             <span>{isQuotaOrLimit ? "Quota Notice" : "Agent Notice"}</span>
                           </span>
-                          <span className="ml-auto text-muted/60 text-[10.5px] font-mono">
+                          <span className="ml-auto text-muted-subtle text-[10.5px] font-mono">
                             <EventTime iso={event.created_at} />
                           </span>
                         </div>
@@ -1891,7 +1891,7 @@ export function ThreadPane({
                               key={`${child.title}-${index}`}
                               className="flex gap-3 py-2.5 items-start"
                             >
-                              <span className="w-5 shrink-0 pt-0.5 font-mono text-[10px] text-muted/60 font-semibold">
+                              <span className="w-5 shrink-0 pt-0.5 font-mono text-[10px] text-muted-subtle font-semibold">
                                 {String(index + 1).padStart(2, "0")}
                               </span>
                               <div className="min-w-0 flex-1">
@@ -1900,7 +1900,7 @@ export function ThreadPane({
                                     {child.title}
                                   </span>
                                   {child.effort != null && (
-                                    <span className="font-mono text-[9.5px] text-muted/70 bg-surface px-1.5 py-0.5 rounded">
+                                    <span className="font-mono text-[9.5px] text-muted bg-surface px-1.5 py-0.5 rounded">
                                       {child.effort}h
                                     </span>
                                   )}
@@ -1912,7 +1912,7 @@ export function ThreadPane({
                                 )}
                                 {Array.isArray(child.acceptance_criteria) &&
                                   child.acceptance_criteria.length > 0 && (
-                                    <p className="mt-1 font-mono text-[9.5px] text-muted/70">
+                                    <p className="mt-1 font-mono text-[9.5px] text-muted">
                                       Acceptance: {child.acceptance_criteria.join(" · ")}
                                     </p>
                                   )}
@@ -1932,7 +1932,7 @@ export function ThreadPane({
                                 )}
                               </div>
                               {child.priority && (
-                                <span className="self-center font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-surface text-muted/70 font-semibold">
+                                <span className="self-center font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-surface text-muted font-semibold">
                                   {child.priority}
                                 </span>
                               )}
@@ -2039,9 +2039,9 @@ export function ThreadPane({
                     className="text-[11.5px] leading-relaxed text-muted"
                   >
                     <span className="font-medium text-muted-strong">{event.author}</span>
-                    <span className="mx-2 text-muted/40">·</span>
+                    <span className="mx-2 text-muted-subtle">·</span>
                     {event.text}
-                    <span className="ml-2 font-mono text-[9px] text-muted/50">
+                    <span className="ml-2 font-mono text-[9px] text-muted-subtle">
                       {relativeTime(event.created_at)}
                     </span>
                   </div>
@@ -2104,7 +2104,7 @@ export function ThreadPane({
                   <Icon
                     name="chevR"
                     size={11}
-                    className={`ml-1 text-muted/60 transition-transform duration-150 motion-reduce:transition-none ${activityOpen ? "rotate-90" : ""}`}
+                    className={`ml-1 text-muted-subtle transition-transform duration-150 motion-reduce:transition-none ${activityOpen ? "rotate-90" : ""}`}
                   />
                 </summary>
                 {activityOpen && (
@@ -2120,7 +2120,7 @@ export function ThreadPane({
                             />
                             <Icon name="spark" size={11} />
                             <span>Steps</span>
-                            <span className="ml-auto font-mono text-[10px] normal-case tracking-normal text-muted/70">
+                            <span className="ml-auto font-mono text-[10px] normal-case tracking-normal text-muted">
                               {stepCount}
                             </span>
                           </summary>
@@ -2164,7 +2164,7 @@ export function ThreadPane({
                             />
                             <Icon name="terminal" size={11} />
                             <span>Technical activity</span>
-                            <span className="ml-auto font-mono text-[10px] normal-case tracking-normal text-muted/70">
+                            <span className="ml-auto font-mono text-[10px] normal-case tracking-normal text-muted">
                               {activityEvents.length}
                             </span>
                           </summary>
@@ -2206,11 +2206,11 @@ export function ThreadPane({
                                       />
                                     </span>
                                     <span className="min-w-0 flex-1 truncate">{label}</span>
-                                    <span className="shrink-0 text-[10px] text-muted/60">
+                                    <span className="shrink-0 text-[10px] text-muted-subtle">
                                       <EventTime iso={event.created_at} />
                                     </span>
                                     <span
-                                      className="shrink-0 text-[10px] text-muted/50 transition-transform group-open/act:rotate-90"
+                                      className="shrink-0 text-[10px] text-muted-subtle transition-transform group-open/act:rotate-90"
                                       aria-hidden="true"
                                     >
                                       ▸

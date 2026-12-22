@@ -148,7 +148,7 @@ function Bar({
           {value}
           {suffix || ""}
         </span>
-        {pct > 0 && <span className="text-muted/70 text-[10px]">({pct}%)</span>}
+        {pct > 0 && <span className="text-muted text-[10px]">({pct}%)</span>}
       </div>
     </div>
   );
@@ -660,7 +660,7 @@ export function ReportsView({ board, sprints }: { board: BoardType; sprints: Spr
                   <span>Total Points: <strong className="font-mono text-text">{safeData.total_effort}</strong></span>
                 </div>
               </div>
-              <span className="text-[11px] text-muted/70 font-mono">
+              <span className="text-[11px] text-muted font-mono">
                 {board.columns?.length || 0} columns
               </span>
             </div>
