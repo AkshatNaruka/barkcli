@@ -531,6 +531,37 @@ impl TaskQueue {
     }
 }
 
+const MAX_CONTEXT_BYTES: usize = 200_000;
+
+fn populate_context_files_from_card(
+    root: &Path,
+    card_ctx: &crate::models::context::CardContext,
+) -> Vec<FileContext> {
+    let test_coverage = card_ctx
+        .test_coverage
+        .as_ref()
+        .map(|tc| serde_json::to_string(tc).unwrap_or_default());
+
+    card_ctx
+        .files
+        .iter()
+        .filter_map(|f| {
+            crate::repo::safe_join(root, &f.path, false).ok()?;
+            let normalized = crate::repo::normalize_relative(&f.path).ok()?;
+            let content = crate::repo::read_file(root, &normalized, MAX_CONTEXT_BYTES)
+                .ok()
+                .map(|file| file.content);
+            Some(FileContext {
+                path: normalized,
+                content,
+                symbols: f.symbols.clone(),
+                call_graph: None,
+                test_coverage: test_coverage.clone(),
+            })
+        })
+        .collect()
+}
+
 /// Populate FileContext entries from the board's code context for a given card.
 pub fn populate_context_files(card_id: &str, board_name: &str) -> Vec<FileContext> {
     let ctx = match crate::storage::context::read_context(board_name) {
@@ -543,22 +574,12 @@ pub fn populate_context_files(card_id: &str, board_name: &str) -> Vec<FileContex
         None => return Vec::new(),
     };
 
-    card_ctx
-        .files
-        .iter()
-        .map(|f| FileContext {
-            path: f.path.clone(),
-            content: std::fs::read_to_string(&f.path).ok(),
-            symbols: f.symbols.clone(),
-            call_graph: None,
-            test_coverage: card_ctx
-                .test_coverage
-                .as_ref()
-                .map(|tc| {
-                    serde_json::to_string(tc).unwrap_or_default()
-                }),
-        })
-        .collect()
+    let root = match crate::repo::project_root() {
+        Ok(root) => root,
+        Err(_) => return Vec::new(),
+    };
+
+    populate_context_files_from_card(&root, card_ctx)
 }
 
 /// Create a new task request
@@ -715,5 +736,65 @@ mod tests {
             queue.get(&task_id).unwrap().status,
             TaskStatus::NeedsInput
         );
+    }
+
+    #[test]
+    fn populate_context_files_confines_paths_to_workspace_root() {
+        let base = std::env::temp_dir().join(format!(
+            "bark_queue_confine_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let workspace = base.join("workspace");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(workspace.join("src")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let canary_file = outside.join("canary.txt");
+        std::fs::write(&canary_file, "CANARY_OUTSIDE_ROOT_QUEUE").unwrap();
+        std::fs::write(workspace.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let mut card_ctx = crate::models::context::CardContext::default();
+        card_ctx.files.push(crate::models::context::FileRef::new(
+            canary_file.to_string_lossy().to_string(),
+        ));
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("../outside/canary.txt"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&canary_file, workspace.join("escape_link")).unwrap();
+            card_ctx
+                .files
+                .push(crate::models::context::FileRef::new("escape_link"));
+        }
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("./src/main.rs"));
+        card_ctx
+            .files
+            .push(crate::models::context::FileRef::new("src/planned.rs"));
+
+        let loaded = populate_context_files_from_card(&workspace, &card_ctx);
+
+        assert_eq!(loaded.len(), 2, "only confined workspace paths should be returned");
+        assert_eq!(loaded[0].path, "src/main.rs");
+        assert_eq!(loaded[0].content.as_deref(), Some("fn main() {}\n"));
+        assert_eq!(loaded[1].path, "src/planned.rs");
+        assert_eq!(loaded[1].content, None);
+
+        for fc in &loaded {
+            if let Some(content) = &fc.content {
+                assert!(
+                    !content.contains("CANARY_OUTSIDE_ROOT_QUEUE"),
+                    "outside-workspace canary content leaked"
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
