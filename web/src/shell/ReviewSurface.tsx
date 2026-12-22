@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { connectWs, fetchPullRequests, fetchReviewQueue, fetchThreadRuns } from "../lib/api";
 import { sortQueue } from "../components/ReviewQueuePanel";
 import { CheckChip } from "../components/CheckStatus";
@@ -83,6 +83,7 @@ function PullRequestRow({
   item: PullRequestItem;
   onSelect: (item: PullRequestItem) => void;
 }) {
+  const titleId = useId();
   const isDraft = item.is_draft || item.title.toLowerCase().startsWith("draft:");
   const isOpen = item.state === "OPEN";
   const isMerged = item.state === "MERGED";
@@ -110,6 +111,7 @@ function PullRequestRow({
   return (
     <article
       className="review-pr-row"
+      aria-labelledby={titleId}
       data-pr-number={item.number}
     >
       <div className="review-pr-header">
@@ -117,6 +119,7 @@ function PullRequestRow({
           <span className={`review-pr-badge ${stateCls}`}>{stateLabel}</span>
           <span className="review-pr-num">#{item.number}</span>
           <button
+            id={titleId}
             type="button"
             className="review-pr-title-btn review-pr-title"
             onClick={() => onSelect(item)}

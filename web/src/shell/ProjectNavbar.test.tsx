@@ -88,8 +88,31 @@ describe("ProjectNavbar scope", () => {
     expect(screen.queryByRole("navigation", { name: "Global navigation" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open project tools" })).not.toBeInTheDocument();
     // Project tools still own their git/editor affordances.
-    expect(screen.getByTitle(/Git branch:/)).toBeInTheDocument();
+    const gitBtn = screen.getByRole("button", { name: "master Clean" });
+    expect(gitBtn).toBeInTheDocument();
+    expect(gitBtn).toHaveAccessibleDescription("Git branch and sync status");
+    expect(gitBtn).not.toHaveAttribute("aria-label");
+    expect(within(gitBtn).getByText("•")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("Open in VS Code")).toBeInTheDocument();
+  });
+
+  it("includes modified branch status in the git button accessible name and exposes sync context via aria-describedby", () => {
+    render(
+      <ProjectNavbar
+        {...base}
+        currentRoute="board"
+        scope="project"
+        project={{
+          name: "barkcli",
+          root: "/work/barkcli",
+          git: { branch: "feat/a11y", clean: false, changes: 4, ahead: 1, behind: 0 },
+        } as any}
+      />
+    );
+
+    const gitBtn = screen.getByRole("button", { name: "feat/a11y 4 modified" });
+    expect(gitBtn).toHaveAccessibleName("feat/a11y 4 modified");
+    expect(gitBtn).toHaveAccessibleDescription("Git branch and sync status");
   });
 
   it("opens Project tools in an AccessibleDialog drawer below 768px and restores focus on Escape", async () => {

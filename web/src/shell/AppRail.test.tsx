@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppRail } from "./AppRail";
+import { ThemeProvider } from "../lib/theme";
 
 const availableProjects = vi.fn(async () => [] as { name: string; path: string }[]);
 const recentProjects = vi.fn(async () => [] as { name: string; path: string }[]);
@@ -21,6 +22,7 @@ vi.mock("../lib/desktop", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   availableProjects.mockResolvedValue([]);
   recentProjects.mockResolvedValue([]);
   projectSummaries.mockResolvedValue([]);
@@ -43,14 +45,17 @@ describe("AppRail footer buttons", () => {  it("renders the 4 global footer butt
       />
     );
 
-    const docsBtn = screen.getByRole("button", { name: "Documentation and guides" });
-    const searchBtn = screen.getByRole("button", { name: "Search or command" });
-    const usageBtn = screen.getByRole("button", { name: "Usage and limits" });
+    const docsBtn = screen.getByRole("button", { name: "Docs" });
+    const searchBtn = screen.getByRole("button", { name: "Search" });
+    const usageBtn = screen.getByRole("button", { name: "Usage" });
     const settingsBtn = screen.getByRole("button", { name: "Settings" });
 
     expect(docsBtn).toBeInTheDocument();
+    expect(docsBtn).toHaveAccessibleDescription("Documentation and guides");
     expect(searchBtn).toBeInTheDocument();
+    expect(searchBtn).toHaveAccessibleDescription("Search or command");
     expect(usageBtn).toBeInTheDocument();
+    expect(usageBtn).toHaveAccessibleDescription("Usage and limits");
     expect(settingsBtn).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 
@@ -157,5 +162,74 @@ describe("AppRail footer buttons", () => {  it("renders the 4 global footer butt
     const menu = screen.getByRole("menu", { name: "Projects" });
     expect(within(menu).getByText("fallback-repo")).toBeInTheDocument();
     expect(within(menu).queryByText("scratch")).not.toBeInTheDocument();
+  });
+
+  it("exposes visible-text accessible names and aria-describedby badge counts in both icon-only and labeled modes", () => {
+    const counts = { chat: 3, board: 0, agents: 1, review: 12 };
+
+    const { unmount } = render(
+      <ThemeProvider>
+        <AppRail
+          surface="chat"
+          counts={counts}
+          onNavigate={vi.fn()}
+          onCommand={vi.fn()}
+          onAllProjects={vi.fn()}
+          onOpenProject={vi.fn()}
+          onNew={vi.fn()}
+          projectRoot="/test"
+        />
+      </ThemeProvider>
+    );
+
+    const reviewBtnIconOnly = screen.getByRole("button", { name: "Review" });
+    expect(reviewBtnIconOnly).toHaveAccessibleName("Review");
+    expect(reviewBtnIconOnly).toHaveAccessibleDescription("12 items — Changes and verification");
+    expect(reviewBtnIconOnly.querySelector(".sr-only")?.textContent).toBe("Review");
+    const badgeIconOnly = reviewBtnIconOnly.querySelector(".app-rail-badge");
+    expect(badgeIconOnly).toHaveAttribute("aria-hidden", "true");
+    expect(badgeIconOnly?.textContent).toBe("12");
+
+    const docsIconOnly = screen.getByRole("button", { name: "Docs" });
+    expect(docsIconOnly).toHaveAccessibleName("Docs");
+    expect(docsIconOnly).toHaveAccessibleDescription("Documentation and guides");
+
+    unmount();
+
+    localStorage.setItem("barkcli-appearance-v1", JSON.stringify({ railStyle: "labels" }));
+    render(
+      <ThemeProvider>
+        <AppRail
+          surface="review"
+          counts={counts}
+          onNavigate={vi.fn()}
+          onCommand={vi.fn()}
+          onAllProjects={vi.fn()}
+          onOpenProject={vi.fn()}
+          onNew={vi.fn()}
+          projectRoot="/test"
+        />
+      </ThemeProvider>
+    );
+
+    const reviewBtnLabeled = screen.getByRole("button", { name: "Review" });
+    expect(reviewBtnLabeled).toHaveAccessibleName("Review");
+    expect(reviewBtnLabeled).toHaveAccessibleDescription("12 items — Changes and verification");
+    expect(reviewBtnLabeled.querySelector(".app-rail-item-label")?.textContent).toBe("Review");
+    expect(reviewBtnLabeled.querySelector(".app-rail-badge")).toHaveAttribute("aria-hidden", "true");
+
+    for (const [label, desc] of [
+      ["Docs", "Documentation and guides"],
+      ["Search", "Search or command"],
+      ["Usage", "Usage and limits"],
+    ] as const) {
+      const btn = screen.getByRole("button", { name: label });
+      expect(btn.querySelector(".app-rail-item-label")?.textContent).toBe(label);
+      expect(btn).toHaveAccessibleName(label);
+      expect(btn).toHaveAccessibleDescription(desc);
+    }
+    const settingsLabeled = screen.getByRole("button", { name: "Settings" });
+    expect(settingsLabeled.querySelector(".app-rail-item-label")?.textContent).toBe("Settings");
+    expect(settingsLabeled).toHaveAccessibleName("Settings");
   });
 });

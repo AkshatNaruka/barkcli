@@ -224,11 +224,16 @@ describe("ReviewSurface", () => {
     await user.keyboard("{ArrowRight}");
     expect(mrTab).toHaveFocus();
 
-    // PullRequestRow has no role="button" wrapper and exposes flat sibling controls
+    // PullRequestRow has no role="button" wrapper, links article via aria-labelledby, and exposes flat sibling controls
     const titleBtn = screen.getByRole("button", { name: "feat: flat card controls" });
     const article = titleBtn.closest("article");
     expect(article).not.toHaveAttribute("role", "button");
     expect(article).not.toHaveAttribute("tabindex");
+    expect(article).toHaveAttribute("aria-labelledby", titleBtn.id);
+    expect(article).toHaveAccessibleName("feat: flat card controls");
     expect(titleBtn.querySelector("button, a")).toBeNull();
+
+    const inspectBtn = screen.getByRole("button", { name: /^Inspect/ });
+    expect(inspectBtn).toHaveAccessibleName("Inspect pull request #42");
   });
 });
