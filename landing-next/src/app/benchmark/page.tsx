@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ActionButton } from "@/components/ActionButton";
 import { BenchmarkPlayground } from "./playground";
 
 export const metadata: Metadata = {
@@ -18,7 +19,7 @@ export default function BenchmarkPage() {
   return (
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0b0c0e] text-white antialiased">
       <div className="max-w-4xl mx-auto px-6 py-20">
-        <Link href="/" className="text-white/40 hover:text-white/70 text-xs font-mono transition-colors">
+        <Link href="/" className="text-fog hover:text-paper text-xs font-mono transition-colors">
           ← barkcli
         </Link>
 
@@ -48,7 +49,7 @@ export default function BenchmarkPage() {
           ].map((s) => (
             <div key={s.label} className="bg-white/[0.03] border border-white/10 rounded-2xl p-5">
               <div className="text-2xl sm:text-3xl font-bold text-[#f2a93b] font-mono">{s.n}</div>
-              <div className="text-white/40 text-xs mt-1">{s.label}</div>
+              <div className="text-muted text-xs mt-1">{s.label}</div>
             </div>
           ))}
         </div>
@@ -67,7 +68,7 @@ export default function BenchmarkPage() {
                 <div className="text-sm font-semibold">{b.step}</div>
                 <div className="text-[#f2a93b] font-mono text-sm shrink-0">~{b.cold.toLocaleString()} tk</div>
               </div>
-              <p className="text-white/40 text-xs mt-1 leading-relaxed">{b.detail}</p>
+              <p className="text-muted text-xs mt-1 leading-relaxed">{b.detail}</p>
             </div>
           ))}
           <div className="bg-[#f2a93b]/[0.06] border border-[#f2a93b]/20 rounded-2xl p-5">
@@ -75,7 +76,7 @@ export default function BenchmarkPage() {
               <div className="text-sm font-semibold">One read of project_context.md</div>
               <div className="text-[#f5bd63] font-mono text-sm shrink-0">~515 tk</div>
             </div>
-            <p className="text-white/40 text-xs mt-1 leading-relaxed">
+            <p className="text-muted text-xs mt-1 leading-relaxed">
               Generated, staleness-checked, and reconciled against git by <code>barkcli context digest</code> /
               <code> verify</code>. Hand-edited sections are preserved and flagged in a verification
               footer when drifted.
@@ -89,7 +90,7 @@ export default function BenchmarkPage() {
           below to visualize your own ratio (everything stays in your browser):
         </p>
         <div className="bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3 mt-4">
-          <code className="text-[#059669] text-xs font-mono">barkcli context benchmark --json</code>
+          <code className="text-terminal-ok text-xs font-mono">barkcli context benchmark --json</code>
         </div>
 
         <BenchmarkPlayground />
@@ -109,25 +110,31 @@ export default function BenchmarkPage() {
             searching come from your actual cards.
           </li>
           <li>
-            Claimed on the barkcli repo itself @ <code className="text-white/40">339f66a</code>,
+            Claimed on the barkcli repo itself @ <code className="text-muted">339f66a</code>,
             Oct&nbsp;2026 (29,402 → 515 = <strong className="text-white/70">57.1×</strong>; a
             conservative 3-candidate variant reads 44× less).
           </li>
         </ul>
 
         <div className="mt-14 pt-8 border-t border-white/10 flex flex-wrap gap-3">
-          <Link
+          <ActionButton
             href="/"
-            className="border border-white/10 hover:border-white/20 rounded-full px-5 py-2.5 text-xs font-mono text-white/60 hover:text-white transition-colors"
+            variant="secondary"
+            shape="pill"
+            size="md"
+            className="font-mono text-fog hover:text-paper"
           >
             ← back
-          </Link>
-          <Link
+          </ActionButton>
+          <ActionButton
             href="/docs"
-            className="bg-[#f2a93b] hover:bg-[#f2a93b] rounded-full px-5 py-2.5 text-xs font-mono text-white transition-colors"
+            variant="primary"
+            shape="pill"
+            size="md"
+            className="font-mono font-semibold"
           >
             read the docs →
-          </Link>
+          </ActionButton>
         </div>
       </div>
     </main>

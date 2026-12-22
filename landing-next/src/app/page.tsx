@@ -321,9 +321,9 @@ export default function Home() {
               </p>
               <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-5 font-mono text-[12px] leading-[1.9] text-paper/80">
                 <div className="text-fog">$ barkcli run "Add a health check endpoint" --yes</div>
-                <div className="mt-3 text-[#2f7a57]">OK  intent planned into tasks</div>
-                <div className="text-[#2f7a57]">OK  agent working in isolated worktree</div>
-                <div className="text-[#2f7a57]">OK  gate passed (tests exit 0)</div>
+                <div className="mt-3 text-terminal-ok">OK  intent planned into tasks</div>
+                <div className="text-terminal-ok">OK  agent working in isolated worktree</div>
+                <div className="text-terminal-ok">OK  gate passed (tests exit 0)</div>
                 <div className="text-[#b7791f]">→   ready for review</div>
               </div>
               <p className="mt-4 text-[12px] text-fog">

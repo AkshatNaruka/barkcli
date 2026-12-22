@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { ActionButton } from "@/components/ActionButton";
 import { NativeDialog } from "@/components/NativeDialog";
 
 export function Footer() {
@@ -186,7 +187,7 @@ export function Footer() {
                   className="text-[13px] text-white/60 transition-colors hover:text-white flex items-center gap-1"
                 >
                   <span>Report an issue</span>
-                  <ArrowUpRight className="w-3 h-3 text-white/30" />
+                  <ArrowUpRight className="w-3 h-3 text-muted" />
                 </a>
               </li>
             </ul>
@@ -375,7 +376,7 @@ export function Footer() {
             type="button"
             aria-label="Close privacy dialog"
             onClick={() => setCookieModalOpen(false)}
-            className="text-white/40 hover:text-white text-sm cursor-pointer px-1.5 py-0.5 rounded"
+            className="text-muted hover:text-white text-sm cursor-pointer px-1.5 py-0.5 rounded"
           >
             <span aria-hidden="true">✕</span>
           </button>
@@ -388,13 +389,11 @@ export function Footer() {
           <span>No tracking cookies on this site.</span>
         </div>
         <div className="flex justify-end gap-2">
-          <button
-            type="button"
+          <ActionButton
             onClick={() => setCookieModalOpen(false)}
-            className="px-4 py-2 bg-[#f2a93b] hover:bg-[#c98a2c] text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
           >
             Save & Close
-          </button>
+          </ActionButton>
         </div>
       </NativeDialog>
     </footer>

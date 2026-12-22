@@ -98,7 +98,7 @@ export default function WebAppGuidePage() {
           Start the web app with a single command:
         </p>
         <div className="bg-black/50 rounded-lg p-4 font-mono text-sm">
-          <span className="text-white/40">$</span> barkcli serve --open
+          <span className="text-muted">$</span> barkcli serve --open
         </div>
         <p className="text-sm text-white/60 mt-4">
           The app opens at <code className="text-white/90">http://localhost:4321</code>.
@@ -159,16 +159,16 @@ export default function WebAppGuidePage() {
         </p>
         <div className="space-y-3">
           <div className="bg-black/50 rounded-lg p-3 font-mono text-sm">
-            <span className="text-white/40">$</span> barkcli serve --daemon [--port 4321] [--token mysecret]
+            <span className="text-muted">$</span> barkcli serve --daemon [--port 4321] [--token mysecret]
           </div>
           <div className="bg-black/50 rounded-lg p-3 font-mono text-sm">
-            <span className="text-white/40">$</span> barkcli serve --status
+            <span className="text-muted">$</span> barkcli serve --status
           </div>
           <div className="bg-black/50 rounded-lg p-3 font-mono text-sm">
-            <span className="text-white/40">$</span> barkcli serve --stop [--port 4321]
+            <span className="text-muted">$</span> barkcli serve --stop [--port 4321]
           </div>
           <div className="bg-black/50 rounded-lg p-3 font-mono text-sm">
-            <span className="text-white/40">$</span> barkcli serve --kill [--port 4321]
+            <span className="text-muted">$</span> barkcli serve --kill [--port 4321]
           </div>
         </div>
         <p className="text-sm text-white/60 mt-4">
@@ -186,15 +186,15 @@ export default function WebAppGuidePage() {
           </p>
           <ul className="space-y-2 text-sm text-white/60">
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Board</strong> — Classic kanban columns with drag-and-drop</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Table</strong> — Spreadsheet-like view with sortable columns</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">List</strong> — Compact list sorted by priority</span>
             </li>
           </ul>
@@ -204,19 +204,19 @@ export default function WebAppGuidePage() {
           <h3 className="mb-2 text-lg font-semibold">Card Operations</h3>
           <ul className="space-y-2 text-sm text-white/60">
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Add</strong> — Click + on column header, press N, or use Cmd+K</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Edit</strong> — Click any card to open edit form</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Move</strong> — Drag card to another column</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-white/40">•</span>
+              <span className="text-muted">•</span>
               <span><strong className="text-white">Delete</strong> — Delete from card form (with undo toast)</span>
             </li>
           </ul>
@@ -228,31 +228,31 @@ export default function WebAppGuidePage() {
       <div className="rounded-xl border border-white/10 bg-white/5 p-6">
         <ul className="space-y-3 text-sm text-white/60">
           <li className="flex items-start gap-2">
-            <span className="text-white/40">1.</span>
+            <span className="text-muted">1.</span>
             <span>Use keyboard shortcuts — they&apos;re faster than clicking</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">2.</span>
+            <span className="text-muted">2.</span>
             <span>Pin important cards — they stay at the top of columns</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">3.</span>
+            <span className="text-muted">3.</span>
             <span>Add labels — filter cards by label in the board view</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">4.</span>
+            <span className="text-muted">4.</span>
             <span>Set due dates — see cards on the Calendar tab</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">5.</span>
+            <span className="text-muted">5.</span>
             <span>Use specs — track requirements alongside cards</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">6.</span>
+            <span className="text-muted">6.</span>
             <span>Save checkpoints — before major changes</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-white/40">7.</span>
+            <span className="text-muted">7.</span>
             <span>Check the Mind tab — quick overview of project health</span>
           </li>
         </ul>
