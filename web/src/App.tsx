@@ -793,7 +793,7 @@ export function App() {
 
   if (error && !board && route !== "projects") {
     return (
-      <div className="flex items-center justify-center h-screen bg-bg">
+      <div className="flex items-center justify-center h-dvh bg-bg">
         <div className="text-danger bg-danger-soft p-6 rounded-lg max-w-md text-center">
           <h2 className="font-bold text-lg mb-2">Error</h2>
           <p>{error}</p><button className="bark-button mt-4" onClick={() => { updateRouteState({ board: undefined, thread: undefined, run: undefined, panel: undefined }); setBoardName(null); void loadBoard(null, true); }}>Open default board</button><button className="bark-button mt-4 ml-2" onClick={() => void loadBoard(boardName, true)}>Retry</button>
@@ -804,7 +804,7 @@ export function App() {
 
   if (loading && route !== "projects") {
     return (
-      <div className="flex items-center justify-center h-screen bg-bg">
+      <div className="flex items-center justify-center h-dvh bg-bg">
         <div className="space-y-4 w-80">
           <div className="h-8 bg-surface rounded animate-pulse" />
           <div className="flex gap-3">
@@ -841,7 +841,7 @@ export function App() {
 
   return (
     <div
-      className={`${isDesktop() && isMac() ? "bark-desktop-shell" : "h-screen"} flex bg-bg`}
+      className={`${isDesktop() && isMac() ? "bark-desktop-shell" : "h-dvh"} flex bg-bg`}
       data-tauri-drag-region
     >
       <a href="#main-content" className="skip-link">Skip to content</a>

@@ -175,7 +175,7 @@ export function ProjectSourcesModal({
       className="bark-dialog-frameless"
     >
       <div
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-bg/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 flex flex-col"
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-bg/95 backdrop-blur text-text shadow-xl flex flex-col"
         onKeyDown={handleKeyDown}
       >
         {/* Header bar with Back button and search input */}

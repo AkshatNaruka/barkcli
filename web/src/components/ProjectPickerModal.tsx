@@ -223,7 +223,7 @@ export function ProjectPickerModal({
   return (
     <AccessibleDialog label={title} onClose={onClose} className="bark-dialog-frameless">
       <div
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-bg/95 backdrop-blur-2xl text-text shadow-2xl shadow-black/90 flex flex-col"
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl border border-white/[0.08] bg-bg/95 backdrop-blur text-text shadow-xl flex flex-col"
         onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-2.5 rounded-t-2xl border-b border-white/[0.08] px-4 py-3 focus-within-ring">

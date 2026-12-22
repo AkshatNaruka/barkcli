@@ -1066,7 +1066,7 @@ export function InspectorPane({
               label="Surfaces menu"
               onClose={() => setSurfaceMenuOpen(false)}
               triggerRef={surfaceMenuTriggerRef}
-              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95"
+              className="absolute left-0 top-7 w-[235px] rounded-xl border border-border/80 bg-card/98 p-1.5 text-xs shadow-2xl backdrop-blur-xl z-50"
             >
               <div className="flex flex-col gap-0.5">
                 {SURFACE_ITEMS.map((item) => (
