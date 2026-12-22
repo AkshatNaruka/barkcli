@@ -208,3 +208,64 @@ async fn edit_preserves_file_permissions() {
     call(&EditTool::new(r.clone()), json!({"path": p, "old_string": "echo a", "new_string": "echo b"})).await.unwrap();
     assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o755);
 }
+
+#[tokio::test]
+async fn read_stays_inside_workspace() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "TOP_SECRET_DATA\n").unwrap();
+
+    let t = ReadTool::new(r.clone());
+    // 1. Direct absolute path outside workspace is rejected.
+    let err = call(&t, json!({"path": secret})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    // 2. Parent traversal escaping workspace is rejected.
+    let err = call(&t, json!({"path": r.join("../outside.txt")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    // 3. Escaping symlinks (file, directory, dangling) are rejected.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, r.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), r.join("dirlink")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("missing.txt"), r.join("dangling.txt")).unwrap();
+        let err = call(&t, json!({"path": r.join("link.txt")})).await.unwrap_err();
+        assert!(err.contains("outside the workspace"), "{err}");
+        let err = call(&t, json!({"path": r.join("dirlink/secret.txt")})).await.unwrap_err();
+        assert!(err.contains("outside the workspace"), "{err}");
+        assert!(call(&t, json!({"path": r.join("dangling.txt")})).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn search_stays_inside_workspace() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "SECRET_TOKEN_123\n").unwrap();
+    std::fs::write(r.join("ok.txt"), "normal content\n").unwrap();
+
+    let t = SearchTool::new(r.clone());
+    // 1. Direct absolute path outside workspace is rejected.
+    let err = call(&t, json!({"pattern": "SECRET_TOKEN", "path": outside.path()})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    // 2. Parent traversal escaping workspace is rejected.
+    let err = call(&t, json!({"pattern": "SECRET_TOKEN", "path": r.join("..")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    // 3. Escaping symlink passed as `path` is rejected, and workspace-wide search never leaks symlinked outside files.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path(), r.join("extdir")).unwrap();
+        std::os::unix::fs::symlink(&secret, r.join("extfile.txt")).unwrap();
+        let err = call(&t, json!({"pattern": "SECRET_TOKEN", "path": r.join("extdir")})).await.unwrap_err();
+        assert!(err.contains("outside the workspace"), "{err}");
+        let err = call(&t, json!({"pattern": "SECRET_TOKEN", "path": r.join("extfile.txt")})).await.unwrap_err();
+        assert!(err.contains("outside the workspace"), "{err}");
+        let out = call(&t, json!({"pattern": "SECRET_TOKEN"})).await.unwrap();
+        assert!(out.starts_with("0 matches"), "workspace search must not follow escaping symlinks: {out}");
+    }
+}

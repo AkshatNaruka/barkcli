@@ -464,13 +464,21 @@ where
         // Documentation endpoints
         .route("/api/docs", get(list_docs_handler))
         .route("/api/docs/{file}", get(get_doc_handler))
-        .route("/ws", get(ws_handler))
-        .fallback_service(ServeDir::new(static_dir("web/dist")).fallback(
-            // Fallback to old VS Code extension assets.
-            ServeDir::new(static_dir("vscode-extension/dist")),
-        ))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
-        .with_state(state.clone());
+        .route("/ws", get(ws_handler));
+
+    let app = match (
+        static_dir("web/dist"),
+        static_dir("vscode-extension/dist"),
+    ) {
+        (Some(web), Some(vscode)) => {
+            app.fallback_service(ServeDir::new(web).fallback(ServeDir::new(vscode)))
+        }
+        (Some(web), None) => app.fallback_service(ServeDir::new(web)),
+        (None, Some(vscode)) => app.fallback_service(ServeDir::new(vscode)),
+        (None, None) => app,
+    }
+    .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+    .with_state(state.clone());
 
     let watch_tx = tx.clone();
     let watch_board_name = board_name.map(|s| s.to_string());
@@ -600,45 +608,64 @@ fn remove_session_token(expected: &str) {
     }
 }
 
-/// Locate a static asset directory from the executable, not just the cwd.
+/// Locate a static asset directory from an explicit override or anchored to the
+/// executable, never from the current working directory.
 ///
-/// A double-clicked `.app` runs with cwd `/`, so the old `ServeDir::new("web/dist")`
-/// silently served nothing. Walk up from the binary (and check the macOS
-/// `Resources` folder) so web and desktop share the same bundle.
-fn static_dir(rel: &str) -> std::path::PathBuf {
+/// Resolving relative to CWD would let an untrusted cloned repository with a
+/// `web/dist/` directory hijack the authenticated local web UI. Walk up from
+/// the canonicalized binary (and check the macOS `Resources` folder) so web and
+/// desktop share the same trusted bundle.
+fn static_dir(rel: &str) -> Option<std::path::PathBuf> {
+    let env_override = if rel == "web/dist" {
+        std::env::var_os("BARKCLI_WEB_DIST")
+    } else {
+        None
+    };
+    let exe = std::env::current_exe().ok();
+    resolve_static_dir_with(rel, env_override.as_deref(), exe.as_deref())
+}
+
+pub(crate) fn resolve_static_dir_with(
+    rel: &str,
+    env_override: Option<&std::ffi::OsStr>,
+    exe_path: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
     if rel == "web/dist" {
-        if let Some(dir) = std::env::var_os("BARKCLI_WEB_DIST") {
+        if let Some(dir) = env_override.filter(|d| !d.is_empty()) {
             let path = std::path::PathBuf::from(dir);
             if path.is_dir() {
-                return path;
+                return std::fs::canonicalize(&path).ok();
             }
         }
     }
 
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let from_cwd = cwd.join(rel);
-    if from_cwd.is_dir() {
-        return from_cwd;
-    }
-
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent().map(|p| p.to_path_buf());
+    if let Some(exe) = exe_path {
+        let canonical_exe = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+        let mut dir = canonical_exe.parent().map(|p| p.to_path_buf());
         for _ in 0..5 {
             let Some(current) = dir else { break };
             let candidate = current.join(rel);
             if candidate.is_dir() {
-                return candidate;
+                if let Ok(resolved) = std::fs::canonicalize(&candidate) {
+                    if resolved.is_dir() {
+                        return Some(resolved);
+                    }
+                }
             }
             // macOS bundle: Contents/MacOS/barkcli → Contents/Resources/...
             let resources = current.join("..").join("Resources").join(rel);
             if resources.is_dir() {
-                return resources;
+                if let Ok(resolved) = std::fs::canonicalize(&resources) {
+                    if resolved.is_dir() {
+                        return Some(resolved);
+                    }
+                }
             }
             dir = current.parent().map(|p| p.to_path_buf());
         }
     }
 
-    from_cwd
+    None
 }
 
 /// Validate a board name supplied by the client. Blocks path traversal

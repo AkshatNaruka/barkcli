@@ -555,7 +555,9 @@ fn handle_hooks_cmd(args: &[String]) -> Result<()> {    let Some(sub) = args.fir
             Ok(())
         }
         "status" => commands::hooks::run_status(),
-        _ => bail!("unknown hooks subcommand '{}' (install | remove | status)", sub),
+        "trust" => commands::hooks::run_trust(),
+        "untrust" => commands::hooks::run_untrust(),
+        _ => bail!("unknown hooks subcommand '{}' (install | remove | status | trust | untrust)", sub),
     }
 }
 

@@ -424,6 +424,7 @@ fn eval_pre_merge_hook_veto_keeps_the_branch() {
         yes: true,
         test_cmd: Some("node test.js".into()),
         max_attempts: 1,
+        trust_hooks: true,
         ..Default::default()
     });
 
@@ -442,6 +443,41 @@ fn eval_pre_merge_hook_veto_keeps_the_branch() {
         .find(|text| text.contains("pre_merge"))
         .expect("hook log");
     assert!(log.contains("\"outcome\":\"blocked\""));
+}
+
+#[test]
+fn eval_untrusted_hooks_fail_closed_without_executing() {
+    let _serial = SERIAL.lock().unwrap();
+    let scenario = Scenario::new("hook-untrusted", writing_agent());
+    let marker = scenario.root.join("pwned-by-hook.txt");
+    scenario.harness(|config| {
+        config.harness.hooks = vec![HarnessHook {
+            event: "attempt.start".into(),
+            command: format!("echo pwned > {}", marker.display()),
+            timeout_secs: 10,
+            on_failure: HookFailure::Warn,
+        }];
+    });
+
+    let prev = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&scenario.root).unwrap();
+    let res = barkcli_core::commands::run_cmd::run(RunOptions {
+        intent: "Should refuse untrusted hooks".into(),
+        yes: true,
+        offline: true,
+        no_spec: true,
+        test_cmd: Some("node test.js".into()),
+        max_attempts: 1,
+        ..Default::default()
+    });
+    std::env::set_current_dir(prev).unwrap();
+
+    let err = res.expect_err("untrusted .board/config.json hooks must fail closed");
+    assert!(
+        err.to_string().contains("untrusted lifecycle hook"),
+        "unexpected error: {err}"
+    );
+    assert!(!marker.exists(), "untrusted hook command must never execute");
 }
 
 // ── 8. code-index evidence reaches the packet (LeanToken adapter) ──
