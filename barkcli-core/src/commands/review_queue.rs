@@ -620,6 +620,8 @@ mod tests {
                     task_id: None,
                     run_id: None,
                     thread_id: None,
+                    context_hash: None,
+                    context_manifest_id: None,
                     intent: format!("Card {idx}"),
                     agent: AgentEvidence::default(),
                     workspace: WorkspaceEvidence {
@@ -772,6 +774,8 @@ mod tests {
                     task_id: None,
                     run_id: None,
                     thread_id: None,
+                    context_hash: None,
+                    context_manifest_id: None,
                     intent: format!("Bench card {idx}"),
                     agent: AgentEvidence::default(),
                     workspace: WorkspaceEvidence {

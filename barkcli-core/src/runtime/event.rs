@@ -245,6 +245,8 @@ pub struct RunRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_manifest_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
@@ -310,6 +312,7 @@ impl RunRecord {
             base_sha: None,
             head_sha: None,
             context_manifest_id: None,
+            context_hash: None,
             provider_session_id: start.provider_session_id.clone(),
             pid: None,
             started_at: Utc::now(),

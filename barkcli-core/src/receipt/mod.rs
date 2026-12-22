@@ -80,6 +80,9 @@ pub struct DiffEvidence {
     /// (`#[test]` / `#[cfg(test)]`). Rust projects keep tests in source files.
     #[serde(default)]
     pub tests_changed: bool,
+    /// Reproducible SHA-256 hex digest of the canonicalized diff/patch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_hash: Option<String>,
 }
 
 impl DiffEvidence {
@@ -119,6 +122,12 @@ pub struct GateEvidence {
     pub tail: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    /// Process exit code from the acceptance gate command, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// Canonical verification gate outcome (e.g. `passed`, `failed`, `skipped`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -156,6 +165,12 @@ pub struct Receipt {
     pub run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
+    /// Reproducible SHA-256 hex digest of the packed agent context payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_hash: Option<String>,
+    /// Content-addressed ID of the `ContextManifest` / `ContextPack` used for the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_manifest_id: Option<String>,
     pub intent: String,
     pub agent: AgentEvidence,
     pub workspace: WorkspaceEvidence,
@@ -176,7 +191,7 @@ impl Receipt {
     }
 
     pub fn hash_ok(&self) -> bool {
-        !self.content_hash.is_empty() && self.content_hash == compute_content_hash(self)
+        is_valid_sha256_hex(&self.content_hash) && self.content_hash == compute_content_hash(self)
     }
 }
 
@@ -314,6 +329,61 @@ pub fn compute_content_hash(receipt: &Receipt) -> String {
     let canonical = serde_json::to_string(&value).expect("canonical receipt serializes");
     let digest = Sha256::digest(canonical.as_bytes());
     hex(&digest)
+}
+
+/// Deterministic SHA-256 hex digest of a parsed `DiffSet`, independent of file
+/// ordering or platform line endings.
+pub fn compute_diff_hash(diff: &crate::guard::diff::DiffSet) -> String {
+    let mut files: Vec<&crate::guard::diff::ChangedFile> = diff.files.iter().collect();
+    files.sort_by(|a, b| {
+        a.path
+            .replace('\\', "/")
+            .cmp(&b.path.replace('\\', "/"))
+            .then_with(|| a.old_path.cmp(&b.old_path))
+            .then_with(|| format!("{:?}", a.status).cmp(&format!("{:?}", b.status)))
+    });
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"bark-diff-v1\n");
+    for file in files {
+        let path = file.path.replace('\\', "/");
+        let old_path = file
+            .old_path
+            .as_deref()
+            .map(|p| p.replace('\\', "/"))
+            .unwrap_or_default();
+        hasher.update(
+            format!(
+                "file|{}|{}|{:?}|+{}|-{}\n",
+                path, old_path, file.status, file.additions, file.deletions
+            )
+            .as_bytes(),
+        );
+        for line in &file.removed {
+            let text = crate::context::normalize_line_endings(&line.text);
+            hasher.update(
+                format!("-|{:?}|{}\n", line.old_line, text).as_bytes(),
+            );
+        }
+        for line in &file.added {
+            let text = crate::context::normalize_line_endings(&line.text);
+            hasher.update(
+                format!("+|{:?}|{}\n", line.new_line, text).as_bytes(),
+            );
+        }
+    }
+    hex(&hasher.finalize())
+}
+
+/// Deterministic SHA-256 hex digest of raw unified diff/patch text with
+/// normalized line endings.
+pub fn compute_patch_hash(patch_text: &str) -> String {
+    let normalized = crate::context::normalize_line_endings(patch_text);
+    hex(&Sha256::digest(normalized.as_bytes()))
+}
+
+fn is_valid_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -476,14 +546,38 @@ pub struct Verification {
     pub hash_ok: bool,
     pub branch_moved: Option<bool>,
     pub gate: Option<GateEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_hash_ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_hash_ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_consistent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
 }
 
-/// Recompute the receipt hash and, optionally, the branch head and gate.
+/// Recompute the receipt hash and validate all bound fields (context hash,
+/// diff hash, gate consistency, and optionally branch head and gate rerun).
+/// Fails closed on any tampering or inconsistency.
 /// Shared by the CLI and MCP so both report the same verdict.
 pub fn verify_receipt(root: &Path, selector: &str, rerun_gate: bool) -> Result<Verification> {
     let receipt = find_receipt(root, selector)?;
+    let mut errors = Vec::new();
+
     let hash_ok = receipt.hash_ok();
+    if !hash_ok {
+        errors.push("content_hash mismatch or invalid".into());
+    }
+
+    let context_hash_ok = verify_context_binding(root, &receipt, &mut errors);
+    let diff_hash_ok = verify_diff_binding(root, &receipt, &mut errors);
+    let gate_consistent = Some(verify_gate_consistency(&receipt.gate, &mut errors));
+
     let branch_moved = branch_moved(root, &receipt);
+    if branch_moved == Some(true) {
+        errors.push("branch head moved since receipt was recorded".into());
+    }
+
     let gate = if rerun_gate {
         Some(rerun_gate_command(root, &receipt.gate)?)
     } else {
@@ -493,14 +587,148 @@ pub fn verify_receipt(root: &Path, selector: &str, rerun_gate: bool) -> Result<V
         .as_ref()
         .map(|gate| gate.passed || gate.skipped)
         .unwrap_or(true);
-    let valid = hash_ok && branch_moved != Some(true) && gate_ok;
+    if !gate_ok {
+        errors.push("rerun gate failed".into());
+    }
+
+    let valid = hash_ok
+        && branch_moved != Some(true)
+        && gate_ok
+        && context_hash_ok != Some(false)
+        && diff_hash_ok != Some(false)
+        && gate_consistent != Some(false);
     Ok(Verification {
         receipt_id: receipt.id,
         valid,
         hash_ok,
         branch_moved,
         gate,
+        context_hash_ok,
+        diff_hash_ok,
+        gate_consistent,
+        errors,
     })
+}
+
+fn verify_context_binding(root: &Path, receipt: &Receipt, errors: &mut Vec<String>) -> Option<bool> {
+    let recorded = receipt.context_hash.as_deref()?;
+    if !is_valid_sha256_hex(recorded) {
+        errors.push("context_hash is not a valid SHA-256 hex digest".into());
+        return Some(false);
+    }
+
+    if let Some(manifest_id) = receipt.context_manifest_id.as_deref() {
+        let board_dir = root.join(".board");
+        if board_dir.is_dir() {
+            let store = crate::context::ContextStore::new(board_dir);
+            if let Ok(pack) = store.load_pack(manifest_id) {
+                let recomputed = crate::context::compute_context_hash(&pack.prompt);
+                if recomputed != recorded
+                    || (!pack.context_hash.is_empty() && pack.context_hash != recorded)
+                {
+                    errors.push(format!(
+                        "context_hash does not match stored context pack `{manifest_id}`"
+                    ));
+                    return Some(false);
+                }
+            } else if let Ok(manifest) = store.load_manifest(manifest_id) {
+                if !manifest.context_hash.is_empty() && manifest.context_hash != recorded {
+                    errors.push(format!(
+                        "context_hash does not match stored context manifest `{manifest_id}`"
+                    ));
+                    return Some(false);
+                }
+            }
+        }
+    }
+
+    Some(true)
+}
+
+fn verify_diff_binding(root: &Path, receipt: &Receipt, errors: &mut Vec<String>) -> Option<bool> {
+    let recorded = receipt.diff.diff_hash.as_deref()?;
+    if !is_valid_sha256_hex(recorded) {
+        errors.push("diff_hash is not a valid SHA-256 hex digest".into());
+        return Some(false);
+    }
+
+    if let (Some(base), Some(head)) = (
+        receipt.workspace.base_sha.as_deref(),
+        receipt.workspace.head_sha.as_deref(),
+    ) {
+        if git_commit_exists(root, base) && git_commit_exists(root, head) {
+            let two_dot = crate::guard::diff::diff_for_scope(
+                root,
+                &crate::guard::diff::DiffScope::Range(format!("{base}..{head}")),
+            )
+            .ok()
+            .map(|d| compute_diff_hash(&d));
+            let matches_two_dot = two_dot.as_deref() == Some(recorded);
+            if !matches_two_dot {
+                let three_dot = crate::guard::diff::diff_for_scope(
+                    root,
+                    &crate::guard::diff::DiffScope::Range(format!("{base}...{head}")),
+                )
+                .ok()
+                .map(|d| compute_diff_hash(&d));
+                if three_dot.as_deref() != Some(recorded) {
+                    errors.push("diff_hash does not match git diff for recorded base..head".into());
+                    return Some(false);
+                }
+            }
+        }
+    }
+
+    Some(true)
+}
+
+fn git_commit_exists(root: &Path, sha: &str) -> bool {
+    if sha.trim().is_empty() {
+        return false;
+    }
+    crate::util::git::git_command()
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "-e", &format!("{sha}^{{commit}}")])
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
+fn verify_gate_consistency(gate: &GateEvidence, errors: &mut Vec<String>) -> bool {
+    let mut ok = true;
+    if gate.skipped && gate.passed {
+        errors.push("gate cannot be both skipped and passed".into());
+        ok = false;
+    }
+    if !gate.skipped {
+        if let Some(code) = gate.exit_code {
+            if (code == 0) != gate.passed {
+                errors.push(format!(
+                    "gate exit_code ({code}) contradicts passed={}",
+                    gate.passed
+                ));
+                ok = false;
+            }
+        }
+    }
+    if let Some(outcome) = gate.outcome.as_deref() {
+        let valid_outcome = match outcome {
+            "passed" => gate.passed && !gate.skipped,
+            "skipped" => gate.skipped && !gate.passed,
+            "failed" | "error" | "stale" => !gate.passed && !gate.skipped,
+            "not_run" => !gate.passed,
+            _ => false,
+        };
+        if !valid_outcome {
+            errors.push(format!(
+                "gate outcome `{outcome}` contradicts passed={} skipped={}",
+                gate.passed, gate.skipped
+            ));
+            ok = false;
+        }
+    }
+    ok
 }
 
 fn branch_moved(root: &Path, receipt: &Receipt) -> Option<bool> {
@@ -536,14 +764,18 @@ fn rerun_gate_command(root: &Path, gate: &GateEvidence) -> Result<GateEvidence> 
         .with_context(|| format!("failed to run `{command}`"))?;
     let duration_ms = started.elapsed().as_millis() as u64;
 
+    let exit_code = output.status.code();
+    let passed = output.status.success();
     Ok(GateEvidence {
         command: Some(command.clone()),
-        passed: output.status.success(),
+        passed,
         skipped: false,
         duration_ms: Some(duration_ms),
         log_path: gate.log_path.clone(),
         tail: Some(tail_of(&output.stdout, &output.stderr)),
         finished_at: Some(Utc::now()),
+        exit_code,
+        outcome: Some(if passed { "passed" } else { "failed" }.to_string()),
     })
 }
 
@@ -689,6 +921,12 @@ pub fn to_markdown(receipt: &Receipt) -> String {
 
     out.push_str("## Integrity\n\n");
     out.push_str(&format!("- SHA-256: `{}`\n", receipt.content_hash));
+    if let Some(context_hash) = &receipt.context_hash {
+        out.push_str(&format!("- Context SHA-256: `{context_hash}`\n"));
+    }
+    if let Some(diff_hash) = &receipt.diff.diff_hash {
+        out.push_str(&format!("- Diff SHA-256: `{diff_hash}`\n"));
+    }
     out.push_str(&format!(
         "- Verify: `barkcli receipt verify {}`\n",
         receipt.id
@@ -738,6 +976,8 @@ mod tests {
             task_id: None,
             run_id: Some("run-1".into()),
             thread_id: None,
+            context_hash: None,
+            context_manifest_id: None,
             intent: "Fix login".into(),
             agent: AgentEvidence {
                 provider: "opencode".into(),
@@ -758,6 +998,7 @@ mod tests {
                 paths: vec!["src/a.rs".into(), "src/a_test.rs".into()],
                 test_files: vec!["src/a_test.rs".into()],
                 tests_changed: true,
+                diff_hash: None,
             }
             .normalize(),
             gate: GateEvidence {
@@ -768,6 +1009,8 @@ mod tests {
                 log_path: None,
                 tail: Some("ok".into()),
                 finished_at: None,
+                exit_code: Some(0),
+                outcome: Some("passed".into()),
             },
             guard: GuardEvidence {
                 ran: true,
@@ -1078,6 +1321,7 @@ mod tests {
             paths,
             test_files: vec!["src/missing_test.rs".into(), "src/1.rs".into()],
             tests_changed: false,
+            diff_hash: None,
         }
         .normalize();
         assert_eq!(evidence.paths.len(), 200);
@@ -1105,5 +1349,305 @@ mod tests {
         assert!(tail.contains("line 19"));
         assert!(!tail.contains("sk-aaaa"));
         assert!(tail.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn compute_diff_hash_is_order_and_line_ending_independent() {
+        let diff_a = crate::guard::diff::parse_unified_diff(
+            "diff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -1 +1 @@\n-old\r\n+new\r\n\
+             diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-x\r\n+y\r\n",
+        );
+        let diff_b = crate::guard::diff::parse_unified_diff(
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-x\n+y\n\
+             diff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -1 +1 @@\n-old\n+new\n",
+        );
+        let ds_a = crate::guard::diff::DiffSet {
+            files: diff_a,
+            ..Default::default()
+        };
+        let ds_b = crate::guard::diff::DiffSet {
+            files: diff_b,
+            ..Default::default()
+        };
+        assert_eq!(compute_diff_hash(&ds_a), compute_diff_hash(&ds_b));
+
+        let mut ds_c = ds_b;
+        ds_c.files[0].added[0].text.push('!');
+        assert_ne!(compute_diff_hash(&ds_a), compute_diff_hash(&ds_c));
+    }
+
+    #[test]
+    fn verify_receipt_detects_tampering_on_every_bound_field() {
+        let dir = temp_dir("tamper_fields");
+        let mut receipt = sample_receipt();
+        receipt.context_hash = Some(crate::context::compute_context_hash("packed context v1"));
+        receipt.context_manifest_id = Some("manifest-123".into());
+        receipt.diff.diff_hash = Some(compute_patch_hash("diff --git a/a.rs b/a.rs\n+ok\n"));
+        receipt.seal();
+        let saved = save_receipt(&dir, receipt).unwrap();
+
+        let ok = verify_receipt(&dir, &saved.id, false).unwrap();
+        assert!(ok.valid, "untampered receipt must verify: {:?}", ok.errors);
+        assert!(ok.hash_ok);
+        assert_eq!(ok.context_hash_ok, Some(true));
+        assert_eq!(ok.diff_hash_ok, Some(true));
+        assert_eq!(ok.gate_consistent, Some(true));
+
+        let json_path = receipts_dir(&dir).join(format!("{}.json", saved.id));
+        let original_json = std::fs::read_to_string(&json_path).unwrap();
+
+        type ReceiptMutation = (&'static str, Box<dyn Fn(&mut Receipt)>);
+        let mutations: Vec<ReceiptMutation> = vec![
+            (
+                "context_hash",
+                Box::new(|r| {
+                    r.context_hash = Some(crate::context::compute_context_hash("tampered"));
+                }),
+            ),
+            (
+                "context_manifest_id",
+                Box::new(|r| r.context_manifest_id = Some("manifest-evil".into())),
+            ),
+            ("run_id", Box::new(|r| r.run_id = Some("run-evil".into()))),
+            (
+                "base_sha",
+                Box::new(|r| r.workspace.base_sha = Some("1111111111111111".into())),
+            ),
+            (
+                "head_sha",
+                Box::new(|r| r.workspace.head_sha = Some("2222222222222222".into())),
+            ),
+            (
+                "diff_hash",
+                Box::new(|r| r.diff.diff_hash = Some(compute_patch_hash("tampered diff"))),
+            ),
+            ("gate.passed", Box::new(|r| r.gate.passed = false)),
+            ("gate.skipped", Box::new(|r| r.gate.skipped = true)),
+            ("gate.exit_code", Box::new(|r| r.gate.exit_code = Some(1))),
+            (
+                "gate.outcome",
+                Box::new(|r| r.gate.outcome = Some("failed".into())),
+            ),
+            ("guard.passed", Box::new(|r| r.guard.passed = true)),
+            ("intent", Box::new(|r| r.intent = "tampered intent".into())),
+        ];
+
+        for (label, mutate) in mutations {
+            let mut tampered: Receipt = serde_json::from_str(&original_json).unwrap();
+            mutate(&mut tampered);
+            std::fs::write(&json_path, serde_json::to_string_pretty(&tampered).unwrap()).unwrap();
+            let v = verify_receipt(&dir, &saved.id, false).unwrap();
+            assert!(!v.valid, "tampering `{label}` must fail verification");
+            assert!(!v.hash_ok, "tampering `{label}` must invalidate content_hash");
+        }
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn verify_receipt_fails_closed_on_mismatched_context_diff_and_gate_even_if_resealed() {
+        let dir = temp_dir("fail_closed");
+        // Initialize a real git repo with two commits so verify_receipt validates diff_hash against git.
+        let run_git = |args: &[&str]| {
+            let status = crate::util::git::git_command()
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-q"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test"]);
+        std::fs::write(dir.join("hello.txt"), "v1\n").unwrap();
+        run_git(&["add", "hello.txt"]);
+        run_git(&["commit", "-q", "-m", "base"]);
+        let base_sha = String::from_utf8(
+            crate::util::git::git_command()
+                .arg("-C")
+                .arg(&dir)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+
+        std::fs::write(dir.join("hello.txt"), "v2\n").unwrap();
+        run_git(&["add", "hello.txt"]);
+        run_git(&["commit", "-q", "-m", "head"]);
+        let head_sha = String::from_utf8(
+            crate::util::git::git_command()
+                .arg("-C")
+                .arg(&dir)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+
+        let real_diff = crate::guard::diff::diff_for_scope(
+            &dir,
+            &crate::guard::diff::DiffScope::Range(format!("{base_sha}..{head_sha}")),
+        )
+        .unwrap();
+        let real_diff_hash = compute_diff_hash(&real_diff);
+
+        // Compile and persist a real context pack in `.board/context/`.
+        std::fs::create_dir_all(dir.join(".board")).unwrap();
+        let engine = crate::context::ContextEngine::new(
+            &dir,
+            "dev",
+            crate::context::ContextStore::new(dir.join(".board")),
+            crate::skills::SkillRegistry { skills: Vec::new() },
+            crate::context::ContextSettings::default(),
+        );
+        let card = crate::models::card::Card::new("c-1", "Update hello", "todo");
+        let pack = engine
+            .compile_and_store(&crate::context::CompileRequest {
+                thread_id: "c-1".into(),
+                card_id: "c-1".into(),
+                card,
+                run_id: Some("run-1".into()),
+                role: Some("builder".into()),
+                provider: "fake".into(),
+                permission_mode: "auto".into(),
+                extra_prompt: None,
+                explicit_skills: vec![],
+                budget_tokens: None,
+            })
+            .unwrap();
+
+        let mut base_rcpt = sample_receipt();
+        base_rcpt.workspace.branch = None;
+        base_rcpt.workspace.base_sha = Some(base_sha);
+        base_rcpt.workspace.head_sha = Some(head_sha);
+        base_rcpt.diff.diff_hash = Some(real_diff_hash);
+        base_rcpt.context_hash = Some(pack.context_hash.clone());
+        base_rcpt.context_manifest_id = Some(pack.id.clone());
+        base_rcpt.seal();
+        save_receipt(&dir, base_rcpt.clone()).unwrap();
+
+        // Valid baseline passes all checks.
+        let v_ok = verify_receipt(&dir, &base_rcpt.id, false).unwrap();
+        assert!(v_ok.valid, "{:?}", v_ok.errors);
+        assert_eq!(v_ok.context_hash_ok, Some(true));
+        assert_eq!(v_ok.diff_hash_ok, Some(true));
+        assert_eq!(v_ok.gate_consistent, Some(true));
+
+        let json_path = receipts_dir(&dir).join(format!("{}.json", base_rcpt.id));
+
+        // 1. Re-sealed receipt with wrong diff_hash fails closed against git base..head.
+        let mut bad_diff = base_rcpt.clone();
+        bad_diff.diff.diff_hash = Some(compute_patch_hash("forged patch"));
+        bad_diff.seal();
+        std::fs::write(&json_path, serde_json::to_string_pretty(&bad_diff).unwrap()).unwrap();
+        let v_diff = verify_receipt(&dir, &base_rcpt.id, false).unwrap();
+        assert!(!v_diff.valid);
+        assert_eq!(v_diff.diff_hash_ok, Some(false));
+
+        // 2. Re-sealed receipt with wrong context_hash fails closed against stored context pack.
+        let mut bad_ctx = base_rcpt.clone();
+        bad_ctx.context_hash = Some(crate::context::compute_context_hash("forged context"));
+        bad_ctx.seal();
+        std::fs::write(&json_path, serde_json::to_string_pretty(&bad_ctx).unwrap()).unwrap();
+        let v_ctx = verify_receipt(&dir, &base_rcpt.id, false).unwrap();
+        assert!(!v_ctx.valid);
+        assert_eq!(v_ctx.context_hash_ok, Some(false));
+
+        // 3. Re-sealed receipt with contradictory gate exit_code fails closed.
+        let mut bad_gate = base_rcpt.clone();
+        bad_gate.gate.passed = true;
+        bad_gate.gate.exit_code = Some(2);
+        bad_gate.seal();
+        std::fs::write(&json_path, serde_json::to_string_pretty(&bad_gate).unwrap()).unwrap();
+        let v_gate = verify_receipt(&dir, &base_rcpt.id, false).unwrap();
+        assert!(!v_gate.valid);
+        assert_eq!(v_gate.gate_consistent, Some(false));
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn legacy_receipt_json_without_new_fields_remains_valid() {
+        let dir = temp_dir("legacy");
+        // Simulate a legacy v1 receipt JSON saved before context_hash / diff_hash / gate.outcome existed.
+        let legacy_value = serde_json::json!({
+            "version": 1,
+            "id": "rcpt_legacy000001",
+            "card_id": "c-legacy",
+            "run_id": "run-legacy",
+            "intent": "Legacy merge",
+            "agent": { "provider": "opencode" },
+            "workspace": { "base_sha": "aaaa", "head_sha": "bbbb" },
+            "diff": {
+                "files": 1,
+                "additions": 3,
+                "deletions": 1,
+                "paths": ["src/lib.rs"],
+                "test_files": [],
+                "tests_changed": false
+            },
+            "gate": {
+                "command": "cargo test",
+                "passed": true,
+                "skipped": false
+            },
+            "guard": {
+                "ran": true,
+                "passed": true,
+                "errors": 0,
+                "warnings": 0,
+                "findings": []
+            },
+            "tests_changed": false,
+            "review": {
+                "open_comments": 0,
+                "resolved_comments": 0,
+                "viewed_files": 1,
+                "total_files": 1
+            },
+            "confidence": {
+                "level": "medium",
+                "reasons": ["production code changed without test changes"]
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "content_hash": ""
+        });
+        let mut parsed: Receipt = serde_json::from_value(legacy_value.clone()).unwrap();
+        parsed.seal();
+        // Verify canonical hash matches what a legacy writer would compute (no new fields serialized).
+        let mut legacy_with_hash = legacy_value;
+        legacy_with_hash["content_hash"] = serde_json::Value::String(parsed.content_hash.clone());
+        let raw_legacy_json = serde_json::to_string_pretty(&legacy_with_hash).unwrap();
+
+        std::fs::create_dir_all(receipts_dir(&dir)).unwrap();
+        std::fs::write(
+            receipts_dir(&dir).join("rcpt_legacy000001.json"),
+            raw_legacy_json,
+        )
+        .unwrap();
+
+        let loaded = load_receipt(&dir, "rcpt_legacy000001").unwrap();
+        assert!(loaded.context_hash.is_none());
+        assert!(loaded.diff.diff_hash.is_none());
+        assert!(loaded.gate.exit_code.is_none());
+        assert!(loaded.gate.outcome.is_none());
+        assert!(loaded.hash_ok());
+
+        let v = verify_receipt(&dir, "rcpt_legacy000001", false).unwrap();
+        assert!(v.valid, "{:?}", v.errors);
+        assert!(v.hash_ok);
+        assert_eq!(v.context_hash_ok, None);
+        assert_eq!(v.diff_hash_ok, None);
+        assert_eq!(v.gate_consistent, Some(true));
+
+        std::fs::remove_dir_all(dir).ok();
     }
 }

@@ -2230,6 +2230,8 @@ fn write_merge_receipt(
         task_id: Some(task.id.clone()),
         run_id: None,
         thread_id: None,
+        context_hash: None,
+        context_manifest_id: None,
         agent: AgentEvidence {
             provider: provider_label(agent_cmd_injected(), Some(&session.backend)),
             model: None,
@@ -2245,12 +2247,29 @@ fn write_merge_receipt(
         diff,
         gate: Some(GateEvidence {
             command: gate.cmd.clone(),
-            passed: gate.ok,
+            passed: gate.ok && !gate.skipped,
             skipped: gate.skipped,
             duration_ms: Some(gate.duration_ms),
             log_path: None,
             tail: Some(builder::tail_evidence(&gate.tail, 15)),
             finished_at: Some(Utc::now()),
+            exit_code: if gate.skipped {
+                None
+            } else if gate.ok {
+                Some(0)
+            } else {
+                Some(1)
+            },
+            outcome: Some(
+                if gate.skipped {
+                    "skipped"
+                } else if gate.ok {
+                    "passed"
+                } else {
+                    "failed"
+                }
+                .to_string(),
+            ),
         }),
         guard: guard_scan.map(|(_, report)| report.clone()),
         review,

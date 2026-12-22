@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::ledger::ContextStore;
 use super::manifest::{
-    hash_text, ContextExclusion, ContextManifest, ManifestFile, ManifestSection, ManifestSkill,
-    MANIFEST_VERSION,
+    compute_context_hash, hash_text, normalize_line_endings, ContextExclusion, ContextManifest,
+    ManifestFile, ManifestSection, ManifestSkill, OmittedEntry, TruncatedEntry,
+    TruncationMetadata, MANIFEST_VERSION,
 };
 use super::repo_map::{is_allowed, project_relative, RepoMap};
 use crate::context_file::estimate_tokens;
@@ -31,6 +32,9 @@ const MAX_SKILLS: usize = 4;
 pub struct ContextSettings {
     #[serde(default = "default_budget")]
     pub budget_tokens: usize,
+    /// Optional explicit byte cap for the packed prompt payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_bytes: Option<usize>,
     #[serde(default = "default_max_files")]
     pub max_files: usize,
     #[serde(default = "default_max_file_bytes")]
@@ -47,6 +51,7 @@ impl Default for ContextSettings {
     fn default() -> Self {
         Self {
             budget_tokens: default_budget(),
+            budget_bytes: None,
             max_files: default_max_files(),
             max_file_bytes: default_max_file_bytes(),
             exclusions: Vec::new(),
@@ -85,6 +90,7 @@ impl ContextSettings {
 
     pub fn sanitized(mut self) -> Self {
         self.budget_tokens = self.budget_tokens.clamp(1_000, 200_000);
+        self.budget_bytes = self.budget_bytes.map(|b| b.clamp(256, 800_000));
         self.max_files = self.max_files.clamp(1, 40);
         self.max_file_bytes = self.max_file_bytes.clamp(8_000, 2_000_000);
         self
@@ -169,6 +175,13 @@ pub struct ContextPack {
     pub prompt: String,
     pub reuse: ContextReuse,
     pub tokens: usize,
+    #[serde(default)]
+    pub bytes: usize,
+    /// Reproducible SHA-256 hex digest of the packed context payload (`prompt`).
+    #[serde(default)]
+    pub context_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncation: Option<TruncationMetadata>,
 }
 
 impl ContextPack {
@@ -226,6 +239,9 @@ impl ContextEngine {
             .budget_tokens
             .unwrap_or(self.settings.budget_tokens)
             .clamp(1_000, 200_000);
+        let budget_bytes = self.settings.budget_bytes;
+        let mut truncated_entries: Vec<TruncatedEntry> = Vec::new();
+        let mut omitted_entries: Vec<OmittedEntry> = Vec::new();
         let role = req
             .role
             .as_deref()
@@ -373,17 +389,31 @@ impl ContextEngine {
                 eprintln!("context: reading {:?}", candidate.path);
             }
             if selected_files.len() >= self.settings.max_files {
+                let reason = format!("file limit reached ({} files)", self.settings.max_files);
                 exclusions.push(ContextExclusion {
                     path: candidate.path.clone(),
-                    reason: format!("file limit reached ({} files)", self.settings.max_files),
+                    reason: reason.clone(),
+                });
+                omitted_entries.push(OmittedEntry {
+                    id: format!("file:{}", candidate.path),
+                    original_tokens: 0,
+                    original_bytes: 0,
+                    reason,
                 });
                 continue;
             }
             let remaining = stable_cap.saturating_sub(used);
             if remaining < 40 {
+                let reason = "stable context budget reached".to_string();
                 exclusions.push(ContextExclusion {
                     path: candidate.path.clone(),
-                    reason: "stable context budget reached".into(),
+                    reason: reason.clone(),
+                });
+                omitted_entries.push(OmittedEntry {
+                    id: format!("file:{}", candidate.path),
+                    original_tokens: 0,
+                    original_bytes: 0,
+                    reason,
                 });
                 continue;
             }
@@ -398,10 +428,25 @@ impl ContextEngine {
                 }),
             }
         }
+        // Sort selected files canonically by path and deduplicate so output order
+        // is completely deterministic regardless of discovery order.
+        selected_files.sort_by(|a, b| a.path.cmp(&b.path));
+        selected_files.dedup_by(|a, b| a.path == b.path);
+
         if trace {
             eprintln!("context: files read {:?} ({} files)", started.elapsed(), selected_files.len());
         }
         for selected in &selected_files {
+            if selected.was_truncated {
+                truncated_entries.push(TruncatedEntry {
+                    id: format!("file:{}", selected.path),
+                    original_tokens: selected.original_tokens,
+                    included_tokens: selected.tokens,
+                    original_bytes: selected.original_bytes,
+                    included_bytes: selected.bytes,
+                    reason: "file snippet truncated to fit stable context budget".into(),
+                });
+            }
             stable_sections.push(ContextSection {
                 id: format!("file:{}", selected.path),
                 title: selected.path.clone(),
@@ -442,10 +487,28 @@ impl ContextEngine {
             ));
         }
 
-        // Guarantee the whole prompt stays inside the requested budget. Drop
-        // the least valuable stable sections first (repo map, project, files)
-        // before touching identity/contract/task.
-        trim_to_budget(&mut stable_sections, &mut dynamic_sections, budget);
+        // Guarantee the whole prompt stays strictly inside the requested token
+        // and byte budgets. Drop the least valuable stable sections first
+        // (memory, repo_map, project, skills, files) before touching
+        // identity/contract/task, keeping selected_files and truncation metadata
+        // strictly synchronized.
+        trim_to_budget(
+            &mut stable_sections,
+            &mut dynamic_sections,
+            &mut selected_files,
+            &mut exclusions,
+            &mut truncated_entries,
+            &mut omitted_entries,
+            budget,
+            budget_bytes,
+        );
+
+        exclusions.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.reason.cmp(&b.reason)));
+        exclusions.dedup();
+        truncated_entries.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.reason.cmp(&b.reason)));
+        truncated_entries.dedup();
+        omitted_entries.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.reason.cmp(&b.reason)));
+        omitted_entries.dedup();
 
         let stable_hash = stable_hash(&repo.head_sha, &role, &stable_sections, &selected_files, &attached);
         let dynamic_hash = dynamic_hash(&dynamic_sections);
@@ -485,9 +548,28 @@ impl ContextEngine {
             .map(|section| section.content.trim_end())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let prompt = format!("{stable_prefix}\n\n{dynamic_suffix}\n");
+        let prompt = normalize_line_endings(&render_prompt(&stable_prefix, &dynamic_suffix));
+        let context_hash = compute_context_hash(&prompt);
+        let prompt_bytes = prompt.len();
         let stable_tokens = stable_sections.iter().map(|section| section.tokens).sum::<usize>();
         let dynamic_tokens = dynamic_sections.iter().map(|section| section.tokens).sum::<usize>();
+        let total_tokens = stable_tokens + dynamic_tokens;
+
+        let included_sections = stable_sections
+            .iter()
+            .chain(dynamic_sections.iter())
+            .map(|section| section.id.clone())
+            .collect::<Vec<_>>();
+        let truncation = TruncationMetadata {
+            budget_tokens: budget,
+            budget_bytes,
+            used_tokens: total_tokens,
+            used_bytes: prompt_bytes,
+            truncated: !truncated_entries.is_empty() || !omitted_entries.is_empty(),
+            included_sections,
+            truncated_sections: truncated_entries,
+            omitted_sections: omitted_entries,
+        };
 
         let mut manifest = ContextManifest {
             version: MANIFEST_VERSION,
@@ -517,8 +599,11 @@ impl ContextEngine {
             exclusions,
             stable_hash: stable_hash.clone(),
             dynamic_hash,
+            context_hash: context_hash.clone(),
             budget_tokens: budget,
-            estimated_tokens: stable_tokens + dynamic_tokens,
+            budget_bytes,
+            estimated_tokens: total_tokens,
+            truncation: Some(truncation.clone()),
         };
         manifest = manifest.with_content_id();
         let pack_id = manifest.id.clone();
@@ -551,7 +636,10 @@ impl ContextEngine {
                     .map(|pack| pack.reuse.resume_candidate || pack.manifest.run_id.is_some())
                     .unwrap_or(false),
             },
-            tokens: stable_tokens + dynamic_tokens,
+            tokens: total_tokens,
+            bytes: prompt_bytes,
+            context_hash,
+            truncation: Some(truncation),
         })
     }
 
@@ -585,7 +673,7 @@ impl ContextEngine {
         }
         if mode == "human" {
             let path = self.root.join(".board").join("REPO_RULES.md");
-            let raw = std::fs::read_to_string(&path).unwrap_or_default();
+            let raw = normalize_line_endings(&std::fs::read_to_string(&path).unwrap_or_default());
             if raw.trim().is_empty() {
                 return String::new();
             }
@@ -595,7 +683,7 @@ impl ContextEngine {
             );
         }
         let path = self.root.join(crate::context_file::FILE_NAME);
-        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        let raw = normalize_line_endings(&std::fs::read_to_string(&path).unwrap_or_default());
         if raw.trim().is_empty() {
             return "No project_context.md yet. Use the repository map and the card brief.".into();
         }
@@ -612,6 +700,7 @@ impl ContextEngine {
             let Ok(raw) = std::fs::read_to_string(&path) else {
                 continue;
             };
+            let raw = normalize_line_endings(&raw);
             if raw.trim().is_empty() {
                 continue;
             }
@@ -657,23 +746,30 @@ impl ContextEngine {
             )
             .to_lowercase();
 
-            // Extract governing Invariants (up to 3)
-            for node in graph
+            // Extract governing Invariants (up to 3), sorted deterministically.
+            let mut invariants: Vec<_> = graph
                 .nodes
                 .iter()
                 .filter(|n| n.kind == crate::brain::graph::NodeKind::Invariant)
-                .take(3)
-            {
+                .collect();
+            invariants.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+            for node in invariants.into_iter().take(3) {
                 if let Some(desc) = &node.description {
-                    lines.push(format!("- [Invariant] {}: {}", node.label, desc));
+                    lines.push(format!("- [Invariant] {}: {}", node.label, normalize_line_endings(desc.trim())));
                 }
             }
 
-            // Extract matching Conventions and Pitfalls
-            for node in graph.nodes.iter().filter(|n| {
-                n.kind == crate::brain::graph::NodeKind::Convention
-                    || n.kind == crate::brain::graph::NodeKind::Pitfall
-            }) {
+            // Extract matching Conventions and Pitfalls, sorted deterministically.
+            let mut guidance: Vec<_> = graph
+                .nodes
+                .iter()
+                .filter(|n| {
+                    n.kind == crate::brain::graph::NodeKind::Convention
+                        || n.kind == crate::brain::graph::NodeKind::Pitfall
+                })
+                .collect();
+            guidance.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+            for node in guidance {
                 let matches = node.tags.iter().any(|t| card_text.contains(&t.to_lowercase()))
                     || card_text.contains(&node.label.to_lowercase());
                 if matches {
@@ -685,7 +781,7 @@ impl ContextEngine {
                     lines.push(format!(
                         "- [{}] {}",
                         prefix,
-                        node.description.as_deref().unwrap_or(&node.label)
+                        normalize_line_endings(node.description.as_deref().unwrap_or(&node.label).trim())
                     ));
                 }
             }
@@ -706,7 +802,11 @@ impl ContextEngine {
             for hit in hits {
                 let lower = hit.content.to_lowercase();
                 if !lower.starts_with("session worked broadly in") && !lower.contains("files touched") {
-                    lines.push(format!("- [{}] {}", hit.tier.display_name(), hit.content.trim()));
+                    lines.push(format!(
+                        "- [{}] {}",
+                        hit.tier.display_name(),
+                        normalize_line_endings(hit.content.trim())
+                    ));
                 }
             }
             let mut facts = store.memory.project_facts.clone();
@@ -714,9 +814,15 @@ impl ContextEngine {
                 b.confidence
                     .partial_cmp(&a.confidence)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.category.cmp(&b.category))
+                    .then_with(|| a.fact.cmp(&b.fact))
             });
             for fact in facts.into_iter().take(4) {
-                lines.push(format!("- [Fact:{}] {}", fact.category, fact.fact.trim()));
+                lines.push(format!(
+                    "- [Fact:{}] {}",
+                    fact.category,
+                    normalize_line_endings(fact.fact.trim())
+                ));
             }
         }
 
@@ -726,16 +832,24 @@ impl ContextEngine {
             if let Ok(index) = store.contribution_index() {
                 let mut verified: Vec<_> = index.nodes().iter().filter(|n| n.verified && n.gate_passed).collect();
                 verified.sort_by(|a, b| {
-                    b.evidence_score.partial_cmp(&a.evidence_score).unwrap_or(std::cmp::Ordering::Equal)
+                    b.evidence_score
+                        .partial_cmp(&a.evidence_score)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.id.cmp(&b.id))
                 });
                 for node in verified.into_iter().take(3) {
                     lines.push(format!(
                         "- [Verified contribution {} · evidence {:.2}] {}",
-                        node.id, node.evidence_score, node.title
+                        node.id,
+                        node.evidence_score,
+                        normalize_line_endings(node.title.trim())
                     ));
                 }
             }
         }
+
+        let mut seen_lines = BTreeSet::new();
+        lines.retain(|line| seen_lines.insert(line.clone()));
 
         if lines.is_empty() {
             return String::new();
@@ -760,12 +874,14 @@ impl ContextEngine {
                     .current_dir(&self.root)
                     .output()
                 {
-                    let files = String::from_utf8_lossy(&output.stdout)
+                    let mut files = String::from_utf8_lossy(&output.stdout)
                         .lines()
                         .filter(|line| !line.trim().is_empty())
-                        .take(20)
-                        .map(str::to_string)
+                        .map(|line| line.trim().replace('\\', "/"))
                         .collect::<Vec<_>>();
+                    files.sort();
+                    files.dedup();
+                    files.truncate(20);
                     if !files.is_empty() {
                         lines.push("Files changed on the base branch since the previous run:".into());
                         for file in files {
@@ -870,7 +986,7 @@ impl ContextEngine {
             index_query.push(' ');
             index_query.extend(criterion.chars().take(300));
         }
-        for scored in index.match_title(&index_query, 2, self.settings.max_files.max(6)) {
+        for mut scored in index.match_title(&index_query, 2, self.settings.max_files.max(6)) {
             if let Some(reason) = is_allowed(&scored.path, &self.settings.exclusions) {
                 exclusions.push(ContextExclusion {
                     path: scored.path,
@@ -879,6 +995,8 @@ impl ContextEngine {
                 continue;
             }
             if seen.insert(scored.path.clone()) {
+                scored.matched_symbols.sort();
+                scored.matched_symbols.dedup();
                 candidates.push(Candidate {
                     path: scored.path,
                     reason: if scored.matched_symbols.is_empty() {
@@ -1029,7 +1147,8 @@ impl ContextEngine {
             let Some(reason) = reason else {
                 continue;
             };
-            let hash = hash_text(&skill.content);
+            let normalized_skill = normalize_line_endings(&skill.content);
+            let hash = hash_text(&normalized_skill);
             scored.push((
                 score,
                 AttachedSkill {
@@ -1039,8 +1158,8 @@ impl ContextEngine {
                     reason,
                     source: source_name(&skill.source),
                     hash,
-                    tokens: estimate_tokens(&skill.content),
-                    content: skill.content.clone(),
+                    tokens: estimate_tokens(&normalized_skill),
+                    content: normalized_skill,
                 },
             ));
         }
@@ -1083,35 +1202,45 @@ impl ContextEngine {
         if content.contains('\0') {
             return Err((candidate.path, "binary file".into()));
         }
-        let hash = hash_text(&content);
-        let content = truncate_tokens(&content, max_tokens);
-        let bytes = content.len();
-        let symbols = index
+        let normalized = normalize_line_endings(&content);
+        let hash = hash_text(&normalized);
+        let original_bytes = normalized.len();
+        let original_tokens = estimate_tokens(&normalized);
+        let truncated_body = truncate_tokens(&normalized, max_tokens);
+        let was_truncated = truncated_body.len() < normalized.len();
+        let mut symbols = index
             .get(&candidate.path)
-            .map(|entry| entry.symbols.iter().take(8).cloned().collect::<Vec<_>>())
+            .map(|entry| entry.symbols.clone())
             .unwrap_or_default();
+        symbols.sort();
+        symbols.dedup();
+        symbols.truncate(8);
         let language = candidate
             .path
             .rsplit('.')
             .next()
             .unwrap_or_default()
             .to_string();
-        let content = format!(
+        let rendered = format!(
             "### {}\n\n_Selected because: {}_\n\n```{}\n{}\n```",
             candidate.path,
             candidate.reason,
             language,
-            content.trim_end()
+            truncated_body.trim_end()
         );
-        let tokens = estimate_tokens(&content);
+        let bytes = rendered.len();
+        let tokens = estimate_tokens(&rendered);
         Ok(SelectedFile {
             path: candidate.path,
             reason: candidate.reason,
             hash,
-            content,
+            content: rendered,
             tokens,
             bytes,
             symbols,
+            was_truncated,
+            original_tokens,
+            original_bytes,
         })
     }
 }
@@ -1131,6 +1260,9 @@ struct SelectedFile {
     tokens: usize,
     bytes: usize,
     symbols: Vec<String>,
+    was_truncated: bool,
+    original_tokens: usize,
+    original_bytes: usize,
 }
 
 impl From<&SelectedFile> for ManifestFile {
@@ -1164,8 +1296,11 @@ fn section(
     title: &str,
     kind: &str,
     content: String,
-    files: Vec<String>,
+    mut files: Vec<String>,
 ) -> ContextSection {
+    let content = normalize_line_endings(&content);
+    files.sort();
+    files.dedup();
     ContextSection {
         id: id.to_string(),
         title: title.to_string(),
@@ -1438,7 +1573,7 @@ fn short_sha(sha: &str) -> &str {
 }
 
 fn explicit_file_refs(prompt: &str) -> Vec<String> {
-    let mut refs = Vec::new();
+    let mut refs = BTreeSet::new();
     for raw in prompt.split_whitespace() {
         let token = raw.trim_matches(|ch: char| {
             ch.is_whitespace()
@@ -1459,66 +1594,278 @@ fn explicit_file_refs(prompt: &str) -> Vec<String> {
         if path.is_empty() || path.contains("://") {
             continue;
         }
-        if !refs.iter().any(|existing| existing == path) {
-            refs.push(path.to_string());
-        }
+        refs.insert(path.replace('\\', "/"));
     }
-    refs
+    refs.into_iter().collect()
 }
 
+fn render_prompt(stable_prefix: &str, dynamic_suffix: &str) -> String {
+    match (stable_prefix.is_empty(), dynamic_suffix.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => format!("{stable_prefix}\n"),
+        (true, false) => format!("{dynamic_suffix}\n"),
+        (false, false) => format!("{stable_prefix}\n\n{dynamic_suffix}\n"),
+    }
+}
+
+fn rendered_prompt_bytes(stable: &[ContextSection], dynamic: &[ContextSection]) -> usize {
+    let stable_prefix = stable
+        .iter()
+        .map(|s| s.content.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let dynamic_suffix = dynamic
+        .iter()
+        .map(|s| s.content.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    render_prompt(&stable_prefix, &dynamic_suffix).len()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn trim_to_budget(
     stable: &mut Vec<ContextSection>,
     dynamic: &mut Vec<ContextSection>,
+    selected_files: &mut Vec<SelectedFile>,
+    exclusions: &mut Vec<ContextExclusion>,
+    truncated_entries: &mut Vec<TruncatedEntry>,
+    omitted_entries: &mut Vec<OmittedEntry>,
     budget: usize,
+    budget_bytes: Option<usize>,
 ) {
+    let over_budget = |stable: &[ContextSection], dynamic: &[ContextSection]| -> bool {
+        let total_tokens = stable.iter().map(|s| s.tokens).sum::<usize>()
+            + dynamic.iter().map(|s| s.tokens).sum::<usize>();
+        if total_tokens > budget {
+            return true;
+        }
+        if let Some(max_bytes) = budget_bytes {
+            if rendered_prompt_bytes(stable, dynamic) > max_bytes {
+                return true;
+            }
+        }
+        false
+    };
+
+    let remove_stable_at = |index: usize,
+                            stable: &mut Vec<ContextSection>,
+                            selected_files: &mut Vec<SelectedFile>,
+                            exclusions: &mut Vec<ContextExclusion>,
+                            truncated_entries: &mut Vec<TruncatedEntry>,
+                            omitted_entries: &mut Vec<OmittedEntry>,
+                            reason: &str| {
+        let removed = stable.remove(index);
+        if let Some(path) = removed.id.strip_prefix("file:") {
+            selected_files.retain(|f| f.path != path);
+            exclusions.push(ContextExclusion {
+                path: path.to_string(),
+                reason: reason.to_string(),
+            });
+        }
+        truncated_entries.retain(|entry| entry.id != removed.id);
+        omitted_entries.push(OmittedEntry {
+            id: removed.id,
+            original_tokens: removed.tokens,
+            original_bytes: removed.bytes,
+            reason: reason.to_string(),
+        });
+    };
+
     let dynamic_tokens = dynamic.iter().map(|section| section.tokens).sum::<usize>();
-    let stable_budget = budget.saturating_sub(dynamic_tokens).max(200);
+    let stable_budget = budget.saturating_sub(dynamic_tokens).max(200).min(budget);
     // Keep the stable prefix bounded. Drop the least specific sections first.
     let drop_order = ["memory", "repo_map", "project", "skills"];
     for id in drop_order {
-        let total = stable.iter().map(|section| section.tokens).sum::<usize>();
-        if total <= stable_budget {
+        let total_stable = stable.iter().map(|section| section.tokens).sum::<usize>();
+        if total_stable <= stable_budget && !over_budget(stable, dynamic) {
             break;
         }
         if let Some(index) = stable.iter().position(|section| section.id == id) {
-            stable.remove(index);
+            remove_stable_at(
+                index,
+                stable,
+                selected_files,
+                exclusions,
+                truncated_entries,
+                omitted_entries,
+                "omitted to fit context budget",
+            );
         }
     }
-    while stable.iter().map(|section| section.tokens).sum::<usize>() > stable_budget {
+    while stable.iter().map(|section| section.tokens).sum::<usize>() > stable_budget
+        || over_budget(stable, dynamic)
+    {
         if let Some(index) = stable
             .iter()
             .rposition(|section| section.id.starts_with("file:"))
         {
-            stable.remove(index);
+            remove_stable_at(
+                index,
+                stable,
+                selected_files,
+                exclusions,
+                truncated_entries,
+                omitted_entries,
+                "dropped file section to fit context budget",
+            );
         } else {
             break;
         }
     }
-    let total = stable.iter().map(|section| section.tokens).sum::<usize>()
-        + dynamic.iter().map(|section| section.tokens).sum::<usize>();
-    if total > budget {
-        let task_index = dynamic.iter().position(|section| section.id == "task");
-        if let Some(index) = task_index {
-            let available = budget.saturating_sub(
-                stable.iter().map(|section| section.tokens).sum::<usize>()
-                    + dynamic
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| *i != index)
-                        .map(|(_, section)| section.tokens)
-                        .sum::<usize>(),
-            );
+
+    // Drop lower-priority dynamic sections (ledger, delta) if still over budget.
+    for id in ["ledger", "delta"] {
+        if !over_budget(stable, dynamic) {
+            break;
+        }
+        if let Some(index) = dynamic.iter().position(|section| section.id == id) {
+            let removed = dynamic.remove(index);
+            omitted_entries.push(OmittedEntry {
+                id: removed.id,
+                original_tokens: removed.tokens,
+                original_bytes: removed.bytes,
+                reason: "omitted dynamic section to fit context budget".into(),
+            });
+        }
+    }
+
+    // Truncate `task` strictly within remaining token budget if still over token budget.
+    let total_tokens = stable.iter().map(|s| s.tokens).sum::<usize>()
+        + dynamic.iter().map(|s| s.tokens).sum::<usize>();
+    if total_tokens > budget {
+        if let Some(index) = dynamic.iter().position(|section| section.id == "task") {
+            let other_tokens = stable.iter().map(|s| s.tokens).sum::<usize>()
+                + dynamic
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != index)
+                    .map(|(_, s)| s.tokens)
+                    .sum::<usize>();
+            let available = budget.saturating_sub(other_tokens);
             let section = &mut dynamic[index];
-            section.content = truncate_tokens(&section.content, available.max(80));
+            let orig_tokens = section.tokens;
+            let orig_bytes = section.bytes;
+            section.content = truncate_tokens(&section.content, available);
             section.tokens = estimate_tokens(&section.content);
             section.bytes = section.content.len();
             section.hash = hash_text(&section.content);
+            if section.bytes < orig_bytes || section.tokens < orig_tokens {
+                truncated_entries.push(TruncatedEntry {
+                    id: section.id.clone(),
+                    original_tokens: orig_tokens,
+                    included_tokens: section.tokens,
+                    original_bytes: orig_bytes,
+                    included_bytes: section.bytes,
+                    reason: "truncated to fit token budget".into(),
+                });
+            }
+        }
+    }
+
+    // Enforce strict byte budget if configured (or if token budget is still exceeded
+    // due to mandatory stable sections).
+    if let Some(max_bytes) = budget_bytes {
+        // First drop remaining non-identity stable sections if still over byte budget.
+        for id in ["invariants", "contract", "role"] {
+            if rendered_prompt_bytes(stable, dynamic) <= max_bytes {
+                break;
+            }
+            if let Some(index) = stable.iter().position(|section| section.id == id) {
+                remove_stable_at(
+                    index,
+                    stable,
+                    selected_files,
+                    exclusions,
+                    truncated_entries,
+                    omitted_entries,
+                    "omitted to fit byte budget",
+                );
+            }
+        }
+
+        // Next truncate `task` to fit exact remaining byte allowance.
+        let current_bytes = rendered_prompt_bytes(stable, dynamic);
+        if current_bytes > max_bytes {
+            if let Some(index) = dynamic.iter().position(|section| section.id == "task") {
+                let excess = current_bytes - max_bytes;
+                let section = &mut dynamic[index];
+                let target_bytes = section.content.trim_end().len().saturating_sub(excess);
+                let orig_tokens = section.tokens;
+                let orig_bytes = section.bytes;
+                section.content = truncate_bytes(section.content.trim_end(), target_bytes);
+                section.tokens = estimate_tokens(&section.content);
+                section.bytes = section.content.len();
+                section.hash = hash_text(&section.content);
+                if section.bytes < orig_bytes {
+                    truncated_entries.retain(|e| e.id != section.id);
+                    truncated_entries.push(TruncatedEntry {
+                        id: section.id.clone(),
+                        original_tokens: orig_tokens,
+                        included_tokens: section.tokens,
+                        original_bytes: orig_bytes,
+                        included_bytes: section.bytes,
+                        reason: "truncated to fit byte budget".into(),
+                    });
+                }
+            }
+        }
+
+        // Finally, if even identity + truncated task exceeds max_bytes, truncate identity.
+        let current_bytes = rendered_prompt_bytes(stable, dynamic);
+        if current_bytes > max_bytes && !stable.is_empty() {
+            let excess = current_bytes - max_bytes;
+            let section = &mut stable[0];
+            let target_bytes = section.content.trim_end().len().saturating_sub(excess);
+            let orig_tokens = section.tokens;
+            let orig_bytes = section.bytes;
+            section.content = truncate_bytes(section.content.trim_end(), target_bytes);
+            section.tokens = estimate_tokens(&section.content);
+            section.bytes = section.content.len();
+            section.hash = hash_text(&section.content);
+            if section.bytes < orig_bytes {
+                truncated_entries.retain(|e| e.id != section.id);
+                truncated_entries.push(TruncatedEntry {
+                    id: section.id.clone(),
+                    original_tokens: orig_tokens,
+                    included_tokens: section.tokens,
+                    original_bytes: orig_bytes,
+                    included_bytes: section.bytes,
+                    reason: "truncated to fit byte budget".into(),
+                });
+            }
         }
     }
 }
 
+fn truncate_bytes(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    if max_bytes == 0 {
+        return String::new();
+    }
+    let ellipsis = "…";
+    if max_bytes <= ellipsis.len() {
+        let mut cut = max_bytes;
+        while cut > 0 && !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        return text[..cut].to_string();
+    }
+    let mut cut = max_bytes - ellipsis.len();
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let mut out = text[..cut].to_string();
+    out.push_str(ellipsis);
+    out
+}
+
 fn truncate_tokens(text: &str, max_tokens: usize) -> String {
     let max_chars = chars_for_tokens(max_tokens);
+    if max_chars == 0 {
+        return String::new();
+    }
     if text.chars().count() <= max_chars {
         return text.to_string();
     }
@@ -1799,6 +2146,157 @@ mod tests {
         eprintln!(
             "A3 paraphrase fixture baseline: keyword_has_target={keyword_has} paraphrase_has_target={paraphrase_has}"
         );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deterministic_packing_across_repeated_runs_reordered_inputs_and_crlf() {
+        let (root, board) = temp_root();
+        std::fs::write(
+            root.join("src/alpha.rs"),
+            "pub fn alpha() -> i32 {\r\n    1\r\n}\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/zeta.rs"),
+            "pub fn zeta() -> i32 {\r\n    2\r\n}\r\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(board.join("memory")).unwrap();
+        let graph_a = serde_json::json!({
+            "version": 2,
+            "nodes": [
+                {
+                    "id": "inv-2", "label": "ZebraInvariant", "kind": "invariant",
+                    "importance": 1.0, "access_count": 0, "tags": [],
+                    "created_at": "2026-12-03T00:00:00Z",
+                    "description": "second invariant\r\nline"
+                },
+                {
+                    "id": "inv-1", "label": "AlphaInvariant", "kind": "invariant",
+                    "importance": 1.0, "access_count": 0, "tags": [],
+                    "created_at": "2026-12-03T00:00:00Z",
+                    "description": "first invariant\r\nline"
+                }
+            ],
+            "edges": []
+        });
+        std::fs::write(board.join("memory/dev.graph.json"), graph_a.to_string()).unwrap();
+
+        let eng = engine(&root, &board);
+        let card = Card::new("det-1", "Implement alpha and zeta helpers", "todo");
+
+        let mut req1 = request(card.clone(), "check @src/zeta.rs and @src/alpha.rs");
+        req1.explicit_skills = vec!["tdd".into(), "security-audit".into()];
+        let pack1 = eng.compile(&req1).unwrap();
+        let pack1_repeat = eng.compile(&req1).unwrap();
+
+        // Repeated compile is byte-for-byte identical with identical SHA-256 context_hash.
+        assert_eq!(pack1.prompt, pack1_repeat.prompt);
+        assert_eq!(pack1.context_hash, pack1_repeat.context_hash);
+        assert_eq!(pack1.context_hash.len(), 64);
+        assert_eq!(pack1.context_hash, compute_context_hash(&pack1.prompt));
+        assert_eq!(pack1.manifest.context_hash, pack1.context_hash);
+        assert!(!pack1.prompt.contains('\r'));
+
+        // Files are sorted canonically by path.
+        let file_paths: Vec<&str> = pack1.manifest.files.iter().map(|f| f.path.as_str()).collect();
+        let mut sorted_paths = file_paths.clone();
+        sorted_paths.sort();
+        sorted_paths.dedup();
+        assert_eq!(file_paths, sorted_paths);
+
+        // Reorder BrainGraph nodes, rewrite files with LF line endings, and reorder explicit_skills.
+        std::fs::write(root.join("src/alpha.rs"), "pub fn alpha() -> i32 {\n    1\n}\n").unwrap();
+        std::fs::write(root.join("src/zeta.rs"), "pub fn zeta() -> i32 {\n    2\n}\n").unwrap();
+        let graph_b = serde_json::json!({
+            "version": 2,
+            "nodes": [
+                {
+                    "id": "inv-1", "label": "AlphaInvariant", "kind": "invariant",
+                    "importance": 1.0, "access_count": 0, "tags": [],
+                    "created_at": "2026-12-03T00:00:00Z",
+                    "description": "first invariant\nline"
+                },
+                {
+                    "id": "inv-2", "label": "ZebraInvariant", "kind": "invariant",
+                    "importance": 1.0, "access_count": 0, "tags": [],
+                    "created_at": "2026-12-03T00:00:00Z",
+                    "description": "second invariant\nline"
+                }
+            ],
+            "edges": []
+        });
+        std::fs::write(board.join("memory/dev.graph.json"), graph_b.to_string()).unwrap();
+
+        let mut req2 = request(card, "check @src/zeta.rs and @src/alpha.rs");
+        req2.explicit_skills = vec!["security-audit".into(), "tdd".into()];
+        let pack2 = eng.compile(&req2).unwrap();
+
+        assert_eq!(pack1.prompt, pack2.prompt);
+        assert_eq!(pack1.context_hash, pack2.context_hash);
+        assert_eq!(pack1.manifest.stable_hash, pack2.manifest.stable_hash);
+        assert_eq!(pack1.manifest.dynamic_hash, pack2.manifest.dynamic_hash);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn strict_byte_and_token_budget_enforced_with_truncation_metadata() {
+        let (root, board) = temp_root();
+        std::fs::write(
+            root.join("src/big.rs"),
+            "pub fn big() {\n".to_string() + &"    let x = 1;\n".repeat(400) + "}\n",
+        )
+        .unwrap();
+        let settings = ContextSettings {
+            budget_tokens: 1_000,
+            budget_bytes: Some(1_024),
+            ..Default::default()
+        };
+        let eng = ContextEngine::new(
+            &root,
+            "dev",
+            ContextStore::new(&board),
+            SkillRegistry {
+                skills: crate::skills::builtin::builtin_skills(),
+            },
+            settings,
+        );
+        let mut card = Card::new("tight", "Tight budget card", "todo");
+        card.description = Some("detail ".repeat(500));
+        let req = request(card, "inspect @src/big.rs");
+        let pack = eng.compile(&req).unwrap();
+
+        assert!(
+            pack.tokens <= 1_000,
+            "pack tokens {} exceeded 1000",
+            pack.tokens
+        );
+        assert!(
+            pack.bytes <= 1_024,
+            "pack bytes {} exceeded 1024",
+            pack.bytes
+        );
+        assert_eq!(pack.bytes, pack.prompt.len());
+        assert_eq!(pack.context_hash, compute_context_hash(&pack.prompt));
+
+        let truncation = pack.truncation.as_ref().expect("truncation metadata present");
+        assert!(truncation.truncated);
+        assert_eq!(truncation.budget_tokens, 1_000);
+        assert_eq!(truncation.budget_bytes, Some(1_024));
+        assert_eq!(truncation.used_bytes, pack.bytes);
+        assert!(!truncation.included_sections.is_empty());
+        assert!(
+            !truncation.omitted_sections.is_empty() || !truncation.truncated_sections.is_empty()
+        );
+        // Any dropped file section must not remain in manifest.files.
+        for omitted in &truncation.omitted_sections {
+            if let Some(path) = omitted.id.strip_prefix("file:") {
+                assert!(!pack.manifest.files.iter().any(|f| f.path == path));
+            }
+        }
 
         let _ = std::fs::remove_dir_all(root);
     }

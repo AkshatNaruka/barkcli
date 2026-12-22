@@ -230,6 +230,9 @@ pub struct ContextPacket {
     /// True when even the hard cap had to cut text.
     #[serde(default)]
     pub truncated: bool,
+    /// Reproducible SHA-256 hex digest of the packed prompt payload.
+    #[serde(default)]
+    pub context_hash: String,
     #[serde(skip)]
     pub prompt: String,
 }
@@ -432,17 +435,27 @@ pub fn build_with_registry(
     }
 
     if !task.context_files.is_empty() {
+        let mut sorted_files: Vec<_> = task.context_files.iter().collect();
+        sorted_files.sort_by_key(|f| f.path.replace('\\', "/"));
+        let mut seen_paths = std::collections::BTreeSet::new();
         let mut idx = Vec::new();
-        for (n, f) in task.context_files.iter().enumerate() {
-            let mut text = format!("- `{}`", f.path);
+        for (n, f) in sorted_files.into_iter().enumerate() {
+            let norm_path = f.path.replace('\\', "/");
+            if !seen_paths.insert(norm_path.clone()) {
+                continue;
+            }
+            let mut text = format!("- `{}`", norm_path);
             if !f.symbols.is_empty() {
-                text.push_str(&format!(" (symbols: {})", f.symbols.join(", ")));
+                let mut syms = f.symbols.clone();
+                syms.sort();
+                syms.dedup();
+                text.push_str(&format!(" (symbols: {})", syms.join(", ")));
             }
             // Later files are less important: give them a bigger number so the
             // budget thins the tail of the list first.
             idx.push(push_piece(
                 &mut pieces,
-                format!("context_file:{}", f.path),
+                format!("context_file:{}", norm_path),
                 text,
                 P_CONTEXT_FILE + (n.min(5) as u8),
                 true,
@@ -571,6 +584,8 @@ pub fn build_with_registry(
         truncated = true;
     }
 
+    prompt = crate::context::normalize_line_endings(&prompt);
+    let context_hash = crate::context::compute_context_hash(&prompt);
     let id = packet_id(task, branch, opts.attempt, &prompt);
     let sections = pieces
         .iter()
@@ -594,6 +609,7 @@ pub fn build_with_registry(
         skills,
         code_index,
         truncated,
+        context_hash,
         prompt,
     }
 }
@@ -1319,5 +1335,66 @@ exit 0
         assert!(!out.contains("\n\n\n\n"));
         assert_eq!(strip_html_comments("no comments"), "no comments\n");
         assert_eq!(strip_html_comments("open <!-- never closed").trim(), "open");
+    }
+
+    #[test]
+    fn packet_is_deterministic_across_reordered_context_files_and_crlf() {
+        let dir = TempDir::new("det");
+        let mut t1 = task();
+        t1.description = "Line one\r\nLine two\r\n".into();
+        t1.context_files = vec![
+            crate::agent::queue::FileContext {
+                path: "src/z.rs".into(),
+                content: None,
+                symbols: vec!["z_fn".into(), "a_fn".into(), "a_fn".into()],
+                call_graph: None,
+                test_coverage: None,
+            },
+            crate::agent::queue::FileContext {
+                path: "src/a.rs".into(),
+                content: None,
+                symbols: vec!["init".into()],
+                call_graph: None,
+                test_coverage: None,
+            },
+            crate::agent::queue::FileContext {
+                path: "src/a.rs".into(),
+                content: None,
+                symbols: vec!["init".into()],
+                call_graph: None,
+                test_coverage: None,
+            },
+        ];
+
+        let mut t2 = t1.clone();
+        t2.description = "Line one\nLine two\n".into();
+        t2.context_files = vec![
+            crate::agent::queue::FileContext {
+                path: "src/a.rs".into(),
+                content: None,
+                symbols: vec!["init".into()],
+                call_graph: None,
+                test_coverage: None,
+            },
+            crate::agent::queue::FileContext {
+                path: "src/z.rs".into(),
+                content: None,
+                symbols: vec!["a_fn".into(), "z_fn".into()],
+                call_graph: None,
+                test_coverage: None,
+            },
+        ];
+
+        let opts = PacketOptions::new(dir.path()).with_budget(8_000);
+        let p1 = build_with_registry(&t1, "feat/det", &opts, None);
+        let p2 = build_with_registry(&t2, "feat/det", &opts, None);
+        assert_eq!(p1.prompt, p2.prompt);
+        assert_eq!(p1.context_hash, p2.context_hash);
+        assert_eq!(
+            p1.context_hash,
+            crate::context::compute_context_hash(&p1.prompt)
+        );
+        assert_eq!(p1.id, p2.id);
+        assert!(!p1.prompt.contains('\r'));
     }
 }

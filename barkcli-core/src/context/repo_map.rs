@@ -130,6 +130,9 @@ impl RepoMap {
             }
         }
 
+        excluded.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        excluded.dedup();
+
         Self {
             root: root.to_path_buf(),
             head_sha,
@@ -315,7 +318,7 @@ pub fn changed_paths(root: &Path, max: usize) -> Result<Vec<String>> {
     if !output.status.success() {
         return Ok(Vec::new());
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let mut paths: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
             let path = line.get(3..).unwrap_or("").trim();
@@ -325,8 +328,11 @@ pub fn changed_paths(root: &Path, max: usize) -> Result<Vec<String>> {
                 Some(path.replace('\\', "/"))
             }
         })
-        .take(max)
-        .collect())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths.truncate(max);
+    Ok(paths)
 }
 
 #[cfg(test)]

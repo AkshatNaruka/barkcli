@@ -2877,6 +2877,8 @@ async fn review_queue_cache_invalidates_on_board_receipt_and_branch_changes() {
             task_id: None,
             run_id: Some("run-1".into()),
             thread_id: None,
+            context_hash: None,
+            context_manifest_id: None,
             agent: Default::default(),
             workspace: barkcli_core::receipt::WorkspaceEvidence {
                 branch: Some("bark/card-1".into()),
