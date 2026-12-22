@@ -505,12 +505,7 @@ pub fn inventory_at(root: &Path) -> Result<WorktreeInventory> {
 
 fn mark_removed(root: &Path, slug: &str) {
     let board = root.join(".board");
-    let mut map = crate::agent::worktree::lifecycle::load_status_at(&board);
-    if let Some(info) = map.get_mut(slug) {
-        info.status = WorktreeStatus::Removed;
-        info.touch();
-        let _ = crate::agent::worktree::lifecycle::save_status_at(&board, &map);
-    }
+    let _ = crate::agent::worktree::lifecycle::record_status_at(&board, slug, WorktreeStatus::Removed);
 }
 
 /// Remove one worktree after re-checking that it is still a safe candidate.
@@ -527,59 +522,60 @@ pub fn remove_worktree_at(root: &Path, slug: &str) -> Result<RemovalOutcome> {
     let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let root = canonical_root.as_path();
     let clean = sanitize_slug(slug)?;
-    let inventory = inventory_at(root)?;
-    let entry = inventory
-        .entries
-        .iter()
-        .find(|entry| entry.slug == clean)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("'{}' is not a managed worktree of this project", clean))?;
-    if !entry.removable {
-        anyhow::bail!("{} — {}", entry.slug, entry.reason);
-    }
 
-    let wt_root = worktrees_dir(root);
-    let path = wt_root.join(&clean);
-    if !path.starts_with(&wt_root) {
-        anyhow::bail!("worktree path escapes the worktree root: {}", path.display());
-    }
+    crate::agent::worktree::with_worktree_lock(root, || {
+        let inventory = inventory_at(root)?;
+        let entry = inventory
+            .entries
+            .iter()
+            .find(|entry| entry.slug == clean)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("'{}' is not a managed worktree of this project", clean))?;
+        if !entry.removable {
+            anyhow::bail!("{} — {}", entry.slug, entry.reason);
+        }
 
-    let reclaimed = entry.size_bytes;
-    if path.exists() {
-        // `--force` is required for worktrees with ignored build output; the
-        // dirty check above guarantees there is no tracked or untracked work.
-        let _ = git(
-            root,
-            &[
-                "worktree",
-                "remove",
-                "--force",
-                path.to_str().context("non-utf8 worktree path")?,
-            ],
-        );
-        // Belt and suspenders: a failed git removal must not leave the bytes.
-        std::fs::remove_dir_all(&path).ok();
-    }
-    git(root, &["worktree", "prune"]).ok();
+        let (_, path) = crate::agent::worktree::resolve_managed_worktree_path(root, &clean, false)?;
 
-    let mut branch_deleted = false;
-    if entry.merged {
-        if let Some(branch) = entry.branch.as_deref() {
-            // Only ever delete Bark's own branches; a detached HEAD or a user
-            // branch is left alone.
-            if branch.starts_with("bark/") && git_ok(root, &["branch", "-D", branch]) {
-                branch_deleted = true;
+        let reclaimed = entry.size_bytes;
+        if path.exists() {
+            // `--force` is required for worktrees with ignored build output; the
+            // dirty check above guarantees there is no tracked or untracked work.
+            let _ = git(
+                root,
+                &[
+                    "worktree",
+                    "remove",
+                    "--force",
+                    path.to_str().context("non-utf8 worktree path")?,
+                ],
+            );
+            // Belt and suspenders: a failed git removal must not leave the bytes.
+            if path.exists() {
+                std::fs::remove_dir_all(&path).ok();
             }
         }
-    }
-    mark_removed(root, &clean);
+        git(root, &["worktree", "prune"]).ok();
 
-    Ok(RemovalOutcome {
-        slug: clean,
-        removed: !path.exists(),
-        reclaimed_bytes: if path.exists() { 0 } else { reclaimed },
-        branch_deleted,
-        error: None,
+        let mut branch_deleted = false;
+        if entry.merged {
+            if let Some(branch) = entry.branch.as_deref() {
+                // Only ever delete Bark's own branches; a detached HEAD or a user
+                // branch is left alone.
+                if branch.starts_with("bark/") && git_ok(root, &["branch", "-D", branch]) {
+                    branch_deleted = true;
+                }
+            }
+        }
+        mark_removed(root, &clean);
+
+        Ok(RemovalOutcome {
+            slug: clean.clone(),
+            removed: !path.exists(),
+            reclaimed_bytes: if path.exists() { 0 } else { reclaimed },
+            branch_deleted,
+            error: None,
+        })
     })
 }
 

@@ -5,12 +5,46 @@
 pub mod cleanup;
 pub mod lifecycle;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
+use once_cell::sync::Lazy;
 
 pub const MAX_CONCURRENT_WORKTREES: usize = 8;
+
+/// Process-local mutex per canonicalized repository root so parallel worker
+/// threads serialize git worktree mutations before acquiring the cross-process
+/// advisory file lock.
+static REPO_WORKTREE_LOCKS: Lazy<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+static SLUG_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn repo_mutex_for(root: &Path) -> Arc<Mutex<()>> {
+    let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut locks = REPO_WORKTREE_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    locks
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+/// Serialize all worktree setup, teardown, and pruning mutations for `root`
+/// across both threads in this process and concurrent processes.
+pub(crate) fn with_worktree_lock<F, R>(root: &Path, f: F) -> Result<R>
+where
+    F: FnOnce() -> Result<R>,
+{
+    let repo_lock = repo_mutex_for(root);
+    let _in_proc = repo_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let board_dir = root.join(".board");
+    std::fs::create_dir_all(&board_dir).ok();
+    let lock_target = board_dir.join(".worktree");
+    crate::util::lock::with_lock(&lock_target, f)
+}
 
 /// Validate a worktree slug. Rejects path traversal (`..`, `/`, `\`),
 /// leading/trailing dots, empty strings, and non-alphanumeric chars.
@@ -31,6 +65,34 @@ pub fn sanitize_slug(slug: &str) -> Result<String> {
     Ok(slug.to_string())
 }
 
+/// Generate a collision-free, sanitized worktree slug derived from `base`.
+/// Guarantees valid characters, <= 64 chars, and uniqueness across concurrent
+/// callers via an atomic sequence counter + UUIDv4 entropy.
+pub fn unique_slug(base: &str) -> String {
+    let raw = crate::util::slug::to_slug(base);
+    let prefix_src = if raw.is_empty() { "run".to_string() } else { raw };
+    let seq = SLUG_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let uuid_short = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let suffix = format!("{seq:x}-{uuid_short}");
+    let max_prefix = 64usize.saturating_sub(suffix.len() + 1);
+    let prefix: String = prefix_src.chars().take(max_prefix).collect();
+    let prefix = prefix.trim_matches('-');
+    if prefix.is_empty() {
+        format!("run-{suffix}")
+    } else {
+        format!("{prefix}-{suffix}")
+    }
+}
+
+/// Root for agent worktrees under an explicit project root:
+/// `<root>/.board/worktrees/`.
+pub fn worktrees_root_at(root: &Path) -> Result<PathBuf> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let wt_root = canonical_root.join(".board").join("worktrees");
+    std::fs::create_dir_all(&wt_root).ok();
+    Ok(wt_root)
+}
+
 /// Root for agent worktrees: `<repo>/.board/worktrees/` (gitignored).
 pub fn worktrees_root() -> Result<PathBuf> {
     let board_dir = crate::storage::board_dir::find_board_dir()?;
@@ -41,6 +103,78 @@ pub fn worktrees_root() -> Result<PathBuf> {
         .join("worktrees");
     std::fs::create_dir_all(&root).ok();
     Ok(root)
+}
+
+/// Strictly resolve `<wt_root>/<slug>`, guaranteeing:
+/// 1. `slug` passes [`sanitize_slug`].
+/// 2. The resolved path is a direct child of the canonicalized `wt_root` inside `root`.
+/// 3. If the target already exists, it is NOT a symlink (preventing symlink escapes).
+pub(crate) fn resolve_managed_worktree_path(
+    root: &Path,
+    slug: &str,
+    create_root: bool,
+) -> Result<(PathBuf, PathBuf)> {
+    let clean_slug = sanitize_slug(slug)?;
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let wt_root = canonical_root.join(".board").join("worktrees");
+    if create_root {
+        std::fs::create_dir_all(&wt_root).with_context(|| {
+            format!("creating worktrees root at {}", wt_root.display())
+        })?;
+    }
+    let canonical_wt_root = if wt_root.exists() {
+        let meta = std::fs::symlink_metadata(&wt_root).with_context(|| {
+            format!("inspecting worktrees root {}", wt_root.display())
+        })?;
+        if meta.file_type().is_symlink() {
+            anyhow::bail!(
+                "refusing to operate on symlinked worktrees root: {}",
+                wt_root.display()
+            );
+        }
+        let resolved = std::fs::canonicalize(&wt_root).unwrap_or_else(|_| wt_root.clone());
+        if !resolved.starts_with(&canonical_root) {
+            anyhow::bail!(
+                "worktrees root escapes repository root: {}",
+                resolved.display()
+            );
+        }
+        resolved
+    } else {
+        wt_root
+    };
+
+    let candidate = canonical_wt_root.join(&clean_slug);
+    if candidate
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+        || candidate.parent() != Some(canonical_wt_root.as_path())
+    {
+        anyhow::bail!("worktree path escapes root: {}", candidate.display());
+    }
+
+    if let Ok(meta) = std::fs::symlink_metadata(&candidate) {
+        if meta.file_type().is_symlink() {
+            anyhow::bail!(
+                "refusing to operate on symlink inside managed worktree root: {}",
+                candidate.display()
+            );
+        }
+        if meta.is_dir() {
+            let canonical_candidate =
+                std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+            if !canonical_candidate.starts_with(&canonical_wt_root)
+                || canonical_candidate == canonical_wt_root
+            {
+                anyhow::bail!(
+                    "worktree path escapes managed root: {}",
+                    canonical_candidate.display()
+                );
+            }
+        }
+    }
+
+    Ok((canonical_wt_root, candidate))
 }
 
 fn project_root() -> Result<PathBuf> {
@@ -125,7 +259,6 @@ fn add_worktree(root: &PathBuf, path: &PathBuf, branch: &str, branch_exists: boo
 }
 
 fn create_worktree_from_branch(root: &PathBuf, path: &PathBuf, branch: &str) -> Result<()> {
-    let path_arg = path.to_str().context("non-utf8 worktree path")?;
     let branch_exists = !git_in(root, &["branch", "--list", branch])?.is_empty();
 
     if branch_exists {
@@ -146,30 +279,78 @@ fn create_worktree_from_branch(root: &PathBuf, path: &PathBuf, branch: &str) -> 
     Ok(())
 }
 
-/// Acquire an isolated worktree for a task.
+/// Acquire an isolated worktree for a task in the current project.
 ///
 /// Creates `.board/worktrees/<slug>` on branch `bark/<slug>` from HEAD.
 /// Safe even when the main checkout has uncommitted changes (worktrees are
 /// isolated and do not inherit the working tree). An orphan branch left by a
 /// previous attempt is reused rather than blocking the new worktree.
-/// Enforces `MAX_CONCURRENT_WORKTREES`.
+/// Enforces `MAX_CONCURRENT_WORKTREES` and serializes git worktree mutations.
 pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
-    let clean_slug = sanitize_slug(slug)?;
     let root = project_root()?;
-    let wt_root = worktrees_root()?;
-    let path = wt_root.join(&clean_slug);
+    acquire_worktree_at(&root, slug)
+}
 
-    if !path.starts_with(&wt_root) {
-        anyhow::bail!("worktree path escapes root: {}", path.display());
-    }
+/// Acquire an isolated worktree under an explicit repository `root`.
+pub fn acquire_worktree_at(root: &Path, slug: &str) -> Result<PathBuf> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    with_worktree_lock(&canonical_root, || {
+        acquire_worktree_locked(&canonical_root, slug)
+    })
+}
+
+/// Acquire an isolated worktree with a guaranteed collision-free slug derived
+/// from `base_slug` under an explicit repository `root`.
+///
+/// Returns `(slug, worktree_path)` with branch `bark/<slug>`.
+pub fn acquire_unique_worktree_at(root: &Path, base_slug: &str) -> Result<(String, PathBuf)> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    with_worktree_lock(&canonical_root, || {
+        let mut last_err = None;
+        for _ in 0..8 {
+            let candidate_slug = unique_slug(base_slug);
+            let (_, candidate_path) =
+                resolve_managed_worktree_path(&canonical_root, &candidate_slug, true)?;
+            let branch = format!("bark/{candidate_slug}");
+            let branch_exists = !git_in(&canonical_root, &["branch", "--list", &branch])?
+                .is_empty();
+            if candidate_path.exists() || branch_exists {
+                continue;
+            }
+            match acquire_worktree_locked(&canonical_root, &candidate_slug) {
+                Ok(path) => return Ok((candidate_slug, path)),
+                Err(err) => {
+                    // Quota or git errors should not be retried with a different slug.
+                    if err.to_string().contains("maximum concurrent worktrees") {
+                        return Err(err);
+                    }
+                    last_err = Some(err);
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            anyhow::anyhow!("failed to allocate a unique worktree slug for '{}'", base_slug)
+        }))
+    })
+}
+
+fn acquire_worktree_locked(root: &PathBuf, slug: &str) -> Result<PathBuf> {
+    let clean_slug = sanitize_slug(slug)?;
+    let (wt_root, path) = resolve_managed_worktree_path(root, &clean_slug, true)?;
 
     if path.exists() {
         // A crashed setup or a manual cleanup can leave a directory behind
         // that git no longer knows about. It is safe to remove an unregistered
         // orphan; a live worktree must never be silently discarded.
-        let registered = list_worktrees_in(&root)?
+        let canonical_path = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let registered = list_worktrees_in(root)?
             .iter()
-            .any(|(registered, _, _)| Path::new(registered) == path);
+            .any(|(registered, _, _)| {
+                let reg_path = Path::new(registered);
+                let canonical_reg = std::fs::canonicalize(reg_path)
+                    .unwrap_or_else(|_| reg_path.to_path_buf());
+                canonical_reg == canonical_path || reg_path == path.as_path()
+            });
         if registered {
             anyhow::bail!(
                 "worktree '{}' already acquired at {}",
@@ -186,14 +367,17 @@ pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
     }
 
     // Check active managed worktrees against quota
-    let active = list_worktrees().unwrap_or_default();
-    let managed_count = active.iter().filter(|(p, _, _)| is_managed_worktree(p)).count();
-    if managed_count >= MAX_CONCURRENT_WORKTREES {
-        // Try auto-pruning stale worktrees
-        let _ = prune_stale_worktrees();
-        let active_after = list_worktrees().unwrap_or_default();
-        let count_after = active_after.iter().filter(|(p, _, _)| is_managed_worktree(p)).count();
-        if count_after >= MAX_CONCURRENT_WORKTREES {
+    let count_managed = || -> usize {
+        list_worktrees_in(root)
+            .unwrap_or_default()
+            .iter()
+            .filter(|(p, _, _)| is_managed_worktree_in(root, Path::new(p)))
+            .count()
+    };
+    if count_managed() >= MAX_CONCURRENT_WORKTREES {
+        // Try auto-pruning stale worktrees under the already-held lock.
+        let _ = prune_stale_worktrees_locked(root, &wt_root);
+        if count_managed() >= MAX_CONCURRENT_WORKTREES {
             anyhow::bail!(
                 "maximum concurrent worktrees ({}) reached; release or clean inactive worktrees before starting new ones",
                 MAX_CONCURRENT_WORKTREES
@@ -202,10 +386,10 @@ pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
     }
 
     let branch = format!("bark/{}", clean_slug);
-    create_worktree_from_branch(&root, &path, &branch)?;
+    create_worktree_from_branch(root, &path, &branch)?;
 
     // Configure shared build cache (e.g. symlinking target) to conserve disk and memory
-    let _ = setup_shared_build_cache(&path);
+    let _ = setup_shared_build_cache_in(root, &path);
 
     Ok(path)
 }
@@ -213,18 +397,25 @@ pub fn acquire_worktree(slug: &str) -> Result<PathBuf> {
 /// Release a worktree: remove it and prune git metadata.
 /// `delete_branch` also deletes `bark/<slug>` (use after successful merge).
 pub fn release_worktree(slug: &str, delete_branch: bool) -> Result<()> {
-    let clean_slug = sanitize_slug(slug)?;
     let root = project_root()?;
-    let wt_root = worktrees_root()?;
-    let path = wt_root.join(&clean_slug);
+    release_worktree_at(&root, slug, delete_branch)
+}
 
-    if !path.starts_with(&wt_root) {
-        anyhow::bail!("worktree path escapes root: {}", path.display());
-    }
+/// Release a worktree under an explicit repository `root`.
+pub fn release_worktree_at(root: &Path, slug: &str, delete_branch: bool) -> Result<()> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    with_worktree_lock(&canonical_root, || {
+        release_worktree_locked(&canonical_root, slug, delete_branch)
+    })
+}
+
+fn release_worktree_locked(root: &PathBuf, slug: &str, delete_branch: bool) -> Result<()> {
+    let clean_slug = sanitize_slug(slug)?;
+    let (_, path) = resolve_managed_worktree_path(root, &clean_slug, false)?;
 
     if path.exists() {
         git_in(
-            &root,
+            root,
             &[
                 "worktree",
                 "remove",
@@ -234,14 +425,17 @@ pub fn release_worktree(slug: &str, delete_branch: bool) -> Result<()> {
         )
         .ok();
         // Belt and suspenders: remove dir if git left it behind.
-        std::fs::remove_dir_all(&path).ok();
+        if path.exists() {
+            std::fs::remove_dir_all(&path).ok();
+        }
     }
-    git_in(&root, &["worktree", "prune"])?;
+    git_in(root, &["worktree", "prune"])?;
 
     if delete_branch {
         let branch = format!("bark/{}", clean_slug);
-        git_in(&root, &["branch", "-D", &branch]).ok();
+        git_in(root, &["branch", "-D", &branch]).ok();
     }
+    let _ = lifecycle::record_status_at(&root.join(".board"), &clean_slug, lifecycle::WorktreeStatus::Removed);
     Ok(())
 }
 
@@ -283,15 +477,64 @@ pub fn list_worktrees_in(root: &Path) -> Result<Vec<(String, String, String)>> {
     Ok(rows)
 }
 
+/// Structural check: `path` has no `..` components and contains consecutive
+/// normal components `[".board", "worktrees", <valid-slug>]` (or deeper).
+fn has_managed_worktree_components(path: &Path) -> bool {
+    let mut normals = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => return false,
+            Component::Normal(seg) => normals.push(seg.to_string_lossy()),
+            _ => {}
+        }
+    }
+    for window in normals.windows(3) {
+        if window[0] == ".board" && window[1] == "worktrees" && sanitize_slug(&window[2]).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// True if `path` is strictly inside `<root>/.board/worktrees/` (with no
+/// parent-dir traversal or symlink escape).
+pub fn is_managed_worktree_in(root: &Path, path: &Path) -> bool {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let wt_root = canonical_root.join(".board").join("worktrees");
+    let canonical_wt_root = std::fs::canonicalize(&wt_root).unwrap_or_else(|_| wt_root.clone());
+
+    let candidate = if path.exists() {
+        if std::fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+
+    (candidate.starts_with(&canonical_wt_root) && candidate != canonical_wt_root)
+        || (path.starts_with(&wt_root) && path != wt_root)
+}
+
 /// True if `path` is inside a bark-managed worktree.
+/// Rejects path traversal (`..`) and symlinks escaping the managed root.
 pub fn is_managed_worktree(path: &str) -> bool {
-    worktrees_root()
-        .map(|r| {
-            PathBuf::from(path)
-                .starts_with(&r)
-                || path.contains(".board/worktrees/")
-        })
-        .unwrap_or(false)
+    let p = Path::new(path);
+    if p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    if let Ok(root) = project_root() {
+        if is_managed_worktree_in(&root, p) {
+            return true;
+        }
+    }
+    has_managed_worktree_components(p)
 }
 
 /// RAII guard for an acquired worktree.
@@ -299,19 +542,47 @@ pub fn is_managed_worktree(path: &str) -> bool {
 /// it automatically releases the worktree and prunes git metadata,
 /// ensuring zero orphaned directories or leaked disk space.
 pub struct WorktreeGuard {
+    pub root: PathBuf,
     pub slug: String,
     pub path: PathBuf,
     preserved: bool,
+    delete_branch_on_drop: bool,
 }
 
 impl WorktreeGuard {
     pub fn acquire(slug: &str) -> Result<Self> {
-        let path = acquire_worktree(slug)?;
+        let root = project_root()?;
+        Self::acquire_at(&root, slug)
+    }
+
+    pub fn acquire_at(root: &Path, slug: &str) -> Result<Self> {
+        let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let path = acquire_worktree_at(&canonical_root, slug)?;
         Ok(Self {
+            root: canonical_root,
             slug: slug.to_string(),
             path,
             preserved: false,
+            delete_branch_on_drop: false,
         })
+    }
+
+    pub fn acquire_unique_at(root: &Path, base_slug: &str) -> Result<Self> {
+        let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let (slug, path) = acquire_unique_worktree_at(&canonical_root, base_slug)?;
+        Ok(Self {
+            root: canonical_root,
+            slug,
+            path,
+            preserved: false,
+            delete_branch_on_drop: false,
+        })
+    }
+
+    /// Control whether dropping an unpreserved guard also deletes `bark/<slug>`.
+    pub fn with_delete_branch_on_drop(mut self, delete_branch: bool) -> Self {
+        self.delete_branch_on_drop = delete_branch;
+        self
     }
 
     /// Mark the worktree as preserved (e.g. when successfully merged or handed off),
@@ -323,14 +594,14 @@ impl WorktreeGuard {
     /// Explicitly release the worktree immediately.
     pub fn release(mut self, delete_branch: bool) -> Result<()> {
         self.preserved = true;
-        release_worktree(&self.slug, delete_branch)
+        release_worktree_at(&self.root, &self.slug, delete_branch)
     }
 }
 
 impl Drop for WorktreeGuard {
     fn drop(&mut self) {
         if !self.preserved {
-            let _ = release_worktree(&self.slug, false);
+            let _ = release_worktree_at(&self.root, &self.slug, self.delete_branch_on_drop);
         }
     }
 }
@@ -339,6 +610,10 @@ impl Drop for WorktreeGuard {
 /// Directs `target` or package caches to a centralized repository location.
 pub fn setup_shared_build_cache(worktree_path: &Path) -> Result<()> {
     let root = project_root()?;
+    setup_shared_build_cache_in(&root, worktree_path)
+}
+
+fn setup_shared_build_cache_in(root: &Path, worktree_path: &Path) -> Result<()> {
     let shared_target = root.join("target");
     let wt_target = worktree_path.join("target");
 
@@ -376,60 +651,119 @@ pub fn configure_sparse_checkout(worktree_path: &Path, paths: &[&str]) -> Result
 /// Prune stale or orphaned worktree directories under `.board/worktrees/`.
 /// Returns the count of cleaned up worktrees.
 pub fn prune_stale_worktrees() -> Result<usize> {
-    let wt_root = worktrees_root()?;
+    let root = project_root()?;
+    prune_stale_worktrees_at(&root)
+}
+
+/// Prune stale or orphaned worktree directories under an explicit repository `root`.
+/// Serialized under the repository worktree lock so it never races with active
+/// parallel worktree provisioning or teardown.
+pub fn prune_stale_worktrees_at(root: &Path) -> Result<usize> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    with_worktree_lock(&canonical_root, || {
+        let wt_root = canonical_root.join(".board").join("worktrees");
+        if !wt_root.exists() {
+            let _ = git_in(&canonical_root, &["worktree", "prune"]);
+            return Ok(0);
+        }
+        let canonical_wt_root =
+            std::fs::canonicalize(&wt_root).unwrap_or_else(|_| wt_root.clone());
+        prune_stale_worktrees_locked(&canonical_root, &canonical_wt_root)
+    })
+}
+
+fn prune_stale_worktrees_locked(root: &PathBuf, wt_root: &Path) -> Result<usize> {
     if !wt_root.exists() {
         return Ok(0);
     }
 
-    let active_worktrees = list_worktrees().unwrap_or_default();
-    let active_paths: std::collections::HashSet<PathBuf> = active_worktrees
+    // First clear any dead git worktree administrative metadata.
+    let _ = git_in(root, &["worktree", "prune"]);
+
+    let active_worktrees = list_worktrees_in(root).unwrap_or_default();
+    let active_paths: HashSet<PathBuf> = active_worktrees
         .iter()
-        .map(|(p, _, _)| PathBuf::from(p))
+        .map(|(p, _, _)| {
+            let pb = PathBuf::from(p);
+            std::fs::canonicalize(&pb).unwrap_or(pb)
+        })
+        .collect();
+    let active_branches: HashSet<&str> = active_worktrees
+        .iter()
+        .map(|(_, b, _)| b.as_str())
         .collect();
 
     let mut pruned_count = 0;
 
-    // 1. Remove physical directories not registered in git's worktree list
-    if let Ok(entries) = std::fs::read_dir(&wt_root) {
+    // 1. Remove physical directories not registered in git's worktree list.
+    // Use `file_type()` (does NOT follow symlinks) so symlinks are never followed.
+    if let Ok(entries) = std::fs::read_dir(wt_root) {
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_dir() || ft.is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path.is_dir() {
-                if !active_paths.contains(&path) {
-                    if std::fs::remove_dir_all(&path).is_ok() {
-                        pruned_count += 1;
-                        // Removing an unregistered worktree directory can leave
-                        // its branch orphaned. Delete it so a later attempt with
-                        // the same slug is not blocked by `git worktree add -b`.
-                        if let Some(slug) = path.file_name().and_then(|name| name.to_str()) {
-                            if sanitize_slug(slug).is_ok() {
-                                let branch = format!("bark/{}", slug);
-                                let _ = git_in(&project_root()?, &["branch", "-D", &branch]);
-                            }
-                        }
+            let Some(slug) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if sanitize_slug(slug).is_err() {
+                continue;
+            }
+            // Double-check containment before any deletion.
+            let canonical_path = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if !canonical_path.starts_with(wt_root) || canonical_path == wt_root {
+                continue;
+            }
+            if !active_paths.contains(&canonical_path) {
+                if std::fs::remove_dir_all(&canonical_path).is_ok() {
+                    pruned_count += 1;
+                    // Removing an unregistered worktree directory can leave
+                    // its branch orphaned. Delete it if not checked out elsewhere.
+                    let branch = format!("bark/{}", slug);
+                    if !active_branches.contains(branch.as_str()) {
+                        let _ = git_in(root, &["branch", "-D", &branch]);
                     }
+                    let _ = lifecycle::record_status_at(
+                        &root.join(".board"),
+                        slug,
+                        lifecycle::WorktreeStatus::Removed,
+                    );
                 }
             }
         }
     }
 
     // 2. Identify active worktrees that belong to completed/terminal runs or dead PIDs
-    let runs = crate::runtime::RuntimeStore::from_project()
+    let runs = crate::runtime::RuntimeStore::from_project_root(root)
         .ok()
         .and_then(|s| s.list_runs(None).ok())
         .unwrap_or_default();
 
     for (p, b, _) in &active_worktrees {
-        if !is_managed_worktree(p) {
+        let p_buf = PathBuf::from(p);
+        if !is_managed_worktree_in(root, &p_buf) {
             continue;
         }
-        let p_buf = PathBuf::from(p);
         let slug = match p_buf.file_name().and_then(|n| n.to_str()) {
             Some(s) => s,
             None => continue,
         };
+        let canonical_p = std::fs::canonicalize(&p_buf).unwrap_or_else(|_| p_buf.clone());
 
         let matching_run = runs.iter().find(|r| {
-            r.worktree.as_deref().map(Path::new) == Some(Path::new(p))
+            r.worktree
+                .as_deref()
+                .map(|wt| {
+                    let wt_path = Path::new(wt);
+                    wt_path == p_buf.as_path()
+                        || std::fs::canonicalize(wt_path)
+                            .map(|c| c == canonical_p)
+                            .unwrap_or(false)
+                })
+                .unwrap_or(false)
                 || r.branch.as_deref() == Some(b)
         });
 
@@ -443,15 +777,14 @@ pub fn prune_stale_worktrees() -> Result<usize> {
             };
 
             if is_stale_terminal {
-                if release_worktree(slug, true).is_ok() {
+                if release_worktree_locked(root, slug, true).is_ok() {
                     pruned_count += 1;
                 }
             }
         }
     }
 
-    let root = project_root()?;
-    let _ = git_in(&root, &["worktree", "prune"]);
+    let _ = git_in(root, &["worktree", "prune"]);
 
     Ok(pruned_count)
 }

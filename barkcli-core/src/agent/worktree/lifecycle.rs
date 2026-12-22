@@ -129,32 +129,87 @@ pub fn save_status_at(board_dir: &Path, map: &HashMap<String, WorktreeInfo>) -> 
     }
     let json = serde_json::to_string_pretty(map)?;
     crate::util::lock::with_lock(&path, || {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        write_status_unlocked(&path, &json)
+    })
+}
+
+fn write_status_unlocked(path: &Path, json: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Atomic read-modify-write on `<board_dir>/worktrees/status.json`.
+/// Holds the advisory file lock across both the read and the write so
+/// concurrent agent workers never lose lifecycle updates.
+pub fn update_status_at<F, R>(board_dir: &Path, f: F) -> Result<R>
+where
+    F: FnOnce(&mut HashMap<String, WorktreeInfo>) -> R,
+{
+    let path = board_dir.join("worktrees").join("status.json");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    crate::util::lock::with_lock(&path, || {
+        let mut map = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let out = f(&mut map);
+        let json = serde_json::to_string_pretty(&map)?;
+        write_status_unlocked(&path, &json)?;
+        Ok(out)
     })
 }
 
 pub fn record_acquire(slug: &str, path: &Path, branch: Option<String>, run_id: Option<String>, card_id: Option<String>) -> Result<()> {
-    let mut map = load_status();
-    let mut info = WorktreeInfo::new(slug, path.to_string_lossy());
-    info.branch = branch;
-    info.run_id = run_id;
-    info.card_id = card_id;
-    info.status = WorktreeStatus::InUse;
-    map.insert(slug.to_string(), info);
-    save_status(&map)
+    record_acquire_at(&find_board_dir()?, slug, path, branch, run_id, card_id)
+}
+
+pub fn record_acquire_at(
+    board_dir: &Path,
+    slug: &str,
+    path: &Path,
+    branch: Option<String>,
+    run_id: Option<String>,
+    card_id: Option<String>,
+) -> Result<()> {
+    update_status_at(board_dir, |map| {
+        let mut info = WorktreeInfo::new(slug, path.to_string_lossy());
+        info.branch = branch;
+        info.run_id = run_id;
+        info.card_id = card_id;
+        info.status = WorktreeStatus::InUse;
+        map.insert(slug.to_string(), info);
+    })
 }
 
 pub fn record_status(slug: &str, status: WorktreeStatus) -> Result<()> {
-    let mut map = load_status();
-    if let Some(info) = map.get_mut(slug) {
-        info.status = status;
-        info.touch();
-        save_status(&map)?;
+    record_status_at(&find_board_dir()?, slug, status)
+}
+
+pub fn record_status_at(board_dir: &Path, slug: &str, status: WorktreeStatus) -> Result<()> {
+    let path = board_dir.join("worktrees").join("status.json");
+    if !path.exists() {
+        return Ok(());
     }
-    Ok(())
+    crate::util::lock::with_lock(&path, || {
+        let mut map: HashMap<String, WorktreeInfo> = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if let Some(info) = map.get_mut(slug) {
+            info.status = status;
+            info.touch();
+            let json = serde_json::to_string_pretty(&map)?;
+            write_status_unlocked(&path, &json)?;
+        }
+        Ok(())
+    })
 }
 
 /// Detect setup command for a worktree path.
@@ -174,22 +229,22 @@ pub fn detect_setup(path: &Path) -> Option<String> {
 
 /// Record setup tracking for a slug.
 pub fn record_setup(slug: &str, path: &Path) -> Result<Option<WorktreeInfo>> {
+    record_setup_at(&find_board_dir()?, slug, path)
+}
+
+/// Record setup tracking for a slug under an explicit `.board` directory.
+pub fn record_setup_at(board_dir: &Path, slug: &str, path: &Path) -> Result<Option<WorktreeInfo>> {
     let cmd = detect_setup(path);
-    let mut map = load_status();
-    let info = map.get_mut(slug);
-    match info {
-        Some(info) => {
+    update_status_at(board_dir, |map| {
+        map.get_mut(slug).map(|info| {
             info.setup_cmd = cmd;
             if info.setup_cmd.is_some() {
                 info.setup_status = Some("pending".into());
             }
             info.touch();
-            let cloned = info.clone();
-            save_status(&map)?;
-            Ok(Some(cloned))
-        }
-        None => Ok(None),
-    }
+            info.clone()
+        })
+    })
 }
 
 /// Snapshot all live worktrees with health. Reconciles disk vs persisted map.
@@ -250,13 +305,15 @@ pub fn checkpoint(slug: &str, label: &str) -> Result<String> {
     let clean_label = if clean_label.is_empty() { "auto".to_string() } else { clean_label };
     let r#ref = format!("refs/bark/checkpoints/{}/{}", slug, clean_label);
     git_out(&path, &["update-ref", &r#ref, "HEAD"])?;
-    let mut map = load_status();
-    if let Some(info) = map.get_mut(slug) {
-        info.checkpoint_ref = Some(r#ref.clone());
-        info.status = WorktreeStatus::Checkpointed;
-        info.touch();
-        save_status(&map)?;
-    }
+    let board_dir = find_board_dir()?;
+    let ref_clone = r#ref.clone();
+    update_status_at(&board_dir, |map| {
+        if let Some(info) = map.get_mut(slug) {
+            info.checkpoint_ref = Some(ref_clone);
+            info.status = WorktreeStatus::Checkpointed;
+            info.touch();
+        }
+    })?;
     Ok(r#ref)
 }
 

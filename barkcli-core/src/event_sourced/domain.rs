@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 
 use super::command::Command;
 use super::event::{event_payload, NewEvent, StreamId};
+use super::lifecycle::{event_target_run_phase, RunPhase, StepPhase};
 use super::orchestrator::{AggregateState, Decision, Orchestrator, Reject, StoredEventRef};
 use super::outbox::OutboxMessage;
 
@@ -122,6 +123,122 @@ impl RecordGateCommand {
     }
 }
 
+/// Mark an accepted run as actively running.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MarkRunStartedCommand {
+    pub card_id: String,
+    pub run_id: String,
+    pub issued_at: DateTime<Utc>,
+}
+
+impl MarkRunStartedCommand {
+    pub fn new(card_id: impl Into<String>, run_id: impl Into<String>, issued_at: DateTime<Utc>) -> Self {
+        Self {
+            card_id: card_id.into(),
+            run_id: run_id.into(),
+            issued_at,
+        }
+    }
+}
+
+/// Fail an in-flight run.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FailCardRunCommand {
+    pub card_id: String,
+    pub run_id: String,
+    pub reason: String,
+    pub issued_at: DateTime<Utc>,
+}
+
+impl FailCardRunCommand {
+    pub fn new(
+        card_id: impl Into<String>,
+        run_id: impl Into<String>,
+        reason: impl Into<String>,
+        issued_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            card_id: card_id.into(),
+            run_id: run_id.into(),
+            reason: reason.into(),
+            issued_at,
+        }
+    }
+}
+
+/// Cancel an in-flight run.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CancelCardRunCommand {
+    pub card_id: String,
+    pub run_id: String,
+    pub reason: Option<String>,
+    pub issued_at: DateTime<Utc>,
+}
+
+impl CancelCardRunCommand {
+    pub fn new(
+        card_id: impl Into<String>,
+        run_id: impl Into<String>,
+        reason: Option<String>,
+        issued_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            card_id: card_id.into(),
+            run_id: run_id.into(),
+            reason,
+            issued_at,
+        }
+    }
+}
+
+/// Interrupt an in-flight run.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct InterruptCardRunCommand {
+    pub card_id: String,
+    pub run_id: String,
+    pub issued_at: DateTime<Utc>,
+}
+
+impl InterruptCardRunCommand {
+    pub fn new(card_id: impl Into<String>, run_id: impl Into<String>, issued_at: DateTime<Utc>) -> Self {
+        Self {
+            card_id: card_id.into(),
+            run_id: run_id.into(),
+            issued_at,
+        }
+    }
+}
+
+/// Transition an individual step within an active run.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TransitionStepCommand {
+    pub card_id: String,
+    pub run_id: String,
+    pub step_id: String,
+    pub to_phase: StepPhase,
+    pub detail: Option<String>,
+    pub issued_at: DateTime<Utc>,
+}
+
+impl TransitionStepCommand {
+    pub fn new(
+        card_id: impl Into<String>,
+        run_id: impl Into<String>,
+        step_id: impl Into<String>,
+        to_phase: StepPhase,
+        issued_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            card_id: card_id.into(),
+            run_id: run_id.into(),
+            step_id: step_id.into(),
+            to_phase,
+            detail: None,
+            issued_at,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Command implementations
 // ---------------------------------------------------------------------------
@@ -155,8 +272,13 @@ macro_rules! impl_command {
 impl_command!(CreateCardCommand, "create_card", card_id);
 impl_command!(MoveCardCommand, "move_card", card_id);
 impl_command!(StartCardRunCommand, "start_card_run", card_id);
+impl_command!(MarkRunStartedCommand, "mark_run_started", card_id);
 impl_command!(CompleteCardRunCommand, "complete_card_run", card_id);
 impl_command!(RecordGateCommand, "record_gate", card_id);
+impl_command!(FailCardRunCommand, "fail_card_run", card_id);
+impl_command!(CancelCardRunCommand, "cancel_card_run", card_id);
+impl_command!(InterruptCardRunCommand, "interrupt_card_run", card_id);
+impl_command!(TransitionStepCommand, "transition_step", card_id);
 
 // Serialize commands for `payload()`. Only the plain fields matter; method
 // shapes mirror the event structs below.
@@ -296,11 +418,48 @@ impl BarkOrchestrator {
         (created, column)
     }
 
+    fn run_phase(events: &[StoredEventRef], run_id: &str) -> RunPhase {
+        let mut phase = RunPhase::Unknown;
+        for event in events {
+            if event.payload.get("run_id").and_then(|v| v.as_str()) != Some(run_id) {
+                continue;
+            }
+            if let Some(next) = event_target_run_phase(&event.event_type, &event.payload) {
+                if phase.can_transition_to(next) {
+                    phase = next;
+                }
+            }
+        }
+        phase
+    }
+
+    fn step_phase(events: &[StoredEventRef], run_id: &str, step_id: &str) -> StepPhase {
+        let mut phase = StepPhase::Pending;
+        for event in events {
+            if event.event_type != "step_transitioned" {
+                continue;
+            }
+            if event.payload.get("run_id").and_then(|v| v.as_str()) != Some(run_id)
+                || event.payload.get("step_id").and_then(|v| v.as_str()) != Some(step_id)
+            {
+                continue;
+            }
+            if let Some(next) = event
+                .payload
+                .get("to_phase")
+                .and_then(|v| v.as_str())
+                .and_then(StepPhase::from_str_opt)
+            {
+                if phase.can_transition_to(next) {
+                    phase = next;
+                }
+            }
+        }
+        phase
+    }
+
     fn run_accepted(events: &[StoredEventRef], run_id: &str) -> bool {
-        events.iter().any(|event| {
-            event.event_type == "run_accepted"
-                && event.payload.get("run_id").and_then(|value| value.as_str()) == Some(run_id)
-        })
+        Self::run_phase(events, run_id) != RunPhase::Unknown
     }
 }
 
@@ -384,14 +543,56 @@ impl Orchestrator<StartCardRunCommand> for BarkOrchestrator {
     }
 }
 
+impl Orchestrator<MarkRunStartedCommand> for BarkOrchestrator {
+    fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
+        <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
+    }
+
+    fn decide(&self, state: &AggregateState, command: &MarkRunStartedCommand) -> Result<Decision, Reject> {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
+            return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        if !current.can_transition_to(RunPhase::Running) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> running",
+                command.run_id,
+                current.as_str()
+            )));
+        }
+        Ok(Decision::new(vec![NewEvent::new(
+            "run_started",
+            serde_json::json!({
+                "card_id": command.card_id,
+                "run_id": command.run_id,
+            }),
+            command.issued_at,
+        )]))
+    }
+}
+
 impl Orchestrator<CompleteCardRunCommand> for BarkOrchestrator {
     fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
         <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
     }
 
     fn decide(&self, state: &AggregateState, command: &CompleteCardRunCommand) -> Result<Decision, Reject> {
-        if !Self::run_accepted(&state.events, &command.run_id) {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
             return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        let target = if command.gate_passed {
+            RunPhase::Passed
+        } else {
+            RunPhase::GatePending
+        };
+        if !current.can_transition_to(target) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> {}",
+                command.run_id,
+                current.as_str(),
+                target.as_str()
+            )));
         }
         Ok(Decision::new(vec![run_completed(command)]))
     }
@@ -403,9 +604,155 @@ impl Orchestrator<RecordGateCommand> for BarkOrchestrator {
     }
 
     fn decide(&self, state: &AggregateState, command: &RecordGateCommand) -> Result<Decision, Reject> {
-        if !Self::run_accepted(&state.events, &command.run_id) {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
             return Err(Reject(format!("run {} was never accepted", command.run_id)));
         }
+        let target = if command.passed {
+            RunPhase::Passed
+        } else {
+            RunPhase::Failed
+        };
+        if !current.can_transition_to(target) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> {}",
+                command.run_id,
+                current.as_str(),
+                target.as_str()
+            )));
+        }
         Ok(Decision::new(vec![gate_checked(command)]))
+    }
+}
+
+impl Orchestrator<FailCardRunCommand> for BarkOrchestrator {
+    fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
+        <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
+    }
+
+    fn decide(&self, state: &AggregateState, command: &FailCardRunCommand) -> Result<Decision, Reject> {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
+            return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        if !current.can_transition_to(RunPhase::Failed) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> failed",
+                command.run_id,
+                current.as_str()
+            )));
+        }
+        Ok(Decision::new(vec![NewEvent::new(
+            "run_failed",
+            serde_json::json!({
+                "card_id": command.card_id,
+                "run_id": command.run_id,
+                "reason": command.reason,
+            }),
+            command.issued_at,
+        )]))
+    }
+}
+
+impl Orchestrator<CancelCardRunCommand> for BarkOrchestrator {
+    fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
+        <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
+    }
+
+    fn decide(&self, state: &AggregateState, command: &CancelCardRunCommand) -> Result<Decision, Reject> {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
+            return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        if !current.can_transition_to(RunPhase::Cancelled) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> cancelled",
+                command.run_id,
+                current.as_str()
+            )));
+        }
+        Ok(Decision::new(vec![NewEvent::new(
+            "run_cancelled",
+            serde_json::json!({
+                "card_id": command.card_id,
+                "run_id": command.run_id,
+                "reason": command.reason,
+            }),
+            command.issued_at,
+        )]))
+    }
+}
+
+impl Orchestrator<InterruptCardRunCommand> for BarkOrchestrator {
+    fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
+        <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
+    }
+
+    fn decide(&self, state: &AggregateState, command: &InterruptCardRunCommand) -> Result<Decision, Reject> {
+        let current = Self::run_phase(&state.events, &command.run_id);
+        if current == RunPhase::Unknown {
+            return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        if !current.can_transition_to(RunPhase::Interrupted) {
+            return Err(Reject(format!(
+                "invalid transition for run {}: {} -> interrupted",
+                command.run_id,
+                current.as_str()
+            )));
+        }
+        Ok(Decision::new(vec![NewEvent::new(
+            "run_interrupted",
+            serde_json::json!({
+                "card_id": command.card_id,
+                "run_id": command.run_id,
+            }),
+            command.issued_at,
+        )]))
+    }
+}
+
+impl Orchestrator<TransitionStepCommand> for BarkOrchestrator {
+    fn load_state(&self, stream_events: &[super::event::StoredEvent]) -> AggregateState {
+        <Self as Orchestrator<CreateCardCommand>>::load_state(self, stream_events)
+    }
+
+    fn decide(&self, state: &AggregateState, command: &TransitionStepCommand) -> Result<Decision, Reject> {
+        if command.step_id.trim().is_empty() {
+            return Err(Reject("step_id must not be empty".into()));
+        }
+        let run_phase = Self::run_phase(&state.events, &command.run_id);
+        if run_phase == RunPhase::Unknown {
+            return Err(Reject(format!("run {} was never accepted", command.run_id)));
+        }
+        if run_phase.is_terminal() {
+            return Err(Reject(format!(
+                "run {} is already terminal ({}); cannot transition step {}",
+                command.run_id,
+                run_phase.as_str(),
+                command.step_id
+            )));
+        }
+        let current_step = Self::step_phase(&state.events, &command.run_id, &command.step_id);
+        if !current_step.can_transition_to(command.to_phase) {
+            return Err(Reject(format!(
+                "invalid step transition for {}/{}: {} -> {}",
+                command.run_id,
+                command.step_id,
+                current_step.as_str(),
+                command.to_phase.as_str()
+            )));
+        }
+        Ok(Decision::new(vec![NewEvent::new(
+            "step_transitioned",
+            serde_json::json!({
+                "card_id": command.card_id,
+                "run_id": command.run_id,
+                "step_id": command.step_id,
+                "from_phase": current_step.as_str(),
+                "to_phase": command.to_phase.as_str(),
+                "detail": command.detail,
+            }),
+            command.issued_at,
+        )]))
     }
 }
