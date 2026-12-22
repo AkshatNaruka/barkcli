@@ -51,22 +51,24 @@ pub(crate) fn thread_board_in_root(
 pub(crate) fn resolve_thread_location(
     card_id: &str,
     requested_board: Option<&str>,
-) -> Option<(std::path::PathBuf, String)> {
+) -> Result<Option<(std::path::PathBuf, String)>, ServerError> {
     let current_root = project_root_or_cwd();
     // 1. The explicitly requested board in the current project.
-    if let Some(board) = requested_board {
-        let path = barkcli_core::storage::board_file::board_path_at(&current_root, board);
+    if let Some(board) = requested_board.map(str::trim).filter(|s| !s.is_empty()) {
+        let board = sanitize_name(board)?;
+        let path = barkcli_core::storage::board_file::board_path_at(&current_root, &board)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
         if path.exists() {
-            if let Ok(b) = barkcli_core::storage::board_file::read_board_at(&current_root, board) {
+            if let Ok(b) = barkcli_core::storage::board_file::read_board_at(&current_root, &board) {
                 if b.cards.iter().any(|c| c.id == card_id) {
-                    return Some((current_root.clone(), board.to_string()));
+                    return Ok(Some((current_root.clone(), board)));
                 }
             }
         }
     }
     // 2. Any board in the current project.
     if let Some(found) = thread_board_in_root(&current_root, card_id) {
-        return Some(found);
+        return Ok(Some(found));
     }
     // 3. Boards across recently opened projects.
     for root in read_desktop_recent_project_roots() {
@@ -74,10 +76,10 @@ pub(crate) fn resolve_thread_location(
             continue;
         }
         if let Some(found) = thread_board_in_root(&root, card_id) {
-            return Some(found);
+            return Ok(Some(found));
         }
     }
-    None
+    Ok(None)
 }
 
 pub(crate) async fn list_threads_handler(
@@ -132,7 +134,7 @@ pub(crate) async fn get_thread_handler(
 ) -> Result<Json<serde_json::Value>, ServerError> {
     // Threads are global across projects, so resolve the card from whichever
     // board/root actually owns it instead of assuming the open project.
-    let location = resolve_thread_location(&card_id, params.name.as_deref());
+    let location = resolve_thread_location(&card_id, params.name.as_deref())?;
     let (mut card, events, project_root) = match location {
         Some((root, board_name)) => {
             let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
@@ -204,7 +206,7 @@ pub(crate) async fn update_thread_handler(
     if req.title.is_none() && req.pinned.is_none() && req.settled.is_none() {
         return Err(ServerError::bad("no thread change requested"));
     }
-    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())
+    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())?
         .ok_or_else(|| ServerError::bad("thread not found"))?;
     let mut updated = None;
     barkcli_core::storage::board_file::update_board_at(&root, &board_name, |board| {
@@ -269,7 +271,7 @@ pub(crate) async fn fork_thread_handler(
     Path(card_id): Path<String>,
     Json(req): Json<ForkThreadRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())
+    let (root, board_name) = resolve_thread_location(&card_id, req.board.as_deref())?
         .ok_or_else(|| ServerError::bad("thread not found"))?;
     let board = barkcli_core::storage::board_file::read_board_at(&root, &board_name)
         .map_err(|e| ServerError::internal(e.to_string()))?;
@@ -345,7 +347,7 @@ pub(crate) async fn delete_thread_handler(
     if state.chat.lock().map(|chats| chats.contains_key(&card_id)).unwrap_or(false) {
         return Err(ServerError::bad("Stop the active reply before deleting this thread."));
     }
-    let (root, board_name) = resolve_thread_location(&card_id, params.name.as_deref())
+    let (root, board_name) = resolve_thread_location(&card_id, params.name.as_deref())?
         .ok_or_else(|| ServerError::bad("thread not found"))?;
     let runs = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .and_then(|store| store.list_runs(Some(&card_id)))
@@ -369,7 +371,7 @@ pub(crate) async fn list_thread_runs_handler(
     Path(card_id): Path<String>,
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let root = resolve_thread_location(&card_id, params.name.as_deref())
+    let root = resolve_thread_location(&card_id, params.name.as_deref())?
         .map(|(root, _board)| root)
         .unwrap_or_else(project_root_or_cwd);
     let runs = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
@@ -400,7 +402,7 @@ pub(crate) async fn start_thread_run_handler(
         return Err(ServerError::bad("This thread is waiting for a reply. Stop it or wait before building."));
     }
     let current_root = project_root_or_cwd();
-    let (root, board_name) = match resolve_thread_location(&card_id, params.name.as_deref()) {
+    let (root, board_name) = match resolve_thread_location(&card_id, params.name.as_deref())? {
         Some(location) => location,
         None => (
             current_root.clone(),
@@ -516,7 +518,7 @@ pub(crate) async fn answer_thread_question_handler(
 ) -> Result<Json<serde_json::Value>, ServerError> {
     // Threads are global across projects; read the transcript from the root
     // that actually owns this card instead of the open project.
-    let questions_dir = match resolve_thread_location(&card_id, None) {
+    let questions_dir = match resolve_thread_location(&card_id, None)? {
         Some((root, _)) => root.join(".board").join("threads"),
         None => barkcli_core::storage::board_dir::find_board_dir()
             .map_err(|error| ServerError::internal(error.to_string()))?
@@ -841,7 +843,7 @@ pub(crate) async fn post_thread_message_handler(
         })),
     );
     let current_root = project_root_or_cwd();
-    let (root, board_name) = match resolve_thread_location(&card_id, req.board.as_deref()) {
+    let (root, board_name) = match resolve_thread_location(&card_id, req.board.as_deref())? {
         Some(location) => location,
         None => (
             current_root.clone(),
@@ -923,7 +925,7 @@ pub(crate) async fn stream_thread_handler(
     let after_seq = params.after_seq.unwrap_or(0);
     // Resolve the owning root so cross-project threads replay from the right
     // transcript instead of the open project's thread directory.
-    let existing_events = match resolve_thread_location(&card_id, None) {
+    let existing_events = match resolve_thread_location(&card_id, None).ok().flatten() {
         Some((root, _)) => barkcli_core::threads::read_events_from_dir(
             &root.join(".board").join("threads"),
             &card_id,

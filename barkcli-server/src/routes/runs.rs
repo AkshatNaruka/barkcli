@@ -39,6 +39,8 @@ pub(crate) fn resolve_run_root(run_id: &str) -> Option<std::path::PathBuf> {
 pub(crate) async fn get_run_handler(
     Path(run_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    barkcli_core::util::path::validate_resource_id(&run_id)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
     let run = barkcli_core::runtime::RuntimeStore::from_project_root(&root)
         .map_err(|e| ServerError::internal(e.to_string()))?
@@ -77,6 +79,10 @@ pub(crate) async fn link_run_handler(
     Path(run_id): Path<String>,
     Json(req): Json<LinkRunRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    barkcli_core::util::path::validate_resource_id(&run_id)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
+    barkcli_core::util::path::validate_resource_id(&req.parent_id)
+        .map_err(|e| ServerError::bad(e.to_string()))?;
     let store = barkcli_core::runtime::RuntimeStore::from_project()
         .map_err(|e| ServerError::internal(e.to_string()))?;
     let run = store

@@ -3,22 +3,24 @@ use std::path::PathBuf;
 
 use crate::models::Board;
 use crate::storage::board_dir::find_project_root;
+use crate::util::path::{resolve_confined_path, validate_resource_id};
 
 pub fn board_path(name: &str) -> Result<PathBuf> {
     let root = find_project_root()?;
-    Ok(root.join(format!("{}.board", name)))
+    board_path_at(&root, name)
 }
 
 /// Resolve a board file path inside an explicit project root. Used by the
 /// desktop server to mutate threads that live in a *different* checkout than
 /// the one currently open.
-pub fn board_path_at(root: &std::path::Path, name: &str) -> PathBuf {
-    root.join(format!("{}.board", name))
+pub fn board_path_at(root: &std::path::Path, name: &str) -> Result<PathBuf> {
+    validate_resource_id(name)?;
+    resolve_confined_path(root, &format!("{}.board", name))
 }
 
 /// Read a board that lives in an explicit project root.
 pub fn read_board_at(root: &std::path::Path, name: &str) -> Result<Board> {
-    let path = board_path_at(root, name);
+    let path = board_path_at(root, name)?;
     let content =
         std::fs::read_to_string(&path).context(format!("failed to read {}", path.display()))?;
     let board: Board =
@@ -31,7 +33,7 @@ pub fn update_board_at<F>(root: &std::path::Path, name: &str, f: F) -> Result<()
 where
     F: FnOnce(&mut Board) -> Result<()>,
 {
-    let path = board_path_at(root, name);
+    let path = board_path_at(root, name)?;
     crate::util::lock::with_lock(&path, || {
         let content = std::fs::read_to_string(&path)
             .context(format!("failed to read {}", path.display()))?;

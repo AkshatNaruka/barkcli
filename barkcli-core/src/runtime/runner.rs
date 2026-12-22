@@ -362,7 +362,7 @@ impl RunService {
             provider_session_id,
             raw_log_path: Some(
                 self.store()
-                    .raw_log_path(&run_id)
+                    .raw_log_path(&run_id)?
                     .to_string_lossy()
                     .to_string(),
             ),

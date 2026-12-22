@@ -307,7 +307,7 @@ pub(crate) async fn chat_thread_handler(
     }
 
     let current_root = project_root_or_cwd();
-    let (root, board_name) = match resolve_thread_location(&card_id, req.board.clone().as_deref()) {
+    let (root, board_name) = match resolve_thread_location(&card_id, req.board.clone().as_deref())? {
         Some(location) => location,
         None => (
             current_root.clone(),

@@ -416,7 +416,8 @@ pub(crate) fn compute_project_fingerprint(root: &Path) -> (u64, Vec<String>) {
 }
 
 fn build_board_queue_blocking(root: &Path, board_name: &str) -> Result<Arc<Vec<QueueItem>>, String> {
-    let board_path = root.join(format!("{}.board", board_name));
+    let board_path = barkcli_core::storage::board_file::board_path_at(root, board_name)
+        .map_err(|e| format!("invalid board '{}': {}", board_name, e))?;
     let content = std::fs::read_to_string(&board_path)
         .map_err(|e| format!("failed to read board '{}': {}", board_name, e))?;
     let board: Board = serde_yaml::from_str(&content)

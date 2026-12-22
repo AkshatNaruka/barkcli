@@ -184,7 +184,12 @@ pub fn sessions_dir() -> Result<PathBuf> {
 }
 
 pub fn session_path(session_id: &str) -> Result<PathBuf> {
-    Ok(sessions_dir()?.join(format!("{}.json", session_id)))
+    session_path_in(&sessions_dir()?, session_id)
+}
+
+pub fn session_path_in(sessions_dir: &Path, session_id: &str) -> Result<PathBuf> {
+    crate::util::path::validate_resource_id(session_id)?;
+    crate::util::path::resolve_confined_path(sessions_dir, &format!("{}.json", session_id))
 }
 
 pub fn save_session(session: &Session) -> Result<()> {
