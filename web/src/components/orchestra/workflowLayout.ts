@@ -22,6 +22,40 @@ export interface WorkflowGraphOptions {
   end?: WorkflowTerminalLabel;
 }
 
+/**
+ * Compute 1-indexed topological stage depth for each task based on `depends_on`.
+ * Root tasks (no in-plan dependencies) are Stage 1; dependent tasks sit at
+ * max(parentStage) + 1. Cycle-safe.
+ */
+export function computeTaskStages(tasks: PlanTask[]): Map<string, number> {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const memo = new Map<string, number>();
+  const visiting = new Set<string>();
+
+  const depth = (id: string): number => {
+    const cached = memo.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return 1;
+    visiting.add(id);
+    const task = byId.get(id);
+    let maxParent = 0;
+    for (const dep of task?.depends_on || []) {
+      if (byId.has(dep)) {
+        maxParent = Math.max(maxParent, depth(dep));
+      }
+    }
+    visiting.delete(id);
+    const stage = maxParent + 1;
+    memo.set(id, stage);
+    return stage;
+  };
+
+  for (const task of tasks) {
+    depth(task.id);
+  }
+  return memo;
+}
+
 function nodeSize(node: Node): { width: number; height: number } {
   return {
     width: typeof node.width === "number" ? node.width : TASK_NODE_W,

@@ -15,11 +15,14 @@ const api = vi.hoisted(() => ({
   dispatchOrchestraPlan: vi.fn(),
   fetchOrchestra: vi.fn(),
   fetchOrchestraAssignments: vi.fn(),
+  fetchRunGate: vi.fn(),
+  fetchReceipt: vi.fn(),
   mergeRun: vi.fn(),
   retryOrchestraTask: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => api);
+import { setWsHealth } from "../lib/wsHealth";
 
 vi.mock("@xyflow/react", () => ({
   ReactFlow: ({ children }: { children?: ReactNode }) => (
@@ -147,5 +150,79 @@ describe("OrchestraWorkView", () => {
     const summary = document.querySelector(".sr-only");
     expect(summary?.textContent).toContain("Build authorize endpoint: Merged, no dependencies");
     expect(summary?.textContent).toContain("Add session cookie write: Running, after t1");
+  });
+
+  it("groups steps by dependency stage and supports keyboard selection with parent/child inspection", async () => {
+    const user = userEvent.setup();
+    api.fetchRunGate.mockResolvedValue({
+      gate: {
+        passed: true,
+        command: "cargo test",
+        summary: "All 12 tests passed",
+        finished_at: "2026-11-17T00:05:00Z",
+        verification: {
+          outcome: "passed",
+          tested_head: "abc123",
+          target_head: "abc123",
+          exit_code: 0,
+        },
+      },
+      log: "running 12 tests\ntest result: ok. 12 passed",
+    });
+    api.fetchReceipt.mockResolvedValue({
+      id: "rcpt-abcdef123456",
+      card_id: "card-t1",
+      gate: { passed: true, skipped: false },
+      confidence: { level: "high", reasons: [] },
+      content_hash: "sha256:deadbeef",
+    });
+
+    const enrichedPlan = plan({
+      status: "awaiting_approval",
+      tasks: [
+        {
+          ...plan().tasks[0],
+          run_id: "run-1",
+          card_id: "card-t1",
+        },
+        {
+          ...plan().tasks[1],
+          status: "failed",
+          error: "Cookie Secure flag missing in test harness",
+        },
+      ],
+    });
+    api.fetchOrchestra.mockResolvedValue(snapshot([enrichedPlan]));
+    setWsHealth("connected");
+
+    render(<OrchestraWorkView boardName="dev" board={null} />);
+    await screen.findByTestId("workflow-canvas");
+
+    // Telemetry bar surfaces live WS health, gate ratio, and failure breakdown
+    const telemetry = screen.getByRole("status", { name: "Orchestration live telemetry" });
+    expect(telemetry).toHaveTextContent("WS live");
+    expect(telemetry).toHaveTextContent("1/2 gates");
+    expect(telemetry).toHaveTextContent("1 failed");
+
+    // Stage strip displays Stage 1 and Stage 2
+    const listbox = screen.getByRole("listbox", { name: "Execution stages and steps" });
+    expect(listbox).toHaveTextContent("Stage 1");
+    expect(listbox).toHaveTextContent("Stage 2");
+
+    const stepOptions = screen.getAllByRole("option");
+    await user.click(stepOptions[0]);
+
+    // Step details panel loads gate log and receipt summary
+    const details = await screen.findByRole("region", { name: /Step details: Build authorize endpoint/i });
+    expect(details).toHaveTextContent("All 12 tests passed");
+    expect(details).toHaveTextContent("Receipt rcpt-abcdef1");
+    expect(details).toHaveTextContent("verified · high");
+
+    // Keyboard ArrowRight advances selection to Stage 2 failed task
+    stepOptions[0].focus();
+    await user.keyboard("{ArrowRight}");
+    const failedDetails = await screen.findByRole("region", { name: /Step details: Add session cookie write/i });
+    expect(failedDetails).toHaveTextContent("Failure reason");
+    expect(failedDetails).toHaveTextContent("Cookie Secure flag missing in test harness");
   });
 });

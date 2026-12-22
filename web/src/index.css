@@ -2185,6 +2185,7 @@ button.vscode-statusbar-segment:hover { background:var(--card); color:var(--text
 .vscode-statusbar-remote { padding-left:6px; padding-right:8px; margin-right:2px; }
 .vscode-statusbar-dot { width:7px; height:7px; border-radius:999px; background:var(--muted); flex-shrink:0; }
 .vscode-statusbar-dot.is-ok { background:var(--success); }
+.vscode-statusbar-dot.is-warn { background:var(--warning); }
 .vscode-statusbar-dot.is-offline { background:var(--danger); }
 .vscode-statusbar-muted { color:var(--muted); }
 .vscode-statusbar-truncate { max-width:min(320px,32vw); overflow:hidden; text-overflow:ellipsis; }

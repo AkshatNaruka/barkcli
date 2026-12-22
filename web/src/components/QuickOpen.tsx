@@ -148,6 +148,14 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                   event.preventDefault();
                   move(-1);
                 }
+                if (event.key === "Home" && results.length > 0) {
+                  event.preventDefault();
+                  setSelected(results[0].path);
+                }
+                if (event.key === "End" && results.length > 0) {
+                  event.preventDefault();
+                  setSelected(results[results.length - 1].path);
+                }
                 if (event.key === "Enter" && selected) {
                   event.preventDefault();
                   onAskBark?.(selected);
@@ -156,13 +164,27 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               }}
               placeholder="Open file by name or path…"
               aria-label="Search files"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted/60"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="quick-open-list"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                selected
+                  ? `quick-open-option-${Math.max(0, results.findIndex((entry) => entry.path === selected))}`
+                  : undefined
+              }
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-text placeholder:text-muted"
             />
             <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted">
               esc
             </kbd>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <div
+            id="quick-open-list"
+            role="listbox"
+            aria-label="Matching files"
+            className="min-h-0 flex-1 overflow-y-auto p-1.5"
+          >
             {loading ? (
               <div className="space-y-2 p-2">
                 {[0, 1, 2, 3, 4].map((row) => (
@@ -176,22 +198,25 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                   : "No files match that search."}
               </div>
             ) : (
-              results.map((entry) => (
+              results.map((entry, idx) => (
                 <button
                   key={entry.path}
+                  id={`quick-open-option-${idx}`}
                   type="button"
+                  role="option"
+                  aria-selected={selected === entry.path}
                   onClick={() => setSelected(entry.path)}
                   onDoubleClick={() => {
                     if (onAskBark) onAskBark(entry.path);
                     onClose();
                   }}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
+                  className={`flex min-h-[28px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
                     selected === entry.path
                       ? "bg-accent-soft text-text"
                       : "text-muted-strong hover:bg-white/[0.04] hover:text-text"
                   }`}
                 >
-                  <Icon name="doc" size={12} className="shrink-0 text-muted/70" />
+                  <Icon name="doc" size={12} className="shrink-0 text-muted" />
                   <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
                     {entry.path}
                   </span>
@@ -199,7 +224,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               ))
             )}
           </div>
-          <div className="flex h-9 shrink-0 items-center justify-between border-t border-border/70 px-3 font-mono text-[9px] text-muted/60">
+          <div className="flex h-9 shrink-0 items-center justify-between border-t border-border/70 px-3 font-mono text-[10px] text-muted">
             <span>↑↓ move · enter ask</span>
             <span>{results.length} files</span>
           </div>
@@ -211,7 +236,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
               {selected || "No file selected"}
             </span>
             {file && (
-              <span className="shrink-0 font-mono text-[9.5px] text-muted/60">
+              <span className="shrink-0 font-mono text-[10px] text-muted">
                 {file.bytes.toLocaleString()} bytes
               </span>
             )}
@@ -259,7 +284,7 @@ export function QuickOpen({ open, onClose, onAskBark }: QuickOpenProps) {
                   <div
                     data-testid="quick-open-gutter"
                     aria-hidden="true"
-                    className="shrink-0 select-none whitespace-pre border-r border-border/50 px-2 text-right text-muted/40"
+                    className="shrink-0 select-none whitespace-pre border-r border-border/50 px-2 text-right text-muted"
                   >
                     {lines.slice(0, 800).map((_, i) => i + 1).join("\n")}
                   </div>

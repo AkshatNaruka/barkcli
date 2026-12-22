@@ -95,4 +95,77 @@ describe("CommandPalette", () => {
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("supports fuzzy and multi-token search for operator orchestration and receipt actions", async () => {
+    const user = userEvent.setup();
+    const onClose = renderPalette();
+    await screen.findByText("Create ping uptime endpoint");
+
+    await user.type(screen.getByRole("combobox"), "orch dag");
+    expect(await screen.findByText("Open orchestration DAG & timeline")).toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    expect(onClose).toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/agents?tool=orchestra");
+  });
+
+  it("renders visible shortcut hints and updates aria-activedescendant on Home/End navigation", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await screen.findByText("Create ping uptime endpoint");
+
+    const combobox = screen.getByRole("combobox");
+    expect(combobox).toHaveAttribute("aria-activedescendant", "command-palette-row-0");
+
+    // Shortcut hints are visible for commands and operator actions.
+    expect(document.querySelectorAll("kbd").length).toBeGreaterThan(0);
+
+    await user.keyboard("{End}");
+    const options = screen.getAllByRole("option");
+    expect(options[options.length - 1]).toHaveAttribute("aria-selected", "true");
+    expect(combobox).toHaveAttribute(
+      "aria-activedescendant",
+      `command-palette-row-${options.length - 1}`,
+    );
+
+    await user.keyboard("{Home}");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(combobox).toHaveAttribute("aria-activedescendant", "command-palette-row-0");
+  });
+
+  it("searches board cards and opens receipts evidence view via keyboard", async () => {
+    const user = userEvent.setup();
+    const onEditCard = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <CommandPalette
+        board={{
+          title: "Dev",
+          columns: [{ id: "todo", name: "To Do" }],
+          cards: [
+            {
+              id: "c1",
+              title: "Harden OAuth callback",
+              column: "todo",
+              priority: "high",
+              labels: ["security"],
+            } as any,
+          ],
+        }}
+        onClose={onClose}
+        onNavigate={vi.fn()}
+        onAddCard={vi.fn()}
+        onEditCard={onEditCard}
+        onCustomize={vi.fn()}
+        onCommand={vi.fn()}
+      />,
+    );
+    await screen.findByText("Create ping uptime endpoint");
+
+    await user.type(screen.getByRole("combobox"), "oauth");
+    expect(await screen.findByText("Harden OAuth callback")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(onEditCard).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
+    expect(onClose).toHaveBeenCalled();
+  });
 });
