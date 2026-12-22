@@ -340,12 +340,12 @@ export function ThreadComposer({
                 {att.isImage && att.dataUrl ? (
                   <img src={att.dataUrl} alt={att.name} className="composer-attachment-thumb" />
                 ) : (
-                  <Icon name={att.isImage ? "image" : "file"} size={12} className="text-muted/80 shrink-0" />
+                  <Icon name={att.isImage ? "image" : "file"} size={12} className="text-muted shrink-0" />
                 )}
                 <span className="composer-attachment-name" title={att.name}>
                   {att.name}
                 </span>
-                <span className="composer-attachment-size font-mono text-[9.5px] text-muted/60">
+                <span className="composer-attachment-size font-mono text-[9.5px] text-muted-subtle">
                   {formatFileSize(att.size)}
                 </span>
                 <button

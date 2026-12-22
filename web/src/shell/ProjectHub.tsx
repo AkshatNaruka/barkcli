@@ -110,7 +110,7 @@ export function ProjectHub({
               <span className="text-xs font-semibold uppercase tracking-wider text-muted">
                 {isClean ? "Working Tree Ready" : "Uncommitted Work"}
               </span>
-              <span className="text-muted/40">•</span>
+              <span className="text-muted-subtle">•</span>
               <span className="text-xs font-mono text-muted">Branch: {branchName}</span>
             </div>
             <h2 className="text-lg font-semibold text-text tracking-tight flex items-center gap-2">
@@ -212,7 +212,7 @@ export function ProjectHub({
               <p className="text-xs text-muted mt-0.5">
                 <span>{projectName || "This project"}</span>
                 {boardName ? ` · ${boardName}.board` : ""}
-                {projectRoot ? <span className="ml-2 font-mono text-[11px] text-muted/70">{projectRoot}</span> : null}
+                {projectRoot ? <span className="ml-2 font-mono text-[11px] text-muted">{projectRoot}</span> : null}
               </p>
             </div>
             <label className="relative flex items-center w-full sm:w-64">
@@ -223,7 +223,7 @@ export function ProjectHub({
                 onChange={(event) => setQuery(event.target.value)}
                 aria-label="Search project tools"
                 placeholder="Search project tools…"
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-surface border border-border text-text placeholder:text-muted/60 focus:outline-none focus:border-accent/80 transition-colors"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-surface border border-border text-text placeholder:text-muted-subtle focus:outline-none focus:border-accent/80 transition-colors"
               />
             </label>
           </header>
@@ -268,7 +268,7 @@ export function ProjectHub({
                             </div>
                             <small className="block text-[11px] text-muted truncate mt-0.5">{tool.hint}</small>
                           </div>
-                          <Icon name="chevR" size={12} className="text-muted/50 group-hover:text-text group-hover:translate-x-0.5 transition-all shrink-0" />
+                          <Icon name="chevR" size={12} className="text-muted-subtle group-hover:text-text group-hover:translate-x-0.5 transition-all shrink-0" />
                         </button>
                       );
                     })}

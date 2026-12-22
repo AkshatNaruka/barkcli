@@ -92,7 +92,7 @@ export function DiffSummaryCard({
                           className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left font-mono text-[11px] text-muted transition-colors hover:bg-white/[0.04] hover:text-text"
                         >
                           <span className="flex min-w-0 items-center gap-1.5 truncate">
-                            <Icon name="doc" size={11} className="shrink-0 text-muted/70" />
+                            <Icon name="doc" size={11} className="shrink-0 text-muted" />
                             <span className="truncate">{rel}</span>
                           </span>
                           <span className="shrink-0 text-[10.5px]">

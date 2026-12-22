@@ -106,7 +106,7 @@ export function ClosableTab({
         onClick={onClose}
         title={resolvedCloseLabel}
         aria-label={resolvedCloseLabel}
-        className="ml-0.5 rounded p-0.5 text-muted/60 opacity-60 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 hover:bg-white/[0.1] hover:text-text cursor-pointer transition-colors"
+        className="ml-0.5 rounded p-0.5 text-muted-subtle opacity-60 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 hover:bg-white/[0.1] hover:text-text cursor-pointer transition-colors"
       >
         <Icon name="x" size={10} />
       </button>

@@ -173,7 +173,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
                 }`}
               >
                 <div className="text-[11.5px] font-medium">{item.label}</div>
-                <div className="mt-0.5 truncate font-mono text-[9.5px] text-muted/65">
+                <div className="mt-0.5 truncate font-mono text-[9.5px] text-muted-subtle">
                   {item.command}
                 </div>
               </button>
@@ -189,7 +189,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
               Open system terminal
             </button>
             {project?.root && (
-              <p className="mt-2 truncate font-mono text-[9px] text-muted/55" title={project.root}>
+              <p className="mt-2 truncate font-mono text-[9px] text-muted-subtle" title={project.root}>
                 {project.root}
               </p>
             )}
@@ -211,7 +211,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
                 }
               }}
               aria-label="Project command"
-              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-text placeholder:text-muted/55"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-text placeholder:text-muted-subtle"
             />
             <button
               type="button"
@@ -232,7 +232,7 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
             </button>
           </div>
 
-          <div className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 font-mono text-[9px] text-muted/65">
+          <div className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 font-mono text-[9px] text-muted-subtle">
             <span>
               {running && !exit
                 ? "running…"
@@ -287,11 +287,11 @@ export function CommandRunner({ open, onClose }: CommandRunnerProps) {
             ) : (
               <div className="flex h-full items-center justify-center text-center">
                 <div>
-                  <Icon name="terminal" size={18} className="mx-auto text-muted/45" />
+                  <Icon name="terminal" size={18} className="mx-auto text-muted-subtle" />
                   <p className="mt-2 text-[11.5px] text-muted">
                     Run a test, build, or Git command without leaving Bark.
                   </p>
-                  <p className="mt-1 font-mono text-[9.5px] text-muted/55">
+                  <p className="mt-1 font-mono text-[9.5px] text-muted-subtle">
                     ⌘↵ run · esc close
                   </p>
                 </div>

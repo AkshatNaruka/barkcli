@@ -52,7 +52,7 @@ export function QueuedMessagesPanel({
           <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-white/[0.08] px-1.5 font-mono text-[11px] font-semibold text-text">
             {messages.length}
           </span>
-          <span className="text-[12px] text-muted/70 truncate">
+          <span className="text-[12px] text-muted truncate">
             Sends after agent finishes working
           </span>
         </div>
@@ -79,7 +79,7 @@ export function QueuedMessagesPanel({
             >
               {/* Mini preview card icon matching screenshot */}
               <div
-                className="flex h-7 w-9 shrink-0 flex-col justify-between rounded-md border border-white/10 bg-bg p-1 text-[6px] font-mono text-muted/50 shadow-inner select-none overflow-hidden"
+                className="flex h-7 w-9 shrink-0 flex-col justify-between rounded-md border border-white/10 bg-bg p-1 text-[6px] font-mono text-muted-subtle shadow-inner select-none overflow-hidden"
                 aria-hidden="true"
               >
                 <div className="flex items-center gap-0.5">

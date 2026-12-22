@@ -51,7 +51,7 @@ export const OrchestraTaskNode = memo(function OrchestraTaskNode(
         <div className="mt-1.5 flex items-center gap-1.5 text-[9.5px] text-muted">
           <span className="truncate">{data.agentName || task.agent_id || "unassigned"}</span>
           {task.branch && (
-            <span className="ml-auto inline-flex items-center gap-0.5 truncate font-mono text-[9px] text-muted/80" title={task.branch}>
+            <span className="ml-auto inline-flex items-center gap-0.5 truncate font-mono text-[9px] text-muted" title={task.branch}>
               <Icon name="branch" size={9} />
               {task.branch.length > 18 ? `…${task.branch.slice(-16)}` : task.branch}
             </span>

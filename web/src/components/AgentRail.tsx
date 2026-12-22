@@ -51,7 +51,7 @@ export function AgentRail({
         </div>
       )}
 
-      <div className="px-4 pt-4 pb-2 text-[10px] font-medium uppercase tracking-[0.14em] text-muted/70 select-none shrink-0">
+      <div className="px-4 pt-4 pb-2 text-[10px] font-medium uppercase tracking-[0.14em] text-muted select-none shrink-0">
         Agents
       </div>
 

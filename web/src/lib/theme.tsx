@@ -30,7 +30,7 @@ export interface Appearance {
 const STORAGE_KEY = "barkcli-appearance-v1";
 const LEGACY_THEME_KEY = "barkcli-theme";
 
-interface Palette {
+export interface Palette {
   bg: string;
   surface: string;
   card: string;
@@ -38,6 +38,7 @@ interface Palette {
   border: string;
   borderStrong: string;
   text: string;
+  mutedSubtle: string;
   muted: string;
   mutedStrong: string;
   scrollbar: string;
@@ -45,7 +46,7 @@ interface Palette {
   shadow: string;
 }
 
-const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palette> = {
+export const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palette> = {
   // Default. Neutral graphite: the canvas disappears, hierarchy comes from
   // hairlines and type weight, color is reserved for status.
   graphite: {
@@ -56,8 +57,9 @@ const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palett
     border: "#252529",
     borderStrong: "#3a3a40",
     text: "#f1f1f3",
-    muted: "#8c8c94",
-    mutedStrong: "#bcbcc4",
+    mutedSubtle: "#8c8c94",
+    muted: "#a1a1aa",
+    mutedStrong: "#c4c4cc",
     scrollbar: "#38383e",
     scrim: "rgba(0, 0, 0, 0.72)",
     shadow: "0 20px 48px rgba(0, 0, 0, 0.62)",
@@ -70,8 +72,9 @@ const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palett
     border: "#272119",
     borderStrong: "#3b3227",
     text: "#efe9e1",
-    muted: "#988d7f",
-    mutedStrong: "#c9beb0",
+    mutedSubtle: "#92887a",
+    muted: "#a89d8e",
+    mutedStrong: "#ccc1b3",
     scrollbar: "#3b3227",
     scrim: "rgba(0, 0, 0, 0.72)",
     shadow: "0 12px 34px rgba(0, 0, 0, 0.55)",
@@ -84,8 +87,9 @@ const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palett
     border: "#242b36",
     borderStrong: "#35404f",
     text: "#e9edf4",
-    muted: "#8b95a6",
-    mutedStrong: "#c4ccda",
+    mutedSubtle: "#8b95a6",
+    muted: "#a0abc0",
+    mutedStrong: "#c7cfdd",
     scrollbar: "#35404f",
     scrim: "rgba(0, 0, 0, 0.72)",
     shadow: "0 12px 34px rgba(0, 0, 0, 0.5)",
@@ -98,8 +102,9 @@ const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palett
     border: "#1d281e",
     borderStrong: "#2e3f2f",
     text: "#e6f0e4",
-    muted: "#7f927b",
-    mutedStrong: "#bdd0b7",
+    mutedSubtle: "#80947c",
+    muted: "#96ab92",
+    mutedStrong: "#c0d2ba",
     scrollbar: "#2e3f2f",
     scrim: "rgba(0, 0, 0, 0.74)",
     shadow: "0 12px 34px rgba(0, 0, 0, 0.5)",
@@ -112,12 +117,40 @@ const PALETTES: Record<"graphite" | "black" | "slate" | "neon" | "light", Palett
     border: "#e7e1d8",
     borderStrong: "#d5cdc1",
     text: "#1a1714",
-    muted: "#726a60",
+    mutedSubtle: "#6e665c",
+    muted: "#5c554c",
     mutedStrong: "#443e37",
     scrollbar: "#d5cdc1",
     scrim: "rgba(20, 15, 10, 0.32)",
     shadow: "0 10px 30px rgba(40, 30, 20, 0.12)",
   },
+};
+
+export const LABEL_PALETTES: Record<"dark" | "light", readonly string[]> = {
+  dark: [
+    "#f87878", // red
+    "#fb923c", // orange
+    "#fbbf24", // amber
+    "#34d399", // emerald
+    "#2dd4bf", // teal
+    "#38bdf8", // sky
+    "#a1a1aa", // zinc
+    "#b8b8c2", // silver
+    "#94a3b8", // slate
+    "#9ca3af", // cool gray
+  ],
+  light: [
+    "#991b1b", // red
+    "#9a3412", // orange
+    "#7c4709", // amber
+    "#065f46", // emerald
+    "#115e59", // teal
+    "#075985", // sky
+    "#52525b", // zinc
+    "#475569", // slate
+    "#334155", // slate deep
+    "#3f3f46", // neutral dark
+  ],
 };
 
 export const THEMES: Array<{
@@ -377,6 +410,8 @@ function applyAppearance(app: Appearance) {
     "--border-strong-rgb": rgbTriplet(palette.borderStrong),
     "--text": palette.text,
     "--text-rgb": rgbTriplet(palette.text),
+    "--muted-subtle": palette.mutedSubtle,
+    "--muted-subtle-rgb": rgbTriplet(palette.mutedSubtle),
     "--muted": palette.muted,
     "--muted-rgb": rgbTriplet(palette.muted),
     "--muted-strong": palette.mutedStrong,
@@ -385,6 +420,11 @@ function applyAppearance(app: Appearance) {
     "--scrim": palette.scrim,
     "--shadow": palette.shadow,
   };
+
+  const labels = LABEL_PALETTES[mode];
+  labels.forEach((value, idx) => {
+    vars[`--label-${idx}`] = value;
+  });
 
   const base = ACCENTS[app.accent][mode];
   const [r, g, b] = hexToRgb(base);

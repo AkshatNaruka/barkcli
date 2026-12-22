@@ -211,7 +211,7 @@ export function StepExplorer({ running = false, events = [], onOpenFile, disclos
             >
               {row}
               <span
-                className="shrink-0 text-[10px] text-muted/50 transition-transform group-open/step:rotate-90"
+                className="shrink-0 text-[10px] text-muted-subtle transition-transform group-open/step:rotate-90"
                 aria-hidden="true"
               >
                 ▸
@@ -244,7 +244,7 @@ export function StepExplorer({ running = false, events = [], onOpenFile, disclos
               ) : null}
               {step.kind !== "thought" && step.detail ? <div className="whitespace-pre-wrap text-muted">{step.detail}</div> : null}
               {step.provenance && step.provenance.length > 0 ? (
-                <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] text-muted/80">
+                <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] text-muted">
                   {step.provenance.map((p) => (
                     <span key={p} className="rounded border border-border/50 bg-surface/30 px-1.5 py-0.5 font-mono">
                       {p}
@@ -258,7 +258,7 @@ export function StepExplorer({ running = false, events = [], onOpenFile, disclos
                 </pre>
               ) : null}
               {step.createdAt ? (
-                <div className="mt-1 text-[10px] text-muted/60">
+                <div className="mt-1 text-[10px] text-muted-subtle">
                   {new Date(step.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                   {step.status ? ` · ${step.status}` : ""}
                 </div>

@@ -40,7 +40,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({ column, columns, 
               <Icon name="pin" size={11} />{pinned}
             </span>
           )}
-          <span className="text-[10px] font-mono text-muted/80">{cards.length}</span>
+          <span className="text-[10px] font-mono text-muted">{cards.length}</span>
         </div>
       </div>
       <div
