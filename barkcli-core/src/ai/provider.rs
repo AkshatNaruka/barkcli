@@ -150,19 +150,50 @@ pub fn apply_ollama_endpoint(base_url: &str, endpoint: &str) -> String {
 /// Runs server-side so the Settings pane is not blocked by browser CORS rules,
 /// and so the same code path is used in the desktop shell and the web app.
 pub fn probe_ollama(endpoint: &str) -> Result<Vec<String>> {
-    let endpoint = endpoint.trim().trim_end_matches('/');
-    let base = endpoint.strip_suffix("/v1").unwrap_or(endpoint);
-    if base.is_empty() {
+    let trimmed = endpoint.trim();
+    if trimmed.is_empty() {
         anyhow::bail!("no endpoint configured");
     }
-    let url = format!("{base}/api/tags");
-    let resp = ureq::get(&url)
+    let validated = crate::util::outbound_url::validate_ollama_url(trimmed, None)
+        .map_err(|e| anyhow::anyhow!("invalid Ollama endpoint: {e}"))?;
+    probe_ollama_target(validated)
+}
+
+/// Probe an already-validated Ollama target using its pinned socket addresses.
+///
+/// Disables HTTP redirects (`.redirects(0)`) and constructs `/api/tags` cleanly
+/// from the validated URL to prevent fragment/query/path smuggling and DNS
+/// rebinding.
+pub fn probe_ollama_target(
+    target: crate::util::outbound_url::ValidatedTarget,
+) -> Result<Vec<String>> {
+    let mut probe_url = target.url.clone();
+    probe_url.set_path("/api/tags");
+    probe_url.set_query(None);
+    probe_url.set_fragment(None);
+
+    let base_display = target.url.as_str().trim_end_matches('/');
+    let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(4))
+        .redirects(0)
+        .resolver(crate::util::outbound_url::PinnedResolver::new(target.addrs))
+        .build();
+
+    let resp = agent
+        .get(probe_url.as_str())
         .call()
-        .map_err(|e| anyhow::anyhow!("could not reach {base}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("could not reach {base_display}: {e}"))?;
+
+    if (300..400).contains(&resp.status()) {
+        anyhow::bail!(
+            "unexpected redirect ({}) from {base_display}: redirects are disabled for Ollama probes",
+            resp.status()
+        );
+    }
+
     let body: serde_json::Value = resp
         .into_json()
-        .map_err(|e| anyhow::anyhow!("unexpected response from {base}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("unexpected response from {base_display}: {e}"))?;
     Ok(body
         .get("models")
         .and_then(|value| value.as_array())
@@ -292,5 +323,84 @@ mod tests {
             apply_ollama_endpoint("", "http://127.0.0.1:11434"),
             "http://127.0.0.1:11434/v1"
         );
+    }
+
+    #[test]
+    fn probe_ollama_rejects_fragment_query_unexpected_path_and_link_local() {
+        assert!(probe_ollama("http://127.0.0.1:11434/custom#").is_err());
+        assert!(probe_ollama("http://127.0.0.1:11434/?foo=bar").is_err());
+        assert!(probe_ollama("http://127.0.0.1:11434/custom").is_err());
+        assert!(probe_ollama("http://user:pass@127.0.0.1:11434").is_err());
+        assert!(probe_ollama("http://169.254.169.254").is_err());
+        assert!(probe_ollama("http://[::ffff:169.254.169.254]").is_err());
+    }
+
+    #[test]
+    fn probe_ollama_reads_local_tags_and_blocks_redirects() {
+        use std::io::{Read, Write};
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        // 1. Valid local Ollama server
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                assert!(req.starts_with("GET /api/tags "), "unexpected path: {req}");
+                let body = r#"{"models":[{"name":"llama3.2:latest"}]}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+            }
+        });
+        let models = probe_ollama(&format!("http://{addr}/v1")).unwrap();
+        assert_eq!(models, vec!["llama3.2:latest".to_string()]);
+        handle.join().unwrap();
+
+        // 2. Redirect must NOT be followed
+        let canary = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let canary_addr = canary.local_addr().unwrap();
+        canary.set_nonblocking(true).unwrap();
+        let canary_hit = Arc::new(AtomicBool::new(false));
+        let canary_hit_clone = canary_hit.clone();
+        let canary_thread = std::thread::spawn(move || {
+            for _ in 0..20 {
+                if canary.accept().is_ok() {
+                    canary_hit_clone.store(true, Ordering::SeqCst);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        });
+
+        let redirector = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirector_addr = redirector.local_addr().unwrap();
+        let redir_thread = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = redirector.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: http://{canary_addr}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+
+        let err = probe_ollama(&format!("http://{redirector_addr}")).unwrap_err();
+        assert!(
+            err.to_string().contains("redirect"),
+            "expected redirect error, got: {err}"
+        );
+        redir_thread.join().unwrap();
+        canary_thread.join().unwrap();
+        assert!(!canary_hit.load(Ordering::SeqCst), "redirect target must not be contacted");
     }
 }
