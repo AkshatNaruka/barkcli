@@ -841,7 +841,8 @@ fn spawn_cli_with(
         .spawn()
         .with_context(|| format!("failed to start {}. Is it installed and authenticated?", req.provider))?;
     let pid = child.id();
-    let live = match (live_input, child.stdin.take()) {
+    let stdin = child.stdin.take();
+    let live = match (live_input, stdin) {
         (true, Some(stdin)) => {
             let live = crate::runtime::live::LiveInput::with_idle_grace(stdin, live_grace.unwrap_or(crate::runtime::live::IDLE_GRACE));
             if let Err(e) = live.send_user(&req.prompt) {
@@ -861,22 +862,22 @@ fn spawn_cli_with(
             });
             Some(live)
         }
-        _ => None,
-    };
-    if !live_input && write_prompt_stdin {
-        if let Some(mut stdin) = child.stdin.take() {
+        (false, Some(stdin)) if write_prompt_stdin => {
             let prompt = req.prompt.clone();
             let provider = req.provider.clone();
             let _ = thread::Builder::new()
                 .name(format!("{}-stdin", req.run_id))
                 .spawn(move || {
+                    let mut stdin = stdin;
                     if let Err(e) = stdin.write_all(prompt.as_bytes()).and_then(|_| stdin.flush()) {
                         eprintln!("warning: failed writing prompt to {} stdin: {}", provider, e);
                     }
                     // Dropping stdin closes the pipe so the CLI sees EOF.
                 });
+            None
         }
-    }
+        _ => None,
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     sink(RuntimeEvent::Started {
