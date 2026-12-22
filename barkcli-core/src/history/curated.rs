@@ -55,7 +55,7 @@ pub fn export_curated_branch(
     let existing = crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
-        .args(["rev-parse", "--verify", "--end-of-options", new_branch])
+        .args(["rev-parse", "--verify", new_branch])
         .output()?;
     if existing.status.success() {
         anyhow::bail!(
@@ -143,7 +143,7 @@ pub fn export_curated_branch(
                 let _ = crate::util::git::git_command()
                     .arg("-C")
                     .arg(root.to_str().unwrap_or("."))
-                    .args(["checkout", "--end-of-options", branch])
+                    .args(["checkout", branch])
                     .output();
                 let _ = crate::util::git::git_command()
                     .arg("-C")
@@ -203,7 +203,7 @@ pub fn export_curated_branch(
     crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
-        .args(["checkout", "--end-of-options", branch])
+        .args(["checkout", branch])
         .output()?;
 
     // Restore stash if we created one
@@ -219,7 +219,7 @@ pub fn export_curated_branch(
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
-        .args(["rev-parse", "--verify", "--end-of-options", new_branch])
+        .args(["rev-parse", "--verify", new_branch])
         .output()?;
     let tip_sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
 
@@ -235,7 +235,6 @@ fn get_parent(root: &Path, sha: &str) -> Result<Option<String>> {
             root.to_str().unwrap_or("."),
             "rev-parse",
             "--verify",
-            "--end-of-options",
             &format!("{}^", sha),
         ])
         .output()?;

@@ -25,3 +25,10 @@ pub trait Provider: Send + Sync {
         on_delta: &'a mut (dyn FnMut(Delta) + Send),
     ) -> BoxFut<'a, Result<ModelResponse, LlmFailure>>;
 }
+
+/// Build a reqwest client backed by the shared `ring` rustls crypto provider
+/// (avoiding pulling `aws-lc-sys` into the binary alongside `ureq`'s `ring`).
+pub(crate) fn build_http_client() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder().build().unwrap_or_else(|_| reqwest::Client::new())
+}

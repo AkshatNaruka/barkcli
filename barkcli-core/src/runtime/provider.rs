@@ -192,15 +192,19 @@ pub fn ensure_provider_ready_in(
     if status.selectable {
         return Ok(status);
     }
-    let hint = status.auth_hint.clone().unwrap_or_else(|| match status.blocked_reason.as_deref() {
+    let hint = match status.blocked_reason.as_deref() {
         Some("not_installed") => format!("Install {} to use it.", status.command),
         Some("not_runnable") => "This agent is detected but not runnable yet.".to_string(),
         Some("sign_in_required") => status
-            .auth_command
+            .auth_hint
             .clone()
+            .or_else(|| status.auth_command.clone())
             .unwrap_or_else(|| "Sign in to the selected provider.".to_string()),
-        _ => "Sign in or choose a different provider.".to_string(),
-    });
+        _ => status
+            .auth_hint
+            .clone()
+            .unwrap_or_else(|| "Sign in or choose a different provider.".to_string()),
+    };
     anyhow::bail!("Provider '{}' is not ready: {}", id, hint)
 }
 
@@ -774,5 +778,33 @@ mod tests {
         status.available = false;
         status = status.finalize();
         assert_eq!(status.blocked_reason.as_deref(), Some("not_installed"));
+    }
+
+    #[test]
+    fn ensure_provider_ready_reports_install_hint_when_not_installed_even_with_auth_hint() {
+        struct UninstalledAdapter;
+        impl ProviderAdapter for UninstalledAdapter {
+            fn id(&self) -> &'static str { "mock-uninstalled" }
+            fn name(&self) -> &'static str { "Mock" }
+            fn command(&self) -> &'static str { "mock-cli" }
+            fn capabilities(&self) -> ProviderCapabilities { ProviderCapabilities::default() }
+            fn probe(&self) -> ProviderStatus {
+                let mut status = ProviderStatus::test("mock-uninstalled", "Mock");
+                status.command = "mock-cli".into();
+                status.available = false;
+                status.auth_hint = Some("Run `mock-cli auth login`.".into());
+                status.finalize()
+            }
+            fn start(&self, _req: StartRun, _sink: EventSink) -> Result<Box<dyn RunHandle>> {
+                unreachable!()
+            }
+        }
+
+        let registry = ProviderRegistry::new(vec![Arc::new(UninstalledAdapter)]);
+        let err = ensure_provider_ready_in(&registry, "mock-uninstalled")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Install mock-cli"), "{err}");
+        assert!(!err.to_lowercase().contains("auth"), "must not surface auth_hint when not installed: {err}");
     }
 }

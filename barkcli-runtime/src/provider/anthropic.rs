@@ -41,7 +41,7 @@ impl AnthropicProvider {
             api_key,
             dialect,
             // No client-level retries: one attempt per call (K12).
-            http: reqwest::Client::builder().build().unwrap_or_else(|_| reqwest::Client::new()),
+            http: super::build_http_client(),
         }
     }
 

@@ -3121,3 +3121,49 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test]
+async fn create_thread_falls_back_to_offline_plan_when_opencode_is_not_installed() {
+    let _proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("dev");
+    barkcli_core::storage::board_file::write_board("dev", &board).unwrap();
+
+    // Simulate a clean runner without `opencode` on PATH (matching desktop/scripts/smoke-app.sh).
+    let prev_path = std::env::var_os("PATH");
+    let empty_bin = std::env::temp_dir().join(format!(
+        "bark_empty_path_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    std::env::set_var("PATH", &empty_bin);
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/threads", post(create_thread_handler))
+        .with_state(state);
+
+    let res = app
+        .oneshot(post_json_request(
+            "/api/threads",
+            serde_json::json!({
+                "text": "Smoke thread",
+                "backend": "board",
+                "kind": "feature"
+            }),
+        ))
+        .await
+        .unwrap();
+
+    match prev_path {
+        Some(p) => std::env::set_var("PATH", p),
+        None => std::env::remove_var("PATH"),
+    }
+    let _ = std::fs::remove_dir_all(&empty_bin);
+
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["status"], "created");
+    assert_eq!(body["backend"], "board");
+}
+

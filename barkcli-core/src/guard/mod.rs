@@ -300,7 +300,7 @@ pub fn merge_base(root: &Path, branch: &str) -> Result<String> {
     let output = crate::util::git::git_command()
         .arg("-C")
         .arg(root)
-        .args(["merge-base", "--end-of-options", "HEAD", branch])
+        .args(["merge-base", "--", "HEAD", branch])
         .output()
         .context("failed to run git merge-base")?;
     if !output.status.success() {
@@ -361,11 +361,11 @@ pub fn branch_scope_with_branches(
         if candidate == branch || !branches.contains(candidate) {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
+        if let Some(base) = git_opt(root, &["merge-base", "--", candidate, branch]) {
             return Ok(DiffScope::Range(format!("{base}..{branch}")));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
+    if let Some(base) = git_opt(root, &["merge-base", "--", "HEAD", branch]) {
         return Ok(DiffScope::Range(format!("{base}..{branch}")));
     }
     Ok(DiffScope::Range(format!("{branch}~1..{branch}")))
@@ -383,11 +383,11 @@ pub fn branch_scope(root: &Path, branch: &str) -> Result<DiffScope> {
         if candidate == branch {
             continue;
         }
-        if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", candidate, branch]) {
+        if let Some(base) = git_opt(root, &["merge-base", "--", candidate, branch]) {
             return Ok(DiffScope::Range(format!("{base}..{branch}")));
         }
     }
-    if let Some(base) = git_opt(root, &["merge-base", "--end-of-options", "HEAD", branch]) {
+    if let Some(base) = git_opt(root, &["merge-base", "--", "HEAD", branch]) {
         return Ok(DiffScope::Range(format!("{base}..{branch}")));
     }
     Ok(DiffScope::Range(format!("{branch}~1..{branch}")))

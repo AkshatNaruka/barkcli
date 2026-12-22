@@ -17,11 +17,11 @@ members = [
 # The desktop shell builds separately (Tauri pulls its own dependency tree).
 exclude = ["desktop"]
 
-# Verified 2026-12-09: all features retained, panic=unwind, 14.98 MiB CLI.
+# All features retained, panic=unwind, stripped CLI under the 15 MiB size gate.
 # Debug info is external (dSYM/PDB) so backtraces stay symbolicated without
 # embedding the symbol table in the shipped binary.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 panic = "unwind"
@@ -29,9 +29,7 @@ strip = "symbols"
 debug = 1
 split-debuginfo = "packed"
 
-# Size-only for dependencies. Third-party code is mostly parsing, TLS and
-# serde, where "z" saves real bytes (≈3.5 MiB here) and costs nothing the
-# harness notices; barkcli's own crates keep "s" for its hot paths.
+# Size-only for dependencies as well.
 [profile.release.package."*"]
 opt-level = "z"
 
