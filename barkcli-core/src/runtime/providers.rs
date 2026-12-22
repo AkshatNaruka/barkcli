@@ -202,23 +202,9 @@ fn opencode_models() -> Vec<String> {
         Ok(output) if output.status.success() => output,
         _ => return Vec::new(),
     };
-    let mut models = parse_model_lines(&String::from_utf8_lossy(&output.stdout));
-    // Prioritize high-availability free & standard models at the front
-    let priority = [
-        "opencode/pulse-alpha-free",
-        "opencode/crouton-alpha-free",
-        "opencode/flint-40b-free",
-        "opencode/nemotron-3.5-lightning-free",
-        "openai/gpt-4o",
-        "anthropic/claude-sonnet-4-6",
-    ];
-    for p in priority.iter().rev() {
-        if let Some(pos) = models.iter().position(|m| m == p) {
-            let m = models.remove(pos);
-            models.insert(0, m);
-        }
-    }
-    models
+    // Use the provider's own model ordering; do not force free models to
+    // the front, so an authenticated provider's default/selected model wins.
+    parse_model_lines(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// Parse the newline-delimited model ids a CLI prints. Blank lines, comments,
