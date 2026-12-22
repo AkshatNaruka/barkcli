@@ -64,19 +64,33 @@ function Toggle({
   return (
     <button
       type="button"
-      onClick={onClick}
-      title={title}
+      role="switch"
+      aria-checked={Boolean(enabled)}
       aria-label={title}
-      aria-pressed={enabled}
-      className={`relative w-[30px] h-[17px] rounded-full transition-colors shrink-0 border ${
-        enabled ? "bg-accent border-accent" : "bg-white/[0.08] border-border"
-      }`}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick(e);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.stopPropagation();
+        }
+      }}
+      className="inline-flex items-center justify-center min-w-[36px] min-h-[24px] h-7 rounded-md shrink-0 hover:bg-white/[0.05] transition-colors focus-ring"
     >
       <span
-        className={`absolute top-[2px] w-[13px] h-[13px] rounded-full shadow transition-all ${
-          enabled ? "left-[15px] bg-white" : "left-[2px] bg-muted-strong"
+        aria-hidden="true"
+        className={`relative block w-[30px] h-[17px] rounded-full transition-colors border ${
+          enabled ? "bg-accent border-accent" : "bg-white/[0.08] border-border"
         }`}
-      />
+      >
+        <span
+          className={`absolute top-[1px] w-[13px] h-[13px] rounded-full shadow transition-all ${
+            enabled ? "left-[14px] bg-white" : "left-[1px] bg-muted-strong"
+          }`}
+        />
+      </span>
     </button>
   );
 }

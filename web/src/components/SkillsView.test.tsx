@@ -71,10 +71,86 @@ describe("SkillsView", () => {
     render(<SkillsView />);
 
     const titleBtn = await screen.findByRole("button", { name: "MVP Slicer" });
-    const toggles = screen.getAllByRole("button", { name: /Disable for agents/i });
+    const toggles = screen.getAllByRole("switch", { name: /Disable for agents/i });
     expect(titleBtn.contains(toggles[0])).toBe(false);
     expect(toggles[0].contains(titleBtn)).toBe(false);
     expect(titleBtn.closest('[role="button"]')).toBeNull();
+  });
+
+  it("renders accessible switch toggles with >=24px hit area and toggles without opening the detail sheet", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.mocked(window.fetch);
+    render(<SkillsView />);
+
+    const switches = await screen.findAllByRole("switch", { name: /Disable for agents/i });
+    expect(switches).toHaveLength(2);
+
+    for (const sw of switches) {
+      expect(sw).toHaveAttribute("aria-checked", "true");
+      expect(sw).not.toHaveAttribute("aria-pressed");
+      expect(sw).toHaveClass("min-w-[36px]", "min-h-[24px]", "h-7");
+    }
+
+    await user.click(switches[0]);
+
+    await waitFor(() => {
+      expect(switches[0]).toHaveAttribute("aria-checked", "false");
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/skills/mvp",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ enabled: false }),
+      }),
+    );
+  });
+
+  it("stops click and Enter/Space keydown propagation on skill toggle switches", async () => {
+    const user = userEvent.setup();
+    const ancestorClick = vi.fn();
+    const ancestorKeyDown = vi.fn();
+
+    render(
+      <div onClick={ancestorClick} onKeyDown={ancestorKeyDown}>
+        <SkillsView />
+      </div>,
+    );
+
+    const switches = await screen.findAllByRole("switch", { name: /Disable for agents/i });
+    const firstSwitch = switches[0];
+
+    await user.click(firstSwitch);
+    expect(ancestorClick).not.toHaveBeenCalled();
+    expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+
+    firstSwitch.focus();
+    await user.keyboard("{Enter}");
+    expect(ancestorKeyDown).not.toHaveBeenCalled();
+    expect(firstSwitch).toHaveAttribute("aria-checked", "true");
+
+    await user.keyboard(" ");
+    expect(ancestorKeyDown).not.toHaveBeenCalled();
+    expect(firstSwitch).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps gap-2.5 between Toggle switch and close button in the detail sheet header", async () => {
+    const user = userEvent.setup();
+    render(<SkillsView />);
+
+    const mvpButton = await screen.findByRole("button", { name: "MVP Slicer" });
+    await user.click(mvpButton);
+
+    await screen.findByText(/MVP Slicer instructions/i);
+    const dialog = screen.getByRole("dialog", { name: "MVP Slicer" });
+    const headerRow = dialog.querySelector("header > div");
+    expect(headerRow).toHaveClass("gap-2.5");
+
+    const sheetSwitch = dialog.querySelector('[role="switch"]');
+    expect(sheetSwitch).not.toBeNull();
+    expect(sheetSwitch).toHaveAttribute("aria-checked", "true");
+    expect(sheetSwitch).toHaveClass("min-w-[36px]", "min-h-[24px]", "h-7");
   });
 
   it("opens skill detail drawer and create modal inside AccessibleDialog with Escape dismissal", async () => {
