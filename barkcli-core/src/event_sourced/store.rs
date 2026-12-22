@@ -13,10 +13,20 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
+
+/// Default SQLite busy timeout (10 seconds) so parallel agent workers and
+/// concurrent server readers wait out write lock contention instead of
+/// failing immediately with `SQLITE_BUSY`.
+pub const DEFAULT_BUSY_TIMEOUT_MS: u64 = 10_000;
+
+/// Maximum application-level retries on transient `SQLITE_BUSY` / `SQLITE_LOCKED`
+/// errors as defense-in-depth beyond SQLite's own `busy_timeout`.
+const MAX_BUSY_RETRIES: u32 = 8;
 
 use super::command::{CommandId, CommandReceipt};
 use super::event::{EventId, NewEvent, StoredEvent, StreamId};
@@ -126,9 +136,17 @@ impl EventStore for InMemoryEventStore {
             .receipts
             .get_mut(command_id)
             .ok_or_else(|| EventSourcedError::ReceiptNotFound(command_id.clone()))?;
-        receipt.status = super::command::ReceiptStatus::Completed;
-        receipt.completed_at = Some(at);
-        Ok(())
+        match receipt.status {
+            super::command::ReceiptStatus::Accepted => {
+                receipt.status = super::command::ReceiptStatus::Completed;
+                receipt.completed_at = Some(at);
+                Ok(())
+            }
+            super::command::ReceiptStatus::Completed => Ok(()),
+            super::command::ReceiptStatus::Rejected => Err(EventSourcedError::Validation(format!(
+                "cannot mark rejected command `{command_id}` as completed"
+            ))),
+        }
     }
 
     fn append(
@@ -213,13 +231,51 @@ pub fn open_project_event_store(root: &Path) -> Result<SqliteEventStore, EventSo
 
 impl SqliteEventStore {
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, EventSourcedError> {
+        Self::open_with_busy_timeout(path, Duration::from_millis(DEFAULT_BUSY_TIMEOUT_MS))
+    }
+
+    /// Open (or create) a SQLite event store with an explicit `busy_timeout`.
+    pub fn open_with_busy_timeout<P: AsRef<Path>>(
+        path: P,
+        busy_timeout: Duration,
+    ) -> Result<Self, EventSourcedError> {
         let conn = Connection::open(path).map_err(storage_error)?;
-        Self::initialize(conn)
+        Self::initialize(conn, busy_timeout)
+    }
+
+    /// Open an existing SQLite event store in read-only mode with `busy_timeout`
+    /// configured, so concurrent server readers never block writers or hit
+    /// `SQLITE_BUSY` during WAL checkpoints.
+    pub fn open_read_only<P: AsRef<Path>>(path: P) -> Result<Self, EventSourcedError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(storage_error)?;
+        conn.busy_timeout(Duration::from_millis(DEFAULT_BUSY_TIMEOUT_MS))
+            .map_err(storage_error)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn in_memory() -> Result<Self, EventSourcedError> {
         let conn = Connection::open_in_memory().map_err(storage_error)?;
-        Self::initialize(conn)
+        Self::initialize(conn, Duration::from_millis(DEFAULT_BUSY_TIMEOUT_MS))
+    }
+
+    /// Inspect the active SQLite `journal_mode` pragma (e.g. `"wal"`).
+    pub fn journal_mode(&self) -> Result<String, EventSourcedError> {
+        let conn = self.lock_conn();
+        conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+            .map_err(storage_error)
+    }
+
+    /// Inspect the active SQLite `busy_timeout` pragma in milliseconds.
+    pub fn busy_timeout_ms(&self) -> Result<i64, EventSourcedError> {
+        let conn = self.lock_conn();
+        conn.query_row("PRAGMA busy_timeout", [], |row| row.get::<_, i64>(0))
+            .map_err(storage_error)
     }
 
     /// Verify every typed receipt in this store is chained and untampered.
@@ -228,73 +284,83 @@ impl SqliteEventStore {
         super::receipt_chain::verify_receipt_chain(&conn)
     }
 
-    fn initialize(conn: Connection) -> Result<Self, EventSourcedError> {
+    fn initialize(conn: Connection, busy_timeout: Duration) -> Result<Self, EventSourcedError> {
+        // Configure busy_timeout BEFORE any PRAGMA or DDL so simultaneous
+        // openers on a fresh database wait out initial WAL setup instead of
+        // failing with SQLITE_BUSY.
+        conn.busy_timeout(busy_timeout).map_err(storage_error)?;
         let conn = Mutex::new(conn);
         {
             let guard = conn.lock().unwrap();
-            guard
-                .execute_batch(
-                    "
-                    PRAGMA journal_mode = WAL;
-                    CREATE TABLE IF NOT EXISTS events (
-                        global_seq   INTEGER PRIMARY KEY AUTOINCREMENT,
-                        event_id     TEXT NOT NULL UNIQUE,
-                        stream_id    TEXT NOT NULL,
-                        stream_seq   INTEGER NOT NULL,
-                        event_type   TEXT NOT NULL,
-                        payload      TEXT NOT NULL,
-                        occurred_at  TEXT NOT NULL,
-                        correlation_id TEXT,
-                        causation_id TEXT,
-                        UNIQUE(stream_id, stream_seq)
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_events_stream
-                        ON events(stream_id, stream_seq);
-                    CREATE TABLE IF NOT EXISTS command_receipts (
-                        command_id   TEXT PRIMARY KEY,
-                        command_type TEXT NOT NULL,
-                        stream_id    TEXT NOT NULL,
-                        status       TEXT NOT NULL,
-                        reason       TEXT,
-                        result_event_ids TEXT NOT NULL,
-                        command_payload  TEXT NOT NULL,
-                        issued_at    TEXT NOT NULL,
-                        accepted_at  TEXT NOT NULL,
-                        completed_at TEXT
-                    );
-                    CREATE TABLE IF NOT EXISTS outbox (
-                        id             TEXT PRIMARY KEY,
-                        topic          TEXT NOT NULL,
-                        payload        TEXT NOT NULL,
-                        status         TEXT NOT NULL,
-                        attempts       INTEGER NOT NULL,
-                        created_at     TEXT NOT NULL,
-                        next_retry_at  TEXT NOT NULL,
-                        dispatched_at  TEXT,
-                        last_error     TEXT
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_outbox_due
-                        ON outbox(status, next_retry_at);
-                    CREATE TABLE IF NOT EXISTS projection_checkpoints (
-                        name           TEXT PRIMARY KEY,
-                        last_global_seq INTEGER NOT NULL
-                    );
-                    -- P0.1: append-only SHA-256 receipt chain. Never UPDATE or
-                    -- DELETE rows here; a broken chain is a tamper signal.
-                    CREATE TABLE IF NOT EXISTS receipt_chain (
-                        seq              INTEGER PRIMARY KEY,
-                        command_id       TEXT NOT NULL UNIQUE,
-                        command_type     TEXT NOT NULL,
-                        stream_id        TEXT NOT NULL,
-                        result_event_ids TEXT NOT NULL,
-                        payload_hash     TEXT NOT NULL,
-                        prev_hash        TEXT NOT NULL,
-                        hash             TEXT NOT NULL UNIQUE,
-                        accepted_at      TEXT NOT NULL
-                    );
-                    ",
-                )
-                .map_err(storage_error)?;
+            retry_on_busy(|| {
+                guard
+                    .execute_batch(
+                        "
+                        PRAGMA journal_mode = WAL;
+                        PRAGMA synchronous = NORMAL;
+                        PRAGMA foreign_keys = ON;
+                        PRAGMA temp_store = MEMORY;
+                        PRAGMA wal_autocheckpoint = 1000;
+                        CREATE TABLE IF NOT EXISTS events (
+                            global_seq   INTEGER PRIMARY KEY AUTOINCREMENT,
+                            event_id     TEXT NOT NULL UNIQUE,
+                            stream_id    TEXT NOT NULL,
+                            stream_seq   INTEGER NOT NULL,
+                            event_type   TEXT NOT NULL,
+                            payload      TEXT NOT NULL,
+                            occurred_at  TEXT NOT NULL,
+                            correlation_id TEXT,
+                            causation_id TEXT,
+                            UNIQUE(stream_id, stream_seq)
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_events_stream
+                            ON events(stream_id, stream_seq);
+                        CREATE TABLE IF NOT EXISTS command_receipts (
+                            command_id   TEXT PRIMARY KEY,
+                            command_type TEXT NOT NULL,
+                            stream_id    TEXT NOT NULL,
+                            status       TEXT NOT NULL,
+                            reason       TEXT,
+                            result_event_ids TEXT NOT NULL,
+                            command_payload  TEXT NOT NULL,
+                            issued_at    TEXT NOT NULL,
+                            accepted_at  TEXT NOT NULL,
+                            completed_at TEXT
+                        );
+                        CREATE TABLE IF NOT EXISTS outbox (
+                            id             TEXT PRIMARY KEY,
+                            topic          TEXT NOT NULL,
+                            payload        TEXT NOT NULL,
+                            status         TEXT NOT NULL,
+                            attempts       INTEGER NOT NULL,
+                            created_at     TEXT NOT NULL,
+                            next_retry_at  TEXT NOT NULL,
+                            dispatched_at  TEXT,
+                            last_error     TEXT
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_outbox_due
+                            ON outbox(status, next_retry_at);
+                        CREATE TABLE IF NOT EXISTS projection_checkpoints (
+                            name           TEXT PRIMARY KEY,
+                            last_global_seq INTEGER NOT NULL
+                        );
+                        -- P0.1: append-only SHA-256 receipt chain. Never UPDATE or
+                        -- DELETE rows here; a broken chain is a tamper signal.
+                        CREATE TABLE IF NOT EXISTS receipt_chain (
+                            seq              INTEGER PRIMARY KEY,
+                            command_id       TEXT NOT NULL UNIQUE,
+                            command_type     TEXT NOT NULL,
+                            stream_id        TEXT NOT NULL,
+                            result_event_ids TEXT NOT NULL,
+                            payload_hash     TEXT NOT NULL,
+                            prev_hash        TEXT NOT NULL,
+                            hash             TEXT NOT NULL UNIQUE,
+                            accepted_at      TEXT NOT NULL
+                        );
+                        ",
+                    )
+                    .map_err(storage_error)
+            })?;
         }
         Ok(Self { conn })
     }
@@ -367,22 +433,42 @@ impl EventStore for SqliteEventStore {
     }
 
     fn mark_receipt_completed(&self, command_id: &CommandId, at: DateTime<Utc>) -> Result<(), EventSourcedError> {
-        let conn = self.lock_conn();
-        let updated = conn
-            .execute(
-                "UPDATE command_receipts SET status = 'completed', completed_at = ?1 \
-                 WHERE command_id = ?2 AND status = 'accepted'",
-                params![at.to_rfc3339(), command_id.to_string()],
-            )
-            .map_err(storage_error)?;
-        if updated == 0 {
-            // Distinguish "missing" from "already terminal".
-            let exists = self.find_receipt(command_id)?.is_some();
-            if !exists {
-                return Err(EventSourcedError::ReceiptNotFound(command_id.clone()));
+        let mut conn = self.lock_conn();
+        retry_on_busy(|| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage_error)?;
+            let status: Option<String> = tx
+                .query_row(
+                    "SELECT status FROM command_receipts WHERE command_id = ?1",
+                    params![command_id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage_error)?;
+            match status.as_deref() {
+                None => return Err(EventSourcedError::ReceiptNotFound(command_id.clone())),
+                Some("completed") => {
+                    tx.commit().map_err(storage_error)?;
+                    return Ok(());
+                }
+                Some("rejected") => {
+                    return Err(EventSourcedError::Validation(format!(
+                        "cannot mark rejected command `{command_id}` as completed"
+                    )));
+                }
+                Some(_) => {
+                    tx.execute(
+                        "UPDATE command_receipts SET status = 'completed', completed_at = ?1 \
+                         WHERE command_id = ?2 AND status = 'accepted'",
+                        params![at.to_rfc3339(), command_id.to_string()],
+                    )
+                    .map_err(storage_error)?;
+                    tx.commit().map_err(storage_error)?;
+                    Ok(())
+                }
             }
-        }
-        Ok(())
+        })
     }
 
     fn append(
@@ -412,32 +498,44 @@ impl OutboxStore for SqliteEventStore {
     }
 
     fn mark_outbox_dispatched(&self, id: Uuid, at: DateTime<Utc>) -> Result<(), EventSourcedError> {
-        let conn = self.lock_conn();
-        let updated = conn
-            .execute(
-                "UPDATE outbox SET status = 'dispatched', dispatched_at = ?1 WHERE id = ?2",
-                params![at.to_rfc3339(), id.to_string()],
-            )
-            .map_err(storage_error)?;
-        if updated == 0 {
-            return Err(EventSourcedError::Store(format!("outbox message {id} not found")));
-        }
-        Ok(())
+        let mut conn = self.lock_conn();
+        retry_on_busy(|| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage_error)?;
+            let updated = tx
+                .execute(
+                    "UPDATE outbox SET status = 'dispatched', dispatched_at = ?1 WHERE id = ?2",
+                    params![at.to_rfc3339(), id.to_string()],
+                )
+                .map_err(storage_error)?;
+            if updated == 0 {
+                return Err(EventSourcedError::Store(format!("outbox message {id} not found")));
+            }
+            tx.commit().map_err(storage_error)?;
+            Ok(())
+        })
     }
 
     fn mark_outbox_failed(&self, id: Uuid, error: String, next_retry_at: DateTime<Utc>) -> Result<(), EventSourcedError> {
-        let conn = self.lock_conn();
-        let updated = conn
-            .execute(
-                "UPDATE outbox SET status = 'failed', attempts = attempts + 1, \
-                 last_error = ?1, next_retry_at = ?2 WHERE id = ?3",
-                params![error, next_retry_at.to_rfc3339(), id.to_string()],
-            )
-            .map_err(storage_error)?;
-        if updated == 0 {
-            return Err(EventSourcedError::Store(format!("outbox message {id} not found")));
-        }
-        Ok(())
+        let mut conn = self.lock_conn();
+        retry_on_busy(|| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage_error)?;
+            let updated = tx
+                .execute(
+                    "UPDATE outbox SET status = 'failed', attempts = attempts + 1, \
+                     last_error = ?1, next_retry_at = ?2 WHERE id = ?3",
+                    params![error, next_retry_at.to_rfc3339(), id.to_string()],
+                )
+                .map_err(storage_error)?;
+            if updated == 0 {
+                return Err(EventSourcedError::Store(format!("outbox message {id} not found")));
+            }
+            tx.commit().map_err(storage_error)?;
+            Ok(())
+        })
     }
 
     fn count_outbox_pending(&self) -> Result<usize, EventSourcedError> {
@@ -528,7 +626,44 @@ pub(crate) fn parse_time(text: &str) -> DateTime<Utc> {
 }
 
 pub(crate) fn storage_error(error: rusqlite::Error) -> EventSourcedError {
+    if let rusqlite::Error::SqliteFailure(ref err, _) = error {
+        if matches!(err.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) {
+            return EventSourcedError::Store(format!("SQLITE_BUSY: {error}"));
+        }
+    }
     EventSourcedError::Store(error.to_string())
+}
+
+fn is_busy_error(error: &EventSourcedError) -> bool {
+    match error {
+        EventSourcedError::Store(msg) => {
+            msg.contains("SQLITE_BUSY")
+                || msg.contains("database is locked")
+                || msg.contains("database table is locked")
+        }
+        _ => false,
+    }
+}
+
+/// Retry a SQLite write closure on transient `SQLITE_BUSY` / `SQLITE_LOCKED`
+/// errors with bounded exponential backoff (defense-in-depth beyond SQLite's
+/// native `busy_timeout`).
+pub(crate) fn retry_on_busy<T, F>(mut f: F) -> Result<T, EventSourcedError>
+where
+    F: FnMut() -> Result<T, EventSourcedError>,
+{
+    let mut attempt = 0u32;
+    loop {
+        match f() {
+            Ok(value) => return Ok(value),
+            Err(err) if is_busy_error(&err) && attempt < MAX_BUSY_RETRIES => {
+                attempt += 1;
+                let backoff_ms = 10u64.saturating_mul(1u64 << attempt.min(5));
+                std::thread::sleep(Duration::from_millis(backoff_ms));
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 /// Insert one new event into `conn` under `stream_id`, assigning the
@@ -609,7 +744,8 @@ pub(crate) fn append_in_memory(
     Ok(stored)
 }
 
-/// Append `events` to SQLite inside a single transaction.
+/// Append `events` to SQLite inside a single `BEGIN IMMEDIATE` transaction
+/// with bounded retry on transient `SQLITE_BUSY` contention.
 pub(crate) fn append_in_sqlite(
     store: &SqliteEventStore,
     stream_id: &str,
@@ -617,30 +753,34 @@ pub(crate) fn append_in_sqlite(
     events: &[NewEvent],
 ) -> Result<Vec<StoredEvent>, EventSourcedError> {
     let mut conn = store.lock_conn();
-    let tx = conn.transaction().map_err(storage_error)?;
-    if let Some(expected) = expected_version {
-        let actual = tx
-            .query_row(
-                "SELECT COALESCE(MAX(stream_seq), 0) FROM events WHERE stream_id = ?1",
-                params![stream_id],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(storage_error)?
-            .max(0) as u64;
-        if actual != expected {
-            return Err(EventSourcedError::Concurrency {
-                stream_id: stream_id.to_string(),
-                expected,
-                actual,
-            });
+    retry_on_busy(|| {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        if let Some(expected) = expected_version {
+            let actual = tx
+                .query_row(
+                    "SELECT COALESCE(MAX(stream_seq), 0) FROM events WHERE stream_id = ?1",
+                    params![stream_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .map_err(storage_error)?
+                .max(0) as u64;
+            if actual != expected {
+                return Err(EventSourcedError::Concurrency {
+                    stream_id: stream_id.to_string(),
+                    expected,
+                    actual,
+                });
+            }
         }
-    }
-    let mut stored = Vec::with_capacity(events.len());
-    for event in events {
-        stored.push(insert_event(&tx, stream_id, event)?);
-    }
-    tx.commit().map_err(storage_error)?;
-    Ok(stored)
+        let mut stored = Vec::with_capacity(events.len());
+        for event in events {
+            stored.push(insert_event(&tx, stream_id, event)?);
+        }
+        tx.commit().map_err(storage_error)?;
+        Ok(stored)
+    })
 }
 
 #[cfg(test)]

@@ -118,7 +118,7 @@ where
             store,
             orchestrator,
             _phantom: PhantomData,
-            max_retries: 3,
+            max_retries: 8,
         }
     }
 
@@ -231,6 +231,11 @@ where
                             })
                         }
                         Err(EventSourcedError::Concurrency { .. }) if attempts <= self.max_retries => continue,
+                        Err(EventSourcedError::DuplicateReceipt(_)) => {
+                            return self.store.find_receipt(&command_id)?.ok_or_else(|| {
+                                EventSourcedError::Store("duplicate receipt vanished".into())
+                            });
+                        }
                         Err(error) => return Err(error),
                     }
                 }

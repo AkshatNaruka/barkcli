@@ -12,7 +12,7 @@ use super::event::{
 use super::provider::RunHandle;
 use super::store::{RunRecorder, RuntimeStore};
 use super::{RuntimeService, ThreadSink};
-use crate::agent::worktree::{acquire_worktree, is_managed_worktree, release_worktree};
+use crate::agent::worktree::{is_managed_worktree, release_worktree, WorktreeGuard};
 use crate::context::{CompileRequest, ContextEngine};
 use crate::guard::{self, DiffSet, GuardReport};
 use crate::receipt::{
@@ -259,24 +259,34 @@ impl RunService {
 
         let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
         let slug = run_slug(card_id, &run_id);
-        let worktree = acquire_worktree(&slug).map_err(|error| {
-            anyhow!("could not acquire an isolated worktree for {card_id}: {error:#}")
-        })?;
+        let mut worktree_guard = WorktreeGuard::acquire_at(board_root, &slug)
+            .map(|guard| guard.with_delete_branch_on_drop(true))
+            .map_err(|error| {
+                anyhow!("could not acquire an isolated worktree for {card_id}: {error:#}")
+            })?;
+        let worktree = worktree_guard.path.clone();
         let base_sha = git_out(&worktree, &["rev-parse", "HEAD"]).unwrap_or_default();
         if let Some(head) = inherited_head {
             if let Err(error) = git_out(&worktree, &["merge", "--no-edit", &head]) {
-                let _ = release_worktree(&slug, true);
                 return Err(error.context("The previous build conflicts with the current target. Resolve its worktree before continuing; the previous work is preserved."));
             }
         }
         let branch = format!("bark/{slug}");
-        // Worktree lifecycle: record acquire + setup detection.
+        // Worktree lifecycle: record acquire + setup detection atomically.
         {
             let branch_clone = branch.clone();
             let run_id_clone = run_id.clone();
             let card_clone = card_id.to_string();
-            let _ = crate::agent::worktree::lifecycle::record_acquire(&slug, &worktree, Some(branch_clone), Some(run_id_clone), Some(card_clone));
-            let _ = crate::agent::worktree::lifecycle::record_setup(&slug, &worktree);
+            let board_dir = self.store().board_dir();
+            let _ = crate::agent::worktree::lifecycle::record_acquire_at(
+                board_dir,
+                &slug,
+                &worktree,
+                Some(branch_clone),
+                Some(run_id_clone),
+                Some(card_clone),
+            );
+            let _ = crate::agent::worktree::lifecycle::record_setup_at(board_dir, &slug, &worktree);
         }
         let provider = request
             .provider
@@ -399,16 +409,9 @@ impl RunService {
                 .context("could not record context event")?;
         }
 
-        let started = match self
+        let started = self
             .runtime
-            .start_existing(run.clone(), start, sink)
-        {
-            Ok(started) => started,
-            Err(error) => {
-                let _ = release_worktree(&slug, true);
-                return Err(error);
-            }
-        };
+            .start_existing(run.clone(), start, sink)?;
 
         let pid = started.handle.pid();
         let run = started.recorder.update(|run| run.pid = pid)?;
@@ -440,9 +443,10 @@ impl RunService {
                 }
             });
         if let Err(error) = monitor {
-            let _ = release_worktree(&slug, true);
             return Err(anyhow!("failed to start run monitor: {error}"));
         }
+        // Monitor owns the run from here on; keep the worktree alive.
+        worktree_guard.preserve();
 
         Ok(run)
     }
@@ -765,7 +769,11 @@ impl RunService {
         let outcome = if verdict.passed {
             crate::util::metrics::inc("gate_passed");
             if let Some(slug) = worktree.file_name().and_then(|n| n.to_str()) {
-                let _ = crate::agent::worktree::lifecycle::record_status(slug, crate::agent::worktree::lifecycle::WorktreeStatus::GatePassed);
+                let _ = crate::agent::worktree::lifecycle::record_status_at(
+                    self.store().board_dir(),
+                    slug,
+                    crate::agent::worktree::lifecycle::WorktreeStatus::GatePassed,
+                );
             }
             CheckOutcome::Passed
         } else {
@@ -781,14 +789,18 @@ impl RunService {
         };
         let event = gate_event(&run, Ok(gate_outcome));
         self.store().record(&mut run, event)?;
-        // Update worktree head tracking.
+        // Update worktree head tracking atomically.
         if let Some(slug) = worktree.file_name().and_then(|n| n.to_str()) {
-            let mut map = crate::agent::worktree::lifecycle::load_status();
-            if let Some(info) = map.get_mut(slug) {
-                info.head_sha = run.head_sha.clone();
-                info.touch();
-                let _ = crate::agent::worktree::lifecycle::save_status(&map);
-            }
+            let head_sha = run.head_sha.clone();
+            let _ = crate::agent::worktree::lifecycle::update_status_at(
+                self.store().board_dir(),
+                |map| {
+                    if let Some(info) = map.get_mut(slug) {
+                        info.head_sha = head_sha;
+                        info.touch();
+                    }
+                },
+            );
         }
         Ok(run)
     }
@@ -880,11 +892,26 @@ impl RunService {
 
 fn run_slug(card_id: &str, run_id: &str) -> String {
     let card = crate::util::slug::to_slug(card_id);
-    let short = run_id.trim_start_matches("run_").chars().take(8).collect::<String>();
+    let short: String = run_id
+        .trim_start_matches("run_")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(8)
+        .collect();
+    let short = if short.is_empty() {
+        uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
+    } else {
+        short
+    };
     // Reserve the attempt suffix before truncating the prompt-derived title.
     // Long prompts must not give every follow-up the same worktree path.
-    let prefix = card.chars().take(56 - short.len() - 1).collect::<String>();
-    format!("{}-{}", prefix.trim_end_matches('-'), short)
+    let prefix: String = card.chars().take(56usize.saturating_sub(short.len() + 1)).collect();
+    let prefix = prefix.trim_matches('-');
+    if prefix.is_empty() {
+        format!("run-{short}")
+    } else {
+        format!("{prefix}-{short}")
+    }
 }
 
 fn build_prompt(card: &crate::models::Card, extra: Option<&str>) -> String {

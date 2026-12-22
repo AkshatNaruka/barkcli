@@ -48,13 +48,18 @@ pub mod store;
 
 pub use command::{Command, CommandId, CommandReceipt, ReceiptStatus};
 pub use event::{EventId, NewEvent, StoredEvent, StreamId};
+pub use lifecycle::{RunPhase, StepPhase};
 pub use orchestrator::{AggregateState, Decision, Dispatcher, Orchestrator, Reject};
 pub use outbox::{OutboxDispatcher, OutboxMessage, OutboxStatus};
 pub use receipt_chain::{verify_receipt_chain, ChainEntry, GENESIS_HASH};
-pub use projection::{BoardStatsProjection, CardProjection, CardProjectionState, Projection, ProjectionRunner};
+pub use projection::{
+    BoardStatsProjection, CardProjection, CardProjectionState, Projection, ProjectionRunner,
+    RunProjection, RunProjectionState,
+};
 pub use sink::{CommitBatch, EventSink};
 pub use store::{
     open_project_event_store, EventStore, InMemoryEventStore, OutboxStore, SqliteEventStore,
+    DEFAULT_BUSY_TIMEOUT_MS,
 };
 
 /// Typed error for the event-sourced core. Variants are matchable so

@@ -7,12 +7,12 @@
 //! without a receipt, no events without their outbox rows" is therefore an
 //! invariant, not a hope.
 
-use rusqlite::params;
+use rusqlite::{params, TransactionBehavior};
 
 use super::command::CommandReceipt;
 use super::event::{NewEvent, StoredEvent, StreamId};
 use super::outbox::OutboxMessage;
-use super::store::{append_in_memory, storage_error, InMemoryEventStore, SqliteEventStore};
+use super::store::{retry_on_busy, storage_error, InMemoryEventStore, SqliteEventStore};
 use super::EventSourcedError;
 
 /// Everything the dispatcher commits for one command, atomically.
@@ -66,22 +66,38 @@ pub trait EventSink: Send + Sync {
 
 impl EventSink for InMemoryEventStore {
     fn commit(&self, batch: &CommitBatch) -> Result<Vec<StoredEvent>, EventSourcedError> {
-        // `append_in_memory` holds the one lock for the whole batch, so
-        // events, receipt, outbox, and checkpoints become visible together.
-        let stored = append_in_memory(self, &batch.stream_id, batch.expected_version, &batch.events)?;
+        // Hold the lock across the entire commit so optimistic concurrency,
+        // duplicate-receipt checks, events, receipt, chain, outbox, and
+        // checkpoints are strictly atomic with zero interleaving.
         let mut inner = self.inner.lock().unwrap();
+        if let Some(expected) = batch.expected_version {
+            let actual = inner.stream_versions.get(&batch.stream_id).copied().unwrap_or(0);
+            if actual != expected {
+                return Err(EventSourcedError::Concurrency {
+                    stream_id: batch.stream_id.clone(),
+                    expected,
+                    actual,
+                });
+            }
+        }
         if let Some(receipt) = &batch.receipt {
             if inner.receipts.contains_key(&receipt.command_id) {
-                // Roll the events back: the batch is all-or-nothing.
-                let keep = inner.events.len().saturating_sub(stored.len());
-                inner.events.truncate(keep);
-                let version = inner.events.iter().filter(|e| e.stream_id == batch.stream_id).count() as u64;
-                match version {
-                    0 => inner.stream_versions.remove(&batch.stream_id),
-                    _ => inner.stream_versions.insert(batch.stream_id.clone(), version),
-                };
                 return Err(EventSourcedError::DuplicateReceipt(receipt.command_id.clone()));
             }
+        }
+        let mut stored = Vec::with_capacity(batch.events.len());
+        for event in &batch.events {
+            let stream_seq = inner.stream_versions.get(&batch.stream_id).copied().unwrap_or(0) + 1;
+            let global_seq = inner.events.len() as u64 + 1;
+            let mut stored_event: StoredEvent = event.clone().into();
+            stored_event.stream_id = batch.stream_id.clone();
+            stored_event.global_seq = global_seq;
+            stored_event.stream_seq = stream_seq;
+            inner.stream_versions.insert(batch.stream_id.clone(), stream_seq);
+            inner.events.push(stored_event.clone());
+            stored.push(stored_event);
+        }
+        if let Some(receipt) = &batch.receipt {
             inner.receipts.insert(receipt.command_id.clone(), receipt.clone());
             let prev = inner
                 .chain
@@ -105,21 +121,17 @@ impl EventSink for InMemoryEventStore {
 
 impl EventSink for SqliteEventStore {
     fn commit(&self, batch: &CommitBatch) -> Result<Vec<StoredEvent>, EventSourcedError> {
-        let conn = self.lock_conn();
+        let mut conn = self.lock_conn();
         // BEGIN IMMEDIATE: acquire the write lock up front so concurrent
-        // writers serialize instead of deadlocking on upgrade.
-        conn.execute_batch("BEGIN IMMEDIATE").map_err(storage_error)?;
-        let result = commit_in_transaction(&conn, batch);
-        match result {
-            Ok(stored) => {
-                conn.execute_batch("COMMIT").map_err(storage_error)?;
-                Ok(stored)
-            }
-            Err(error) => {
-                let _ = conn.execute_batch("ROLLBACK");
-                Err(error)
-            }
-        }
+        // writers serialize instead of deadlocking on read->write upgrade.
+        retry_on_busy(|| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(storage_error)?;
+            let stored = commit_in_transaction(&tx, batch)?;
+            tx.commit().map_err(storage_error)?;
+            Ok(stored)
+        })
     }
 }
 

@@ -102,6 +102,7 @@ impl EventLog {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
         let _mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.execute_batch(SCHEMA)?;
@@ -127,6 +128,7 @@ impl EventLog {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
         let v: String = conn.query_row(
             "SELECT value FROM meta WHERE key = 'format_generation'",
             [],
