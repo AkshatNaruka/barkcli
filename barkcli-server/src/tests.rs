@@ -3121,3 +3121,145 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test]
+async fn git_assign_confines_files_context_to_workspace_root() {
+    let proj = with_temp_project();
+    let root = proj.root();
+    write_test_review_board(root, "main", &[]);
+
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/hello.rs"), "pub fn hello() {}\n").unwrap();
+
+    let outside = std::env::temp_dir().join(format!(
+        "bark_git_assign_outside_{}_{}",
+        std::process::id(),
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&outside).unwrap();
+    let canary_file = outside.join("canary.txt");
+    std::fs::write(&canary_file, "CANARY_OUTSIDE_ROOT_MARKER_GIT_ASSIGN\n").unwrap();
+    let outside_dir_name = outside.file_name().unwrap().to_string_lossy().to_string();
+    let traversal_path = format!("../{outside_dir_name}/canary.txt");
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&canary_file, root.join("escape_link")).unwrap();
+
+    let mut state_val = (*test_state(None)).clone();
+    state_val.board_name = Some("main".to_string());
+    let state = Arc::new(state_val);
+    let app = Router::new()
+        .route("/api/git/assign", post(git_assign_handler))
+        .route("/api/tasks/{id}", get(get_task_handler))
+        .with_state(state);
+
+    // 1. Absolute path outside workspace must return 400 and leave board untouched
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/git/assign",
+            serde_json::json!({
+                "board_name": "main",
+                "title": "Absolute path attempt",
+                "files_context": [canary_file.to_string_lossy()],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        read_board("main").unwrap().cards.is_empty(),
+        "rejected absolute path must not create an orphaned card"
+    );
+
+    // 2. Parent traversal path must return 400 and leave board untouched
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/git/assign",
+            serde_json::json!({
+                "board_name": "main",
+                "title": "Traversal attempt",
+                "files_context": [traversal_path],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        read_board("main").unwrap().cards.is_empty(),
+        "rejected traversal path must not create an orphaned card"
+    );
+
+    // 3. Escaping symlink must return 400 and leave board untouched
+    #[cfg(unix)]
+    {
+        let res = app
+            .clone()
+            .oneshot(post_json_request(
+                "/api/git/assign",
+                serde_json::json!({
+                    "board_name": "main",
+                    "title": "Symlink escape attempt",
+                    "files_context": ["escape_link"],
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(
+            read_board("main").unwrap().cards.is_empty(),
+            "rejected escaping symlink must not create an orphaned card"
+        );
+    }
+
+    // 4. Mixed valid + escaping path must reject the whole request before mutating board
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/git/assign",
+            serde_json::json!({
+                "board_name": "main",
+                "title": "Mixed paths attempt",
+                "files_context": ["src/hello.rs", "../outside/canary.txt"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        read_board("main").unwrap().cards.is_empty(),
+        "mixed invalid request must not create an orphaned card"
+    );
+
+    // 5. Valid workspace-relative file succeeds with normalized path and confined content
+    let res = app
+        .clone()
+        .oneshot(post_json_request(
+            "/api/git/assign",
+            serde_json::json!({
+                "board_name": "main",
+                "title": "Valid workspace context",
+                "files_context": ["./src/hello.rs"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let assign_body = json_body(res).await;
+    let task_id = assign_body["task_id"].as_str().expect("task_id returned");
+
+    let task_res = app
+        .oneshot(get_request(&format!("/api/tasks/{task_id}")))
+        .await
+        .unwrap();
+    assert_eq!(task_res.status(), StatusCode::OK);
+    let task_body = json_body(task_res).await;
+    let context_files = task_body["context_files"].as_array().unwrap();
+    assert_eq!(context_files.len(), 1);
+    assert_eq!(context_files[0]["path"], "src/hello.rs");
+    assert_eq!(context_files[0]["content"], "pub fn hello() {}\n");
+    assert_eq!(read_board("main").unwrap().cards.len(), 1);
+
+    let _ = std::fs::remove_dir_all(&outside);
+}
