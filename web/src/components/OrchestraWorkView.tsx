@@ -24,6 +24,7 @@ import {
   mergeRun,
   retryOrchestraTask,
 } from "../lib/api";
+import { subscribeWsHealth, type WsHealth } from "../lib/wsHealth";
 import { QuietSelect } from "./QuietSelect";
 import { OrchestraWorkflowGraph } from "./OrchestraWorkflowGraph";
 
@@ -99,6 +100,13 @@ export function OrchestraWorkView({
     Record<string, AssignmentRecommendation[]>
   >({});
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
+  const [wsHealth, setWsHealth] = useState<WsHealth>("connecting");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (typeof subscribeWsHealth !== "function") return;
+    return subscribeWsHealth((next) => setWsHealth(next));
+  }, []);
 
   const load = useCallback(
     async (initial = false, advance = false) => {
@@ -183,44 +191,151 @@ export function OrchestraWorkView({
     }
   };
 
+  useEffect(() => {
+    if (!active) return;
+    const tick = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [active]);
+
   const cards = (board?.cards || []).filter((card) => card.column !== "done");
   const pending = snapshot?.pending_approvals || [];
   const capacity = snapshot?.capacity;
 
+  const telemetry = useMemo(() => {
+    const allTasks = plans.flatMap((plan) => plan.tasks || []);
+    const running = allTasks.filter((t) => t.status === "running").length;
+    const review = allTasks.filter((t) => t.status === "review").length;
+    const merged = allTasks.filter((t) => t.status === "merged").length;
+    const failed = allTasks.filter((t) => t.status === "failed" || t.status === "blocked").length;
+    const gatesPassed = allTasks.filter((t) => t.gate_passed).length;
+    const gatesTotal = allTasks.filter(
+      (t) => t.gate_passed || t.status === "failed" || t.status === "review" || t.status === "merged",
+    ).length;
+
+    const activePlans = plans.filter(
+      (plan) => plan.status === "running" || plan.status === "needs_attention",
+    );
+    let earliestMs: number | null = null;
+    for (const plan of activePlans) {
+      const parsed = Date.parse(plan.updated_at || plan.created_at);
+      if (Number.isFinite(parsed)) {
+        earliestMs = earliestMs === null ? parsed : Math.min(earliestMs, parsed);
+      }
+    }
+    let elapsed: string | null = null;
+    if (earliestMs !== null) {
+      const sec = Math.max(0, Math.floor((nowMs - earliestMs) / 1000));
+      const mins = Math.floor(sec / 60);
+      elapsed = mins < 1 ? `${sec}s` : mins < 60 ? `${mins}m ${sec % 60}s` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+    }
+
+    return { running, review, merged, failed, gatesPassed, gatesTotal, elapsed };
+  }, [plans, nowMs]);
+
+  const wsTone =
+    wsHealth === "connected"
+      ? "text-success border-success/30 bg-success-soft"
+      : wsHealth === "reconnecting" || wsHealth === "connecting" || wsHealth === "demo"
+        ? "text-warning border-warning/30 bg-warning-soft"
+        : "text-danger border-danger/30 bg-danger-soft";
+  const wsDot =
+    wsHealth === "connected"
+      ? "bg-success"
+      : wsHealth === "reconnecting" || wsHealth === "connecting" || wsHealth === "demo"
+        ? "bg-warning"
+        : "bg-danger";
+  const wsText =
+    wsHealth === "connected"
+      ? "WS live"
+      : wsHealth === "reconnecting"
+        ? "WS reconnecting"
+        : wsHealth === "connecting"
+          ? "WS connecting"
+          : wsHealth === "demo"
+            ? "Demo"
+            : "WS offline";
+
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+      <div className="flex min-h-[40px] shrink-0 flex-wrap items-center gap-2 border-b border-border/70 px-3 py-1.5">
         <div className="flex items-center gap-1 rounded-md border border-border bg-surface p-0.5">
           <button
+            type="button"
             onClick={() => setMode("plans")}
-            className={`rounded px-2 py-1 text-[10.5px] ${
+            className={`min-h-[24px] rounded px-2 py-1 text-[10.5px] ${
               mode === "plans" ? "bg-white/[0.06] text-text" : "text-muted hover:text-text"
             }`}
           >
             Team work
           </button>
           <button
+            type="button"
             onClick={() => setMode("live")}
-            className={`rounded px-2 py-1 text-[10.5px] ${
+            className={`min-h-[24px] rounded px-2 py-1 text-[10.5px] ${
               mode === "live" ? "bg-white/[0.06] text-text" : "text-muted hover:text-text"
             }`}
           >
             Live attempts
           </button>
         </div>
-        <span className="ml-auto flex items-center gap-2 text-[10px] text-muted">
-          <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-mono">
+        <div
+          className="ml-auto flex flex-wrap items-center gap-2 text-[10px] text-muted"
+          role="status"
+          aria-label="Orchestration live telemetry"
+        >
+          <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-muted-strong">
             <Icon name="pulse" size={10} />
             {capacity?.active_tasks ?? 0}/{capacity?.max_parallel ?? 2} slots
           </span>
           <span>{capacity?.team_size ?? 0} agents</span>
+          {telemetry.running > 0 && (
+            <span className="inline-flex items-center gap-1 rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 font-mono text-accent-text">
+              {telemetry.running} running
+            </span>
+          )}
+          {telemetry.merged > 0 && (
+            <span className="inline-flex items-center gap-1 rounded border border-success/30 bg-success-soft px-1.5 py-0.5 font-mono text-success">
+              {telemetry.merged} passed
+            </span>
+          )}
+          {telemetry.failed > 0 && (
+            <span className="inline-flex items-center gap-1 rounded border border-danger/30 bg-danger-soft px-1.5 py-0.5 font-mono text-danger">
+              {telemetry.failed} failed
+            </span>
+          )}
+          {telemetry.gatesTotal > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono ${
+                telemetry.failed > 0
+                  ? "border-danger/30 bg-danger-soft text-danger"
+                  : "border-success/30 bg-success-soft text-success"
+              }`}
+              title="Verification gate pass ratio"
+            >
+              <Icon name={telemetry.failed > 0 ? "warn" : "check"} size={10} />
+              {telemetry.gatesPassed}/{telemetry.gatesTotal} gates
+            </span>
+          )}
+          {telemetry.elapsed && (
+            <span className="inline-flex items-center gap-1 font-mono text-muted" title="Elapsed active run duration">
+              <Icon name="clock" size={10} />
+              {telemetry.elapsed}
+            </span>
+          )}
           {pending.length > 0 && (
             <span className="inline-flex items-center gap-1 rounded border border-warning/30 bg-warning-soft px-1.5 py-0.5 text-warning">
               <Icon name="bell" size={10} />
               {pending.length} approval{pending.length === 1 ? "" : "s"}
             </span>
           )}
-        </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono ${wsTone}`}
+            title={`WebSocket health: ${wsText}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${wsDot}`} aria-hidden="true" />
+            {wsText}
+          </span>
+        </div>
       </div>
 
       {mode === "live" ? (

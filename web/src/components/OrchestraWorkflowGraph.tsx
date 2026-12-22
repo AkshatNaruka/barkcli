@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -12,13 +12,22 @@ import {
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { QuietSelect } from "./QuietSelect";
-import type { AgentProfile, AssignmentRecommendation, PlanTask, ProductPlan } from "../lib/types";
+import type {
+  AgentProfile,
+  AssignmentRecommendation,
+  PlanTask,
+  ProductPlan,
+  Receipt,
+  RunGate,
+} from "../lib/types";
+import * as api from "../lib/api";
 import { OrchestraTaskNode, type OrchestraTaskNodeData } from "./orchestra/OrchestraTaskNode";
 import { OrchestraTerminalNode } from "./orchestra/OrchestraTerminalNode";
 import {
   WORKFLOW_END_ID,
   WORKFLOW_START_ID,
   buildWorkflowGraph,
+  computeTaskStages,
   type WorkflowTerminalLabel,
 } from "./orchestra/workflowLayout";
 import { TASK_STATUS_LABEL, taskDot, taskFill, taskTone } from "./orchestra/taskStatus";
@@ -63,12 +72,34 @@ export function OrchestraWorkflowGraph({
   onWhy: (task: PlanTask) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const stepButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const tasks = plan.tasks || [];
 
   useEffect(() => {
     if (!selectedId) return;
     if (!tasks.some((t) => t.id === selectedId)) setSelectedId(null);
   }, [tasks, selectedId]);
+
+  const stages = useMemo(() => computeTaskStages(tasks), [tasks]);
+
+  const orderedTasks = useMemo(() => {
+    return [...tasks].sort(
+      (a, b) =>
+        (stages.get(a.id) ?? 1) - (stages.get(b.id) ?? 1) ||
+        a.id.localeCompare(b.id),
+    );
+  }, [tasks, stages]);
+
+  const stageGroups = useMemo(() => {
+    const groups = new Map<number, PlanTask[]>();
+    for (const task of orderedTasks) {
+      const stage = stages.get(task.id) ?? 1;
+      const list = groups.get(stage) || [];
+      list.push(task);
+      groups.set(stage, list);
+    }
+    return Array.from(groups.entries()).sort((a, b) => a[0] - b[0]);
+  }, [orderedTasks, stages]);
 
   const merged = tasks.filter((t) => t.status === "merged").length;
   const review = tasks.filter((t) => t.status === "review").length;
@@ -98,13 +129,14 @@ export function OrchestraWorkflowGraph({
       if (n.type === "orchestraTerminal") return n;
       const task = (n.data as { task: PlanTask }).task;
       const agentName = task.agent_id ? profileById.get(task.agent_id)?.name : undefined;
+      const stage = stages.get(task.id) ?? 1;
       return {
         ...n,
         selected: n.id === selectedId,
-        data: { task, agentName, selected: n.id === selectedId } satisfies OrchestraTaskNodeData,
+        data: { task, agentName, selected: n.id === selectedId, stage } satisfies OrchestraTaskNodeData,
       } as Node;
     });
-  }, [base.nodes, profileById, selectedId]);
+  }, [base.nodes, profileById, selectedId, stages]);
 
   const edges = useMemo(() => {
     return base.edges.map((e): Edge => {
@@ -166,6 +198,43 @@ export function OrchestraWorkflowGraph({
     return <div className="rounded border border-border bg-surface/40 px-3 py-6 text-center text-[11px] text-muted">No tasks in this plan.</div>;
   }
 
+  const handleStepKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, taskId: string) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setSelectedId(null);
+      return;
+    }
+    if (
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    if (orderedTasks.length === 0) return;
+    const idx = orderedTasks.findIndex((t) => t.id === taskId);
+    if (idx === -1) return;
+    let nextIdx = idx;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIdx = (idx + 1) % orderedTasks.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIdx = (idx - 1 + orderedTasks.length) % orderedTasks.length;
+    } else if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = orderedTasks.length - 1;
+    }
+    event.preventDefault();
+    const nextTask = orderedTasks[nextIdx];
+    if (nextTask) {
+      setSelectedId(nextTask.id);
+      stepButtonRefs.current.get(nextTask.id)?.focus();
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <p className="sr-only">
@@ -176,6 +245,57 @@ export function OrchestraWorkflowGraph({
           )
           .join(" ")}
       </p>
+
+      {/* Accessible stage & step selector so operators can keyboard- or click-inspect any DAG node */}
+      <div
+        role="listbox"
+        aria-label="Execution stages and steps"
+        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/80 bg-surface/40 px-2.5 py-2"
+      >
+        {stageGroups.map(([stageNum, stageTasks], groupIdx) => (
+          <div key={stageNum} className="flex flex-wrap items-center gap-1.5">
+            {groupIdx > 0 && (
+              <span className="px-0.5 text-[10px] text-muted" aria-hidden="true">
+                →
+              </span>
+            )}
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted">
+              Stage {stageNum}
+            </span>
+            {stageTasks.map((task) => {
+              const isSelected = selectedId === task.id;
+              return (
+                <button
+                  key={task.id}
+                  ref={(el) => {
+                    if (el) stepButtonRefs.current.set(task.id, el);
+                    else stepButtonRefs.current.delete(task.id);
+                  }}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedId((id) => (id === task.id ? null : task.id))}
+                  onKeyDown={(event) => handleStepKeyDown(event, task.id)}
+                  className={`inline-flex min-h-[24px] items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${
+                    isSelected
+                      ? "border-accent/60 bg-accent-soft text-text"
+                      : "border-border bg-card/70 text-muted-strong hover:border-border-strong hover:text-text"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${taskDot(task.status)}`} aria-hidden="true" />
+                  <span className="max-w-[160px] truncate font-medium">{task.title}</span>
+                  <span className={`font-mono text-[9.5px] ${taskTone(task.status)}`}>
+                    {TASK_STATUS_LABEL[task.status]}
+                  </span>
+                  {task.estimate && (
+                    <span className="font-mono text-[9.5px] text-muted">{task.estimate}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
 
       <div className={`grid gap-2 ${selectedTask ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "grid-cols-1"}`}>
         <div
@@ -230,11 +350,14 @@ export function OrchestraWorkflowGraph({
           <TaskDetailsPanel
             planId={plan.id}
             task={selectedTask}
+            allTasks={tasks}
+            stage={stages.get(selectedTask.id) ?? 1}
             profiles={profiles}
             profileById={profileById}
             busy={busy}
             whyTask={whyTask}
             recommendations={recommendations}
+            onSelectTask={(taskId) => setSelectedId(taskId)}
             onRetry={onRetry}
             onMerge={onMerge}
             onReject={onReject}
@@ -247,7 +370,8 @@ export function OrchestraWorkflowGraph({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[9.5px] text-muted">
         <span className="font-mono">
-          {tasks.length} step{tasks.length === 1 ? "" : "s"} · {base.edges.length} link
+          {stageGroups.length} {stageGroups.length === 1 ? "stage" : "stages"} · {tasks.length} step
+          {tasks.length === 1 ? "" : "s"} · {base.edges.length} link
           {base.edges.length === 1 ? "" : "s"}
         </span>
         <span className="h-3 w-px bg-border" />
@@ -279,11 +403,14 @@ export function OrchestraWorkflowGraph({
 function TaskDetailsPanel({
   planId,
   task,
+  allTasks,
+  stage,
   profiles,
   profileById,
   busy,
   whyTask,
   recommendations,
+  onSelectTask,
   onRetry,
   onMerge,
   onReject,
@@ -293,11 +420,14 @@ function TaskDetailsPanel({
 }: {
   planId: string;
   task: PlanTask;
+  allTasks: PlanTask[];
+  stage: number;
   profiles: AgentProfile[];
   profileById: Map<string, AgentProfile>;
   busy: string | null;
   whyTask: string | null;
   recommendations: Record<string, AssignmentRecommendation[]>;
+  onSelectTask: (taskId: string) => void;
   onRetry: (task: PlanTask) => Promise<void>;
   onMerge: (task: PlanTask) => Promise<void>;
   onReject: (task: PlanTask) => Promise<void>;
@@ -314,37 +444,193 @@ function TaskDetailsPanel({
     busy?.startsWith(`reject:${planId}:${task.id}`) ||
     busy?.startsWith(`assign:${planId}:${task.id}`);
 
+  const parentTasks = useMemo(
+    () => (task.depends_on || []).map((depId) => allTasks.find((t) => t.id === depId)).filter((t): t is PlanTask => Boolean(t)),
+    [task.depends_on, allTasks],
+  );
+  const childTasks = useMemo(
+    () => allTasks.filter((t) => (t.depends_on || []).includes(task.id)),
+    [task.id, allTasks],
+  );
+
+  const [runGate, setRunGate] = useState<RunGate | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setRunGate(null);
+    setReceipt(null);
+    let getGate: typeof api.fetchRunGate | undefined;
+    let getReceipt: typeof api.fetchReceipt | undefined;
+    try {
+      if (task.run_id && typeof api.fetchRunGate === "function") getGate = api.fetchRunGate;
+    } catch {}
+    try {
+      if (task.card_id && typeof api.fetchReceipt === "function") getReceipt = api.fetchReceipt;
+    } catch {}
+    if (!getGate && !getReceipt) {
+      setLoadingEvidence(false);
+      return;
+    }
+    setLoadingEvidence(true);
+    Promise.all([
+      getGate ? Promise.resolve(getGate(task.run_id!)).catch(() => null) : Promise.resolve(null),
+      getReceipt ? Promise.resolve(getReceipt(task.card_id!)).catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([gateRes, receiptRes]) => {
+        if (cancelled) return;
+        setRunGate(gateRes);
+        setReceipt(receiptRes);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEvidence(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [task.id, task.run_id, task.card_id]);
+
+  const gateLogPreview = runGate?.log
+    ? runGate.log.trim().split("\n").slice(-6).join("\n")
+    : null;
+
   return (
-    <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-card/60 p-3">
+    <div
+      role="region"
+      aria-label={`Step details: ${task.title}`}
+      className="min-h-0 overflow-y-auto rounded-lg border border-border bg-card/60 p-3"
+    >
       <div className="flex items-start gap-2">
         <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${taskDot(task.status)}`} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h4 className="text-[12.5px] font-medium leading-snug text-text">{task.title}</h4>
-            <IconButton label="Close details" onClick={onClose} className="shrink-0 rounded p-0.5 text-muted hover:bg-white/[0.05] hover:text-text"><Icon name="x" size={12} /></IconButton>
+            <IconButton
+              label="Close details"
+              onClick={onClose}
+              className="shrink-0 min-h-[24px] min-w-[24px] rounded p-1 text-muted hover:bg-white/[0.05] hover:text-text"
+            >
+              <Icon name="x" size={12} />
+            </IconButton>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-muted">Stage {stage}</span>
             <span className="rounded bg-white/[0.04] px-1.5 py-0.5 text-muted-strong">{task.role}</span>
             <span className={taskTone(task.status)}>{TASK_STATUS_LABEL[task.status]}</span>
             {task.gate_passed && <span className="text-success">gate passed</span>}
+            {task.estimate && <span className="font-mono text-muted">{task.estimate}</span>}
             <span className="font-mono text-muted">#{task.id}</span>
           </div>
         </div>
       </div>
 
       {task.description && <p className="mt-2 text-[11px] leading-relaxed text-muted-strong">{task.description}</p>}
-      <dl className="mt-2 space-y-1 text-[10px]">
-        <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Agent</dt><dd className="text-text">{agent?.name || task.agent_id || "Unassigned"}</dd></div>
-        {task.depends_on.length > 0 && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">After</dt><dd className="font-mono text-muted-strong">{task.depends_on.join(", ")}</dd></div>}
-        {task.branch && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Branch</dt><dd className="truncate font-mono text-muted-strong" title={task.branch}>{task.branch}</dd></div>}
-        {task.worktree && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Worktree</dt><dd className="truncate font-mono text-muted-strong" title={task.worktree}>{task.worktree}</dd></div>}
-        {task.run_id && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Run</dt><dd className="font-mono text-muted-strong">{task.run_id}</dd></div>}
+      <dl className="mt-2 space-y-1.5 text-[10px]">
+        <div className="flex gap-2">
+          <dt className="w-20 shrink-0 text-muted">Agent</dt>
+          <dd className="text-text">{agent?.name || task.agent_id || "Unassigned"}</dd>
+        </div>
+        {parentTasks.length > 0 && (
+          <div className="flex items-start gap-2">
+            <dt className="w-20 shrink-0 pt-0.5 text-muted">Depends on</dt>
+            <dd className="flex flex-wrap gap-1">
+              {parentTasks.map((parent) => (
+                <button
+                  key={parent.id}
+                  type="button"
+                  onClick={() => onSelectTask(parent.id)}
+                  className="inline-flex min-h-[24px] items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[9.5px] text-muted-strong hover:border-border-strong hover:text-text"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${taskDot(parent.status)}`} aria-hidden="true" />
+                  {parent.title}
+                </button>
+              ))}
+            </dd>
+          </div>
+        )}
+        {childTasks.length > 0 && (
+          <div className="flex items-start gap-2">
+            <dt className="w-20 shrink-0 pt-0.5 text-muted">Unlocks</dt>
+            <dd className="flex flex-wrap gap-1">
+              {childTasks.map((child) => (
+                <button
+                  key={child.id}
+                  type="button"
+                  onClick={() => onSelectTask(child.id)}
+                  className="inline-flex min-h-[24px] items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[9.5px] text-muted-strong hover:border-border-strong hover:text-text"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${taskDot(child.status)}`} aria-hidden="true" />
+                  {child.title}
+                </button>
+              ))}
+            </dd>
+          </div>
+        )}
+        {task.branch && (
+          <div className="flex gap-2">
+            <dt className="w-20 shrink-0 text-muted">Branch</dt>
+            <dd className="truncate font-mono text-muted-strong" title={task.branch}>{task.branch}</dd>
+          </div>
+        )}
+        {task.worktree && (
+          <div className="flex gap-2">
+            <dt className="w-20 shrink-0 text-muted">Worktree</dt>
+            <dd className="truncate font-mono text-muted-strong" title={task.worktree}>{task.worktree}</dd>
+          </div>
+        )}
+        {task.run_id && (
+          <div className="flex gap-2">
+            <dt className="w-20 shrink-0 text-muted">Run</dt>
+            <dd className="font-mono text-muted-strong">{task.run_id}</dd>
+          </div>
+        )}
       </dl>
 
       {task.error && (
         <div className="mt-2 rounded border border-danger/25 bg-danger-soft px-2 py-1.5 text-[10px] text-danger">
-          <div className="font-medium">Problem</div>
+          <div className="font-medium">Failure reason</div>
           <div className="mt-0.5 break-words">{task.error}</div>
+        </div>
+      )}
+
+      {(loadingEvidence || runGate || receipt) && (
+        <div className="mt-2 rounded border border-border bg-surface/50 px-2 py-1.5 text-[10px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="uppercase tracking-[0.1em] text-muted">Logs & receipt</span>
+            {loadingEvidence && <span className="font-mono text-muted">loading…</span>}
+          </div>
+          {runGate?.gate && (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+              <span className={runGate.gate.passed ? "text-success" : "text-danger"}>
+                {runGate.gate.passed ? "Gate passed" : "Gate failed"}
+              </span>
+              {runGate.gate.command && (
+                <span className="truncate text-muted-strong">{runGate.gate.command}</span>
+              )}
+              {typeof runGate.gate.verification?.exit_code === "number" && (
+                <span className="text-muted">exit {runGate.gate.verification.exit_code}</span>
+              )}
+            </div>
+          )}
+          {runGate?.gate?.summary && (
+            <div className="mt-1 text-[9.5px] text-muted-strong">{runGate.gate.summary}</div>
+          )}
+          {gateLogPreview && (
+            <pre className="mt-1 max-h-24 overflow-auto rounded bg-bg/70 p-1.5 font-mono text-[9.5px] leading-relaxed text-muted-strong">
+              {gateLogPreview}
+            </pre>
+          )}
+          {receipt && (
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-1 font-mono text-[9.5px] text-muted">
+              <span className="truncate text-muted-strong" title={receipt.content_hash}>
+                Receipt {receipt.id.slice(0, 12)}
+              </span>
+              <span className={receipt.gate?.passed ? "text-success" : "text-danger"}>
+                {receipt.gate?.passed ? "verified" : "unverified"} · {receipt.confidence?.level || "low"}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -361,21 +647,21 @@ function TaskDetailsPanel({
             aria-label={`Manual assignment for ${task.title}`}
             value={task.agent_id || ""}
             onChange={(e) => { if (e.target.value) void onAssign(task, e.target.value); }}
-            className="max-w-[140px] rounded border border-border bg-surface px-1.5 py-1 text-[10px] text-muted outline-none focus:border-accent"
+            className="min-h-[24px] max-w-[140px] rounded border border-border bg-surface px-1.5 py-1 text-[10px] text-muted outline-none focus:border-accent"
             title="Manual assignment"
           >
             <option value="">Auto assign</option>
             {candidates.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
           </QuietSelect>
         )}
-        <button type="button" onClick={() => onWhy(task)} className="rounded border border-border bg-surface px-2 py-1 text-[10px] text-muted hover:bg-white/[0.04] hover:text-text">Why</button>
+        <button type="button" onClick={() => onWhy(task)} className="min-h-[24px] rounded border border-border bg-surface px-2 py-1 text-[10px] text-muted hover:bg-white/[0.04] hover:text-text">Why</button>
         {(task.status === "failed" || task.status === "blocked") && (
-          <button type="button" onClick={() => void onRetry(task)} disabled={actionBusy} className="rounded border border-border bg-surface px-2 py-1 text-[10px] text-text hover:bg-white/[0.04] disabled:opacity-50">Retry</button>
+          <button type="button" onClick={() => void onRetry(task)} disabled={actionBusy} className="min-h-[24px] rounded border border-border bg-surface px-2 py-1 text-[10px] text-text hover:bg-white/[0.04] disabled:opacity-50">Retry</button>
         )}
         {task.status === "review" && (
           <>
-            <button type="button" onClick={() => void onMerge(task)} disabled={actionBusy || !task.run_id} className="rounded bg-success/90 px-2 py-1 text-[10px] font-medium text-white hover:bg-success disabled:opacity-50">Merge</button>
-            <button type="button" onClick={() => void onReject(task)} disabled={actionBusy || !task.run_id} className="rounded border border-border px-2 py-1 text-[10px] text-muted hover:border-danger/30 hover:text-danger disabled:opacity-50">Reject</button>
+            <button type="button" onClick={() => void onMerge(task)} disabled={actionBusy || !task.run_id} className="min-h-[24px] rounded bg-success/90 px-2 py-1 text-[10px] font-medium text-white hover:bg-success disabled:opacity-50">Merge</button>
+            <button type="button" onClick={() => void onReject(task)} disabled={actionBusy || !task.run_id} className="min-h-[24px] rounded border border-border px-2 py-1 text-[10px] text-muted hover:border-danger/30 hover:text-danger disabled:opacity-50">Reject</button>
           </>
         )}
       </div>

@@ -9,6 +9,7 @@ export interface OrchestraTaskNodeData {
   task: PlanTask;
   agentName?: string;
   selected?: boolean;
+  stage?: number;
 }
 
 export const OrchestraTaskNode = memo(function OrchestraTaskNode(
@@ -18,6 +19,7 @@ export const OrchestraTaskNode = memo(function OrchestraTaskNode(
   const task = data.task;
   const fill = taskFill(task.status);
   const hasProblem = task.status === "failed" || task.status === "blocked" || !!task.error;
+  const depCount = task.depends_on?.length || 0;
   return (
     <div
       className="relative rounded-xl bg-card text-left"
@@ -38,20 +40,39 @@ export const OrchestraTaskNode = memo(function OrchestraTaskNode(
         <div className="flex items-start gap-2">
           <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${taskDot(task.status)}`} />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-medium leading-snug text-text">{task.title}</div>
+            <div className="flex items-center gap-1.5">
+              <div className="min-w-0 flex-1 truncate text-[12px] font-medium leading-snug text-text">
+                {task.title}
+              </div>
+              {typeof data.stage === "number" && (
+                <span className="shrink-0 rounded bg-surface px-1 py-px font-mono text-[9px] text-muted">
+                  S{data.stage}
+                </span>
+              )}
+            </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[9.5px] text-muted">
               <span className="rounded bg-white/[0.04] px-1 py-px text-muted-strong">{task.role}</span>
-              <span style={{ color: fill === "var(--border-strong)" ? undefined : fill }} className={fill === "var(--border-strong)" ? "text-muted" : ""}>
+              <span
+                style={{ color: fill === "var(--border-strong)" ? undefined : fill }}
+                className={fill === "var(--border-strong)" ? "text-muted" : ""}
+              >
                 {TASK_STATUS_LABEL[task.status]}
               </span>
-              {task.gate_passed && <span className="text-success">gate</span>}
+              {task.gate_passed && <span className="text-success">gate passed</span>}
+              {hasProblem && <span className="text-danger">needs fix</span>}
+              {task.estimate && <span className="font-mono text-muted">{task.estimate}</span>}
             </div>
           </div>
         </div>
         <div className="mt-1.5 flex items-center gap-1.5 text-[9.5px] text-muted">
           <span className="truncate">{data.agentName || task.agent_id || "unassigned"}</span>
+          {depCount > 0 && (
+            <span className="shrink-0 font-mono text-[9px] text-muted">
+              · {depCount} {depCount === 1 ? "dep" : "deps"}
+            </span>
+          )}
           {task.branch && (
-            <span className="ml-auto inline-flex items-center gap-0.5 truncate font-mono text-[9px] text-muted/80" title={task.branch}>
+            <span className="ml-auto inline-flex items-center gap-0.5 truncate font-mono text-[9px] text-muted" title={task.branch}>
               <Icon name="branch" size={9} />
               {task.branch.length > 18 ? `…${task.branch.slice(-16)}` : task.branch}
             </span>

@@ -712,6 +712,9 @@ function teardownWs(): void {
   }
 }
 
+import { getWsHealth, setWsHealth, subscribeWsHealth, type WsHealth } from "./wsHealth";
+export { getWsHealth, subscribeWsHealth, type WsHealth };
+
 function ensureWsConnected(): void {
   if (wsListeners.size === 0 || ws !== null) return;
   if (wsReconnectTimer !== null) {
@@ -719,9 +722,14 @@ function ensureWsConnected(): void {
     wsReconnectTimer = null;
   }
   const proto = location.protocol === "https:" ? "wss" : "ws";
+  setWsHealth(getWsHealth() === "reconnecting" ? "reconnecting" : "connecting");
   try {
     const socket = new WebSocket(`${proto}://${location.host}/ws`);
     ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket) return;
+      setWsHealth("connected");
+    };
     socket.onmessage = (e) => {
       if (ws !== socket) return;
       try {
@@ -742,17 +750,29 @@ function ensureWsConnected(): void {
         }
       } catch {}
     };
+    socket.onerror = () => {
+      if (ws === socket) {
+        setWsHealth("reconnecting");
+      }
+    };
     socket.onclose = () => {
       if (ws === socket) {
         ws = null;
       }
-      if (wsListeners.size === 0 || wsReconnectTimer !== null) return;
+      if (wsListeners.size === 0) {
+        setWsHealth("disconnected");
+        return;
+      }
+      setWsHealth("reconnecting");
+      if (wsReconnectTimer !== null) return;
       wsReconnectTimer = setTimeout(() => {
         wsReconnectTimer = null;
         ensureWsConnected();
       }, 3000);
     };
-  } catch {}
+  } catch {
+    setWsHealth("disconnected");
+  }
 }
 
 export function connectWs(onReload: (version: number) => void): () => void {

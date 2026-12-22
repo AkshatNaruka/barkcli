@@ -81,4 +81,49 @@ describe("ExecutionTimeline", () => {
     const { container } = render(<ExecutionTimeline trace={emptyTrace} />);
     expect(container.firstChild).toBeNull();
   });
+
+  it("supports keyboard navigation across spans and Escape to clear details", () => {
+    render(<ExecutionTimeline trace={sampleTrace} />);
+    fireEvent.click(screen.getByText(/Execution trace/i));
+
+    const firstSpan = screen.getByTitle(/Context Intake/);
+    firstSpan.focus();
+    fireEvent.keyDown(firstSpan, { key: "ArrowRight" });
+
+    expect(screen.getByRole("region", { name: /Selected execution span details/i })).toBeInTheDocument();
+    expect(screen.getByText(/Planning OAuth implementation/)).toBeInTheDocument();
+
+    const secondSpan = screen.getByTitle(/Claude Code Thinking/);
+    fireEvent.keyDown(secondSpan, { key: "End" });
+    expect(screen.getByText(/14 passed, 0 failed/)).toBeInTheDocument();
+
+    const gateSpan = screen.getByTitle(/Acceptance Gate: cargo test/);
+    fireEvent.keyDown(gateSpan, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: /Selected execution span details/i })).not.toBeInTheDocument();
+  });
+
+  it("surfaces failed span counts and failure details clearly", () => {
+    const failedTrace: RunTrace = {
+      run_id: "run-fail-1",
+      total_duration_ms: 4000,
+      spans: [
+        {
+          id: "s1",
+          phase: "gate",
+          label: "Acceptance Gate: npm test",
+          detail: "2 tests failed in auth.test.ts",
+          start_ms: 0,
+          duration_ms: 4000,
+          status: "failed",
+        },
+      ],
+    };
+    render(<ExecutionTimeline trace={failedTrace} />);
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Execution trace/i));
+    fireEvent.click(screen.getByTitle(/Acceptance Gate: npm test/));
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText(/2 tests failed in auth\.test\.ts/)).toBeInTheDocument();
+  });
 });
