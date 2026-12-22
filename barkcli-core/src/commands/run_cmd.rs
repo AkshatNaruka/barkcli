@@ -105,6 +105,8 @@ pub struct RunOptions {
     pub dry_run: bool,
     /// Emit the final report as JSON.
     pub json: bool,
+    /// Explicitly trust `.board/config.json` lifecycle hooks for this run.
+    pub trust_hooks: bool,
 }
 
 impl Default for RunOptions {
@@ -126,6 +128,7 @@ impl Default for RunOptions {
             max_agents: 1,
             dry_run: false,
             json: false,
+            trust_hooks: false,
         }
     }
 }
@@ -216,6 +219,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             "--no-spec" => opts.no_spec = true,
             "--dry-run" => opts.dry_run = true,
             "--json" => opts.json = true,
+            "--trust-hooks" => opts.trust_hooks = true,
             "--board" | "-b" => {
                 i += 1;
                 opts.board = Some(
@@ -375,6 +379,19 @@ pub fn run(opts: RunOptions) -> Result<RunReport> {
         .unwrap_or_default();
     let guard_settings = config.guard.clone();
     let receipt_settings = config.receipts.clone();
+
+    if !config.harness.hooks.is_empty() {
+        let project_root = find_project_root()?;
+        let trusted = opts.trust_hooks || lifecycle::hooks_trusted(&project_root, &config.harness.hooks);
+        if !trusted {
+            anyhow::bail!(
+                "refusing to run {} untrusted lifecycle hook(s) from .board/config.json. \
+                 Inspect `.board/config.json` and run `barkcli hooks trust`, pass `--trust-hooks`, \
+                 or set `BARKCLI_TRUST_HOOKS=1` to allow them.",
+                config.harness.hooks.len()
+            );
+        }
+    }
 
     let (card_id, classification) = if let Some(ref cid) = opts.card_id {
         let card = find_card(&board_name, cid)?;
@@ -995,13 +1012,16 @@ fn dispatch_next(
         attempt_no,
     );
 
+    let hooks_trusted = opts.trust_hooks || lifecycle::hooks_trusted(&project_root, &harness.hooks);
+
     // ── project hooks: attempt.start ──
-    lifecycle::run_event(
+    lifecycle::run_event_checked(
         &harness.hooks,
         "attempt.start",
         &hook_ctx,
         &wt_path,
         Some(&hook_log),
+        hooks_trusted,
     )
     .announce();
 
@@ -1084,12 +1104,13 @@ fn dispatch_next(
     let stream = stream_for(injected.is_some(), backend);
 
     // ── project hooks: pre_spawn (a veto stops the backend before it runs) ──
-    let pre_spawn = lifecycle::run_event(
+    let pre_spawn = lifecycle::run_event_checked(
         &harness.hooks,
         "pre_spawn",
         &hook_ctx,
         &wt_path,
         Some(&hook_log),
+        hooks_trusted,
     );
     pre_spawn.announce();
     if let Some(reason) = pre_spawn.blocked {
@@ -1197,6 +1218,7 @@ fn dispatch_next(
                 &base_commit,
                 session,
                 hooks,
+                hooks_trusted,
                 record_inner,
                 tx_inner,
             )
@@ -1253,6 +1275,7 @@ fn run_attempt(
     base_commit: &str,
     mut session: Session,
     hooks: Vec<crate::models::config::HarnessHook>,
+    hooks_trusted: bool,
     record: Option<AttemptRecord>,
     tx: mpsc::Sender<WMsg>,
 ) -> WMsg {
@@ -1313,7 +1336,7 @@ fn run_attempt(
     }
 
     // ── project hooks: post_agent (the backend has exited) ──
-    let post_agent = lifecycle::run_event(
+    let post_agent = lifecycle::run_event_checked(
         &hooks,
         "post_agent",
         &HookContext {
@@ -1324,6 +1347,7 @@ fn run_attempt(
         },
         wt_path,
         Some(&hook_log),
+        hooks_trusted,
     );
     post_agent.announce();
     let post_agent_veto = post_agent.blocked.clone();
@@ -1401,7 +1425,7 @@ fn run_attempt(
     let branch_wt = session.branch.clone().unwrap_or_default();
 
     // ── project hooks: post_gate (a veto fails the attempt) ──
-    let post_gate = lifecycle::run_event(
+    let post_gate = lifecycle::run_event_checked(
         &hooks,
         "post_gate",
         &HookContext {
@@ -1413,6 +1437,7 @@ fn run_attempt(
         },
         wt_path,
         Some(&hook_log),
+        hooks_trusted,
     );
     post_gate.announce();
     if let Some(reason) = &post_gate.blocked {
@@ -1449,7 +1474,7 @@ fn run_attempt(
     }
 
     // ── project hooks: attempt.end ──
-    lifecycle::run_event(
+    lifecycle::run_event_checked(
         &hooks,
         "attempt.end",
         &HookContext {
@@ -1467,6 +1492,7 @@ fn run_attempt(
         },
         wt_path,
         Some(&hook_log),
+        hooks_trusted,
     )
     .announce();
 
@@ -1827,7 +1853,8 @@ fn handle_done(
         let hook_log = sessions_dir()
             .ok()
             .map(|dir| dir.join(&session.id).join("hooks.jsonl"));
-        let pre_merge = lifecycle::run_event(
+        let hooks_trusted = opts.trust_hooks || lifecycle::hooks_trusted(&root, &harness.hooks);
+        let pre_merge = lifecycle::run_event_checked(
             &harness.hooks,
             "pre_merge",
             &HookContext {
@@ -1848,6 +1875,7 @@ fn handle_done(
             },
             &merge_cwd,
             hook_log.as_deref(),
+            hooks_trusted,
         );
         pre_merge.announce();
         if let Some(reason) = pre_merge.blocked {

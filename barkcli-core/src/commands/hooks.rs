@@ -107,6 +107,33 @@ pub fn run_status() -> Result<()> {
     Ok(())
 }
 
+/// `barkcli hooks trust` — trust the current project's `.board/config.json` lifecycle hooks.
+pub fn run_trust() -> Result<()> {
+    let board_dir = find_board_dir()?;
+    let root = project_root()?;
+    let config = crate::storage::config_store::read_config(&board_dir)?;
+    let trust = crate::harness::lifecycle::trust_file()
+        .ok_or_else(|| anyhow::anyhow!("no home directory for the hooks trust file"))?;
+    crate::harness::lifecycle::trust_hooks_at(&trust, &root, &config.harness.hooks)?;
+    println!(
+        "{} trusted {} lifecycle hook(s) for {}",
+        style::ok("✔"),
+        config.harness.hooks.len(),
+        root.display()
+    );
+    Ok(())
+}
+
+/// `barkcli hooks untrust` — revoke trust for the current project's `.board/config.json` hooks.
+pub fn run_untrust() -> Result<()> {
+    let root = project_root()?;
+    let trust = crate::harness::lifecycle::trust_file()
+        .ok_or_else(|| anyhow::anyhow!("no home directory for the hooks trust file"))?;
+    crate::harness::lifecycle::untrust_hooks_at(&trust, &root)?;
+    println!("{} revoked lifecycle hook trust for {}", style::ok("✔"), root.display());
+    Ok(())
+}
+
 /// Check if the post-commit hook contains spec sync logic.
 fn git_hook_contains_spec_sync(root: &Path) -> Result<bool> {
     let hook_path = root.join(".git/hooks/post-commit");

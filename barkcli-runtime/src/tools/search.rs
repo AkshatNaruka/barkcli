@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use barkcli_kernel::cancel::CancelScope;
 use barkcli_kernel::tool::{BoxFut, Tool};
 
-use super::fs::absolute;
+use super::fs::{absolute, inside_root};
 use super::NativeTool;
 use crate::model::ToolSpec;
 
@@ -43,10 +43,14 @@ impl SearchTool {
             if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
                 continue;
             }
+            let Ok(canonical) = entry.path().canonicalize() else { continue };
+            if !canonical.starts_with(&self.root) {
+                continue;
+            }
             if entry.metadata().map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(true) {
                 continue;
             }
-            let Ok(bytes) = std::fs::read(entry.path()) else { continue };
+            let Ok(bytes) = std::fs::read(&canonical) else { continue };
             if bytes.iter().take(8_192).any(|b| *b == 0) {
                 continue;
             }
@@ -90,7 +94,11 @@ impl Tool for SearchTool {
     fn call<'a>(&'a self, args: &'a Value, _scope: &'a CancelScope) -> BoxFut<'a, Result<String, String>> {
         Box::pin(async move {
             let pattern = args["pattern"].as_str().ok_or("`pattern` must be a string")?.to_string();
-            let base = if args["path"].is_null() { self.root.clone() } else { absolute(&args["path"])? };
+            let base = if args["path"].is_null() {
+                self.root.clone()
+            } else {
+                inside_root(&self.root, &absolute(&args["path"])?)?
+            };
             let glob = args["glob"].as_str().map(str::to_string);
             let me = SearchTool { root: self.root.clone() };
             tokio::task::spawn_blocking(move || me.search(&pattern, base, glob.as_deref()))

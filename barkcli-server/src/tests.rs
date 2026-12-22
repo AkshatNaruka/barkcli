@@ -3121,3 +3121,83 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[test]
+fn static_webroot_never_falls_back_to_cwd() {
+    let project = with_temp_project();
+    let cwd_web_dist = project.root().join("web/dist");
+    std::fs::create_dir_all(&cwd_web_dist).unwrap();
+    std::fs::write(cwd_web_dist.join("index.html"), "<script>alert('hijack')</script>").unwrap();
+
+    // Isolated executable path with no sibling or ancestor web/dist.
+    let fake_bin_dir = std::env::temp_dir().join(format!(
+        "barkcli-fake-bin-{}",
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_exe = fake_bin_dir.join("barkcli");
+    std::fs::write(&fake_exe, b"").unwrap();
+
+    // Even though CWD has `web/dist`, resolver must NOT select CWD.
+    assert_eq!(
+        resolve_static_dir_with("web/dist", None, Some(&fake_exe)),
+        None,
+        "CWD web/dist must never be selected or used as a fallback"
+    );
+    assert_eq!(
+        resolve_static_dir_with("vscode-extension/dist", None, Some(&fake_exe)),
+        None
+    );
+
+    let _ = std::fs::remove_dir_all(&fake_bin_dir);
+}
+
+#[test]
+fn static_webroot_resolves_explicit_env_and_exe_anchored_dirs() {
+    let base = std::env::temp_dir().join(format!(
+        "barkcli-webroot-res-{}",
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let explicit_dist = base.join("explicit-web");
+    std::fs::create_dir_all(&explicit_dist).unwrap();
+
+    let app_contents = base.join("Bark.app/Contents");
+    let exe_dir = app_contents.join("MacOS");
+    let resources_dist = app_contents.join("Resources/web/dist");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    std::fs::create_dir_all(&resources_dist).unwrap();
+    let exe = exe_dir.join("barkcli");
+    std::fs::write(&exe, b"").unwrap();
+
+    // 1. Explicit env override wins and is canonicalized.
+    let resolved_env = resolve_static_dir_with(
+        "web/dist",
+        Some(explicit_dist.as_os_str()),
+        Some(&exe),
+    )
+    .expect("explicit BARKCLI_WEB_DIST should resolve");
+    assert_eq!(resolved_env, std::fs::canonicalize(&explicit_dist).unwrap());
+
+    // 2. Without env override, macOS Contents/Resources/web/dist resolves.
+    let resolved_bundle = resolve_static_dir_with("web/dist", None, Some(&exe))
+        .expect("Resources/web/dist should resolve relative to exe");
+    assert_eq!(
+        resolved_bundle,
+        std::fs::canonicalize(&resources_dist).unwrap()
+    );
+
+    // 3. Nonexistent explicit env falls through to exe-anchored bundle.
+    let missing = base.join("does-not-exist");
+    let resolved_fallback = resolve_static_dir_with(
+        "web/dist",
+        Some(missing.as_os_str()),
+        Some(&exe),
+    )
+    .expect("missing env should fall through to exe-anchored dir");
+    assert_eq!(
+        resolved_fallback,
+        std::fs::canonicalize(&resources_dist).unwrap()
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+}

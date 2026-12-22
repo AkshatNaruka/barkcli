@@ -110,7 +110,7 @@ impl Tool for ReadTool {
     }
     fn call<'a>(&'a self, args: &'a Value, _scope: &'a CancelScope) -> BoxFut<'a, Result<String, String>> {
         Box::pin(async move {
-            let path = absolute(&args["path"])?;
+            let path = inside_root(&self.root, &absolute(&args["path"])?)?;
             let bytes = tokio::fs::read(&path).await.map_err(|e| format!("cannot read {}: {e}", path.display()))?;
             if bytes.iter().take(8_192).any(|b| *b == 0) {
                 return Err(format!("{} looks binary; inspect it with bash (e.g. `file`, `xxd | head`)", path.display()));
@@ -118,7 +118,6 @@ impl Tool for ReadTool {
             let text = String::from_utf8_lossy(&bytes);
             let offset = args["offset"].as_u64().unwrap_or(1) as usize;
             let limit = args["limit"].as_u64().unwrap_or(DEFAULT_LIMIT as u64) as usize;
-            let _ = &self.root;
             Ok(window(&text, offset, limit, &path.display().to_string()))
         })
     }
@@ -128,7 +127,7 @@ impl NativeTool for ReadTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read".into(),
-            description: "Read a text file window with line numbers. Absolute paths only. Defaults to 100 lines from offset 1; page with offset/limit.".into(),
+            description: "Read a text file window inside the workspace with line numbers. Absolute paths only. Defaults to 100 lines from offset 1; page with offset/limit.".into(),
             input_schema: json!({"type":"object","properties":{
                 "path":{"type":"string","description":"Absolute file path"},
                 "offset":{"type":"integer","minimum":1,"description":"1-based first line"},
