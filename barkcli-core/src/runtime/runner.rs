@@ -347,6 +347,7 @@ impl RunService {
             }
         };
         let context_manifest_id = context_pack.as_ref().map(|pack| pack.id.clone());
+        let context_hash = context_pack.as_ref().map(|pack| pack.context_hash.clone());
 
         let start = StartRun {
             run_id: run_id.clone(),
@@ -378,6 +379,7 @@ impl RunService {
             run.add_parent(parent)?;
         }
         run.context_manifest_id = context_manifest_id;
+        run.context_hash = context_hash;
         run.worktree = Some(worktree.to_string_lossy().to_string());
         run.branch = Some(branch.clone());
         run.base_sha = Some(base_sha.clone());
@@ -1374,14 +1376,29 @@ fn tail(text: &str, lines: usize) -> String {
 }
 
 fn gate_evidence_from_summary(summary: &GateSummary) -> GateEvidence {
+    let skipped = !summary
+        .command
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    let passed = !skipped && summary.verified();
+    let exit_code = summary.verification.as_ref().and_then(|v| v.exit_code);
+    let outcome = if skipped {
+        Some("skipped".to_string())
+    } else if passed {
+        Some("passed".to_string())
+    } else {
+        Some("failed".to_string())
+    };
     GateEvidence {
         command: summary.command.clone(),
-        passed: summary.verified(),
-        skipped: !summary.command.as_deref().is_some_and(|value| !value.trim().is_empty()),
+        passed,
+        skipped,
         duration_ms: None,
         log_path: summary.log_path.clone(),
         tail: None,
         finished_at: Some(summary.finished_at),
+        exit_code,
+        outcome,
     }
 }
 
@@ -1417,6 +1434,8 @@ fn write_merge_receipt(
         task_id: None,
         run_id: Some(run.id.clone()),
         thread_id: Some(run.thread_id.clone()),
+        context_hash: run.context_hash.clone(),
+        context_manifest_id: run.context_manifest_id.clone(),
         agent: AgentEvidence {
             provider: run.provider.clone(),
             model: run.model.clone(),

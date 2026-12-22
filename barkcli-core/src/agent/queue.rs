@@ -543,22 +543,30 @@ pub fn populate_context_files(card_id: &str, board_name: &str) -> Vec<FileContex
         None => return Vec::new(),
     };
 
-    card_ctx
+    let mut files: Vec<FileContext> = card_ctx
         .files
         .iter()
-        .map(|f| FileContext {
-            path: f.path.clone(),
-            content: std::fs::read_to_string(&f.path).ok(),
-            symbols: f.symbols.clone(),
-            call_graph: None,
-            test_coverage: card_ctx
-                .test_coverage
-                .as_ref()
-                .map(|tc| {
-                    serde_json::to_string(tc).unwrap_or_default()
-                }),
+        .map(|f| {
+            let mut symbols = f.symbols.clone();
+            symbols.sort();
+            symbols.dedup();
+            FileContext {
+                path: f.path.replace('\\', "/"),
+                content: std::fs::read_to_string(&f.path)
+                    .ok()
+                    .map(|c| crate::context::normalize_line_endings(&c)),
+                symbols,
+                call_graph: None,
+                test_coverage: card_ctx
+                    .test_coverage
+                    .as_ref()
+                    .map(|tc| serde_json::to_string(tc).unwrap_or_default()),
+            }
         })
-        .collect()
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    files
 }
 
 /// Create a new task request

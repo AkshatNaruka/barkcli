@@ -46,10 +46,44 @@ pub struct ManifestFile {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ContextExclusion {
     pub path: String,
     pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TruncatedEntry {
+    pub id: String,
+    pub original_tokens: usize,
+    pub included_tokens: usize,
+    pub original_bytes: usize,
+    pub included_bytes: usize,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OmittedEntry {
+    pub id: String,
+    pub original_tokens: usize,
+    pub original_bytes: usize,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TruncationMetadata {
+    pub budget_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_bytes: Option<usize>,
+    pub used_tokens: usize,
+    pub used_bytes: usize,
+    pub truncated: bool,
+    #[serde(default)]
+    pub included_sections: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub truncated_sections: Vec<TruncatedEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omitted_sections: Vec<OmittedEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,8 +112,15 @@ pub struct ContextManifest {
     pub stable_hash: String,
     /// Hash of the task-specific sections.
     pub dynamic_hash: String,
+    /// Reproducible SHA-256 hex digest of the packed context payload bytes.
+    #[serde(default)]
+    pub context_hash: String,
     pub budget_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_bytes: Option<usize>,
     pub estimated_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncation: Option<TruncationMetadata>,
 }
 
 impl ContextManifest {
@@ -94,6 +135,20 @@ impl ContextManifest {
         }
         self
     }
+}
+
+/// Normalize CRLF (`\r\n`) and lone CR (`\r`) line endings to LF (`\n`).
+pub fn normalize_line_endings(text: &str) -> String {
+    if !text.contains('\r') {
+        return text.to_string();
+    }
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Compute a reproducible SHA-256 hex content hash of a packed context payload.
+pub fn compute_context_hash(payload: &str) -> String {
+    let normalized = normalize_line_endings(payload);
+    sha256_hex(normalized.as_bytes())
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -142,8 +197,11 @@ mod tests {
             exclusions: vec![],
             stable_hash: "stable".into(),
             dynamic_hash: "dynamic".into(),
+            context_hash: compute_context_hash("payload"),
             budget_tokens: 1000,
+            budget_bytes: None,
             estimated_tokens: 10,
+            truncation: None,
         };
         let first = manifest.clone().with_content_id().id;
         manifest.created_at = Utc::now();
@@ -154,5 +212,13 @@ mod tests {
     #[test]
     fn hashes_change_with_content() {
         assert_ne!(hash_text("a"), hash_text("b"));
+    }
+
+    #[test]
+    fn context_hash_normalizes_line_endings() {
+        assert_eq!(
+            compute_context_hash("line1\r\nline2\rline3\n"),
+            compute_context_hash("line1\nline2\nline3\n")
+        );
     }
 }

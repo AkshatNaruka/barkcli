@@ -300,8 +300,11 @@ mod tests {
                 exclusions: vec![],
                 stable_hash: "s".into(),
                 dynamic_hash: "d".into(),
+                context_hash: "c".into(),
                 budget_tokens: 100,
+                budget_bytes: None,
                 estimated_tokens: 10,
+                truncation: None,
             };
             ledger.record(&manifest, vec![]);
         }

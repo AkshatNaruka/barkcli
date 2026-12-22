@@ -168,6 +168,16 @@ fn run_create(args: &[String]) -> Result<()> {
         None
     };
 
+    let (context_hash, context_manifest_id) = run_id
+        .as_deref()
+        .and_then(|id| {
+            crate::runtime::store::RuntimeStore::from_project_root(&root)
+                .ok()
+                .and_then(|store| store.load_run(id).ok())
+        })
+        .map(|run| (run.context_hash, run.context_manifest_id))
+        .unwrap_or((None, None));
+
     let (base, head) = split_range(&scope);
     let review = builder::review_evidence(&card_id, diff.files.len() as u32);
     let input = ReceiptInput {
@@ -177,6 +187,8 @@ fn run_create(args: &[String]) -> Result<()> {
         task_id: None,
         run_id,
         thread_id: None,
+        context_hash,
+        context_manifest_id,
         agent: AgentEvidence {
             provider: config
                 .runtime
@@ -254,11 +266,20 @@ fn run_verify(args: &[String]) -> Result<()> {
                 None => "not checked (no recorded branch head)",
             }
         );
+        if let Some(ok) = verification.context_hash_ok {
+            println!("context: {}", if ok { "ok" } else { "MISMATCH" });
+        }
+        if let Some(ok) = verification.diff_hash_ok {
+            println!("diff:    {}", if ok { "ok" } else { "MISMATCH" });
+        }
         if let Some(gate) = &verification.gate {
             println!(
                 "gate:   {} (rerun)",
                 if gate.passed { "passed" } else { "failed" }
             );
+        }
+        for error in &verification.errors {
+            println!("error:  {error}");
         }
         println!(
             "valid:  {}",

@@ -3,8 +3,8 @@
 use chrono::{DateTime, Utc};
 
 use super::{
-    assess_confidence, AgentEvidence, ConfidenceInput, DiffEvidence, GateEvidence, GuardEvidence,
-    Receipt, ReviewEvidence, WorkspaceEvidence, RECEIPT_VERSION,
+    assess_confidence, compute_diff_hash, AgentEvidence, ConfidenceInput, DiffEvidence,
+    GateEvidence, GuardEvidence, Receipt, ReviewEvidence, WorkspaceEvidence, RECEIPT_VERSION,
 };
 use crate::code::tests::is_test_file;
 use crate::guard::diff::DiffSet;
@@ -23,6 +23,8 @@ pub struct ReceiptInput {
     pub task_id: Option<String>,
     pub run_id: Option<String>,
     pub thread_id: Option<String>,
+    pub context_hash: Option<String>,
+    pub context_manifest_id: Option<String>,
     pub agent: AgentEvidence,
     pub workspace: WorkspaceEvidence,
     pub diff: DiffEvidence,
@@ -38,10 +40,23 @@ pub fn build(input: ReceiptInput) -> Receipt {
 
     // `None` means no gate ran. `skipped` is the on-wire representation of that
     // fact so confidence never mistakes it for a failed gate.
-    let gate = input.gate.unwrap_or(GateEvidence {
+    let mut gate = input.gate.unwrap_or(GateEvidence {
         skipped: true,
+        outcome: Some("skipped".into()),
         ..GateEvidence::default()
     });
+    if gate.outcome.is_none() {
+        gate.outcome = Some(
+            if gate.skipped {
+                "skipped"
+            } else if gate.passed {
+                "passed"
+            } else {
+                "failed"
+            }
+            .to_string(),
+        );
+    }
 
     let guard = match input.guard {
         Some(report) => {
@@ -81,6 +96,8 @@ pub fn build(input: ReceiptInput) -> Receipt {
         task_id: input.task_id,
         run_id: input.run_id,
         thread_id: input.thread_id,
+        context_hash: input.context_hash,
+        context_manifest_id: input.context_manifest_id,
         intent: intent_of(&input.card_title, input.card_description.as_deref()),
         agent: input.agent,
         workspace: input.workspace,
@@ -115,6 +132,7 @@ pub fn diff_evidence(diff: &DiffSet) -> DiffEvidence {
             .any(|line| line.text.contains("#[test]") || line.text.contains("#[cfg(test)]"))
     });
     let (files, additions, deletions) = diff.stats();
+    let diff_hash = Some(compute_diff_hash(diff));
     DiffEvidence {
         files,
         additions,
@@ -122,6 +140,7 @@ pub fn diff_evidence(diff: &DiffSet) -> DiffEvidence {
         paths,
         tests_changed: inline_tests || !test_files.is_empty(),
         test_files,
+        diff_hash,
     }
     .normalize()
 }
@@ -197,6 +216,8 @@ mod tests {
             task_id: None,
             run_id: Some("run-1".into()),
             thread_id: None,
+            context_hash: None,
+            context_manifest_id: None,
             agent: AgentEvidence {
                 provider: "opencode".into(),
                 ..AgentEvidence::default()
@@ -212,6 +233,7 @@ mod tests {
                 paths: vec!["src/login.rs".into(), "src/login_test.rs".into()],
                 test_files: vec!["src/login_test.rs".into()],
                 tests_changed: true,
+                diff_hash: None,
             },
             gate: Some(GateEvidence {
                 command: Some("cargo test".into()),

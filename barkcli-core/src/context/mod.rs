@@ -12,7 +12,8 @@ pub mod retriever_spi;
 
 pub use ledger::{ContextLedger, ContextStore, LedgerEntry};
 pub use manifest::{
-    hash_text, ContextExclusion, ContextManifest, ManifestFile, ManifestSection, ManifestSkill,
+    compute_context_hash, hash_text, normalize_line_endings, ContextExclusion, ContextManifest,
+    ManifestFile, ManifestSection, ManifestSkill, OmittedEntry, TruncatedEntry, TruncationMetadata,
 };
 pub use pack::{
     AttachedSkill, CompileRequest, ContextEngine, ContextPack, ContextReuse, ContextSection,
