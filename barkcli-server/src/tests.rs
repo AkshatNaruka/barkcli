@@ -3121,3 +3121,139 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test]
+async fn export_handler_allows_yaml_and_json_with_safe_headers() {
+    let _proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("tasks");
+    barkcli_core::storage::board_file::write_board("tasks", &board).unwrap();
+
+    let app = Router::new()
+        .route("/api/export", get(export_handler))
+        .with_state(test_state(None));
+
+    // Default (omitted format) -> YAML
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/export"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "text/yaml");
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.yaml\""
+    );
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let parsed_yaml: barkcli_core::models::Board = serde_yaml::from_slice(&body).unwrap();
+    assert_eq!(parsed_yaml.title, "tasks");
+
+    // Explicit format=yaml
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/export?format=yaml"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "text/yaml");
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.yaml\""
+    );
+
+    // Explicit format=json
+    let res = app
+        .clone()
+        .oneshot(get_request("/api/export?format=json"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+    assert_eq!(
+        res.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+        "attachment; filename=\"tasks.json\""
+    );
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let parsed_json: barkcli_core::models::Board = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed_json.title, "tasks");
+}
+
+#[tokio::test]
+async fn export_handler_rejects_invalid_formats_and_header_injection_without_panicking() {
+    let _proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("tasks");
+    barkcli_core::storage::board_file::write_board("tasks", &board).unwrap();
+
+    let app = Router::new()
+        .route("/api/export", get(export_handler))
+        .with_state(test_state(None));
+
+    let invalid_uris = [
+        "/api/export?format=",
+        "/api/export?format=xml",
+        "/api/export?format=YAML",
+        "/api/export?format=JSON",
+        "/api/export?format=yaml%22%3B%20filename%3D%22canary.txt",
+        "/api/export?format=yaml%0d%0a",
+        "/api/export?format=yaml%0d%0aX-Injected:%201",
+        "/api/export?name=tasks%22%3B%20filename%3D%22canary.txt&format=yaml",
+        "/api/export?name=tasks%0d%0a&format=yaml",
+    ];
+
+    for uri in invalid_uris {
+        let res = app.clone().oneshot(get_request(uri)).await.unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for {uri}"
+        );
+        assert!(
+            res.headers().get(header::CONTENT_DISPOSITION).is_none(),
+            "rejected request {uri} must not set Content-Disposition"
+        );
+    }
+}
+
+#[tokio::test]
+async fn export_handler_rejects_unsafe_config_default_board_without_panicking() {
+    let proj = with_temp_project();
+    let board = barkcli_core::models::Board::new("tasks");
+    barkcli_core::storage::board_file::write_board("tasks", &board).unwrap();
+
+    let app = Router::new()
+        .route("/api/export", get(export_handler))
+        .with_state(test_state(None));
+
+    for bad_default in [
+        "tasks\"; filename=\"canary.txt",
+        "tasks\r\nX-Injected: 1",
+    ] {
+        let cfg = serde_json::json!({
+            "version": 1,
+            "default_board": bad_default,
+        });
+        std::fs::write(
+            proj.root().join(".board").join("config.json"),
+            serde_json::to_string(&cfg).unwrap(),
+        )
+        .unwrap();
+
+        let res = app
+            .clone()
+            .oneshot(get_request("/api/export?format=yaml"))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for unsafe default_board {bad_default:?}"
+        );
+        assert!(
+            res.headers().get(header::CONTENT_DISPOSITION).is_none(),
+            "unsafe default_board must not set Content-Disposition"
+        );
+    }
+}

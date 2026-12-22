@@ -531,31 +531,41 @@ pub(crate) async fn export_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ExportQuery>,
 ) -> Result<Response, ServerError> {
-    let board_name = resolve_board_name(&state, query.name)?;
+    let ext = match query.format.as_deref() {
+        None | Some("yaml") => "yaml",
+        Some("json") => "json",
+        Some(_) => {
+            return Err(ServerError::bad(
+                "invalid export format: expected 'yaml' or 'json'",
+            ));
+        }
+    };
+
+    let board_name = sanitize_name(&resolve_board_name(&state, query.name)?)?;
     let board = read_board(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
 
-    let format = query.format.unwrap_or_else(|| "yaml".into());
-    let (content, content_type) = match format.as_str() {
+    let (content, ct) = match ext {
         "json" => {
             let json = serde_json::to_string_pretty(&board)
                 .map_err(|e| ServerError::internal(e.to_string()))?;
-            (json, "application/json".to_string())
+            (json, header::HeaderValue::from_static("application/json"))
         }
         _ => {
             let yaml = serde_yaml::to_string(&board)
                 .map_err(|e| ServerError::internal(e.to_string()))?;
-            (yaml, "text/yaml".to_string())
+            (yaml, header::HeaderValue::from_static("text/yaml"))
         }
     };
 
-    let filename = format!("{}.{}", board_name, format);
-    let ct = header::HeaderValue::from_str(&content_type).unwrap();
-    let cd = header::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename)).unwrap();
+    let filename = format!("{}.{}", board_name, ext);
+    let cd = header::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename))
+        .map_err(|_| ServerError::internal("failed to build Content-Disposition header"))?;
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, ct), (header::CONTENT_DISPOSITION, cd)],
         content,
-    ).into_response())
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
