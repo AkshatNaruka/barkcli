@@ -419,7 +419,7 @@ pub fn commit_exists(root: &Path, sha: &str) -> bool {
     crate::util::git::git_command()
         .arg("-C")
         .arg(root.to_str().unwrap_or("."))
-        .args(["cat-file", "-e", "--", &format!("{}^{{commit}}", sha)])
+        .args(["cat-file", "-e", "--end-of-options", &format!("{}^{{commit}}", sha)])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)

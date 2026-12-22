@@ -82,15 +82,11 @@ pub fn install_from_source_confined(repo_ref: &str, dir: Option<&str>) -> Result
     install_from_source_inner(repo_ref, dir, true)
 }
 
-fn install_from_source_inner(
-    repo_ref: &str,
-    dir: Option<&str>,
-    confine_local: bool,
-) -> Result<InstallResult> {
-    let source = resolve_source(repo_ref);
-    let local = prepare_local_copy(&source, confine_local)?;
-    let rev = head_rev(&local).unwrap_or_else(|_| "local".into());
-
+fn resolve_skills_roots(local: PathBuf, dir: Option<&str>) -> Result<(PathBuf, PathBuf)> {
+    // Canonicalize `local` so it matches `safe_join`'s canonicalized output
+    // (e.g. `/var/...` vs `/private/var/...` on macOS) when computing
+    // `file.strip_prefix(&local)` for `LockEntry::origin_path`.
+    let local = std::fs::canonicalize(&local).unwrap_or(local);
     let skills_root = if let Some(sub) = dir {
         crate::repo::safe_join(&local, sub, true)
             .map_err(|_| anyhow!("skill directory is outside the allowed source directory"))?
@@ -100,12 +96,25 @@ fn install_from_source_inner(
     if !skills_root.is_dir() {
         anyhow::bail!("skill directory not found in source");
     }
+    Ok((local, skills_root))
+}
+
+fn install_from_source_inner(
+    repo_ref: &str,
+    dir: Option<&str>,
+    confine_local: bool,
+) -> Result<InstallResult> {
+    let source = resolve_source(repo_ref);
+    let local = prepare_local_copy(&source, confine_local)?;
+    let (local, skills_root) = resolve_skills_roots(local, dir)?;
+    let rev = head_rev(&local).unwrap_or_else(|_| "local".into());
 
     let dest_dir = crate::storage::board_dir::find_board_dir()?.join("skills");
     std::fs::create_dir_all(&dest_dir)?;
 
     let mut files: Vec<PathBuf> = Vec::new();
     collect_md(&skills_root, 0, &mut files);
+    files.sort();
     if files.is_empty() {
         anyhow::bail!("no skill markdown files found in source");
     }
@@ -368,5 +377,34 @@ mod tests {
             "expected confinement error for external dir, got: {err}"
         );
         let _ = std::fs::remove_dir_all(outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_skills_roots_preserves_origin_path_through_symlink_prefix() {
+        let base = std::env::temp_dir().join(format!(
+            "bark_skill_symlink_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let real_repo = base.join("real_repo");
+        let link_repo = base.join("link_repo");
+        std::fs::create_dir_all(real_repo.join("skills")).unwrap();
+        std::fs::write(real_repo.join("skills/oauth.md"), "# OAuth\n").unwrap();
+        std::os::unix::fs::symlink(&real_repo, &link_repo).unwrap();
+
+        let (local, skills_root) =
+            resolve_skills_roots(link_repo.clone(), Some("skills")).unwrap();
+        let mut files = Vec::new();
+        collect_md(&skills_root, 0, &mut files);
+        files.sort();
+        assert_eq!(files.len(), 1);
+        let rel = files[0]
+            .strip_prefix(&local)
+            .expect("canonicalized local root must be a prefix of collected skill file")
+            .to_string_lossy()
+            .replace('\\', "/");
+        assert_eq!(rel, "skills/oauth.md");
+
+        let _ = std::fs::remove_dir_all(base);
     }
 }
