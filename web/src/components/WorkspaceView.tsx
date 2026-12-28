@@ -233,7 +233,7 @@ export function WorkspaceView({
     setMessage(null);
     if (desktop) {
       setBusy(`auth:${provider.id}`);
-      const opened = await openProviderLogin(provider.id, provider.auth_command);
+      const opened = await openProviderLogin(provider.id);
       setBusy(null);
       if (!opened) {
         setError(`Could not open a terminal for ${provider.name}.`);

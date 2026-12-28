@@ -14,16 +14,18 @@ const api = vi.hoisted(() => ({
   onboardProject: vi.fn(),
 }));
 
-vi.mock("../lib/api", () => api);
-vi.mock("../lib/desktop", () => ({
-  isDesktop: () => false,
+const desktop = vi.hoisted(() => ({
+  isDesktop: vi.fn(() => false),
   openProjectDialog: vi.fn(),
-  openProviderLogin: vi.fn(),
+  openProviderLogin: vi.fn(async (_provider: string) => true),
   openTerminal: vi.fn(),
   recentProjects: vi.fn(async () => []),
   revealProject: vi.fn(),
   switchProject: vi.fn(),
 }));
+
+vi.mock("../lib/api", () => api);
+vi.mock("../lib/desktop", () => desktop);
 
 const project: ProjectSnapshot = {
   root: "/tmp/real-project",
@@ -170,6 +172,9 @@ describe("WorkspaceView", () => {
     api.fetchProject.mockResolvedValue(project);
     api.fetchProviders.mockResolvedValue(providers);
     api.fetchSessions.mockResolvedValue(sessions);
+    desktop.isDesktop.mockReturnValue(false);
+    desktop.openProviderLogin.mockReset();
+    desktop.openProviderLogin.mockResolvedValue(true);
   });
 
   it("renders only real project, provider, and session state", async () => {
@@ -229,5 +234,17 @@ describe("WorkspaceView", () => {
     expect(api.onboardProject).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByText("1 board(s) ready")).toBeTruthy());
     expect(screen.getByText("1 local agent(s) ready to run")).toBeTruthy();
+  });
+
+  it("passes only provider.id to openProviderLogin in desktop mode", async () => {
+    desktop.isDesktop.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderView();
+
+    const connectButton = await screen.findByRole("button", { name: /^Connect$/i });
+    await user.click(connectButton);
+
+    expect(desktop.openProviderLogin).toHaveBeenCalledTimes(1);
+    expect(desktop.openProviderLogin).toHaveBeenCalledWith("claude-code");
   });
 });

@@ -3,7 +3,7 @@
   "identifier": "main-local",
   "description": "Bark's own window, loaded from the local sidecar.",
   "remote": {
-    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+    "urls": ["http://127.0.0.1:*"]
   },
   "local": true,
   "windows": ["main"],
