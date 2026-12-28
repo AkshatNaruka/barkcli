@@ -343,20 +343,8 @@ export function App() {
   const [boardName, setBoardName] = useState<string | null>(() => parseRouteState(window.location.hash).board || null);
   useEffect(() => { if (location.board) setBoardName(location.board); }, [location.board]);
   useEffect(() => { if (composeSeed) navigate("chat", { board: boardName || undefined, draft: "1" }); }, [composeSeed?.nonce]);
-  const [agentsActive, setAgentsActive] = useState(0);
   const boardNameRef = useRef<string | null>(null);
   boardNameRef.current = boardName;
-
-  // Sidebar badges: live agent count (board/blocker counts derive from board state)
-  useEffect(() => {
-    fetch("/api/agents")
-      .then((r) => r.json())
-      .then((d) => {
-        const agents = Array.isArray(d.agents) ? d.agents : [];
-        setAgentsActive(agents.filter((a: any) => a.status === "Working").length);
-      })
-      .catch(() => {});
-  }, [boardName, board]);
 
   // Debounced save: the latest board state is flushed 250ms after the last
   // edit. During the window we skip WS reloads caused by our own save.

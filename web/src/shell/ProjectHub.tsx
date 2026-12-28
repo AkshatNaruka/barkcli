@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { PROJECT_TOOLS, openProjectTool, type ProjectTool } from "../lib/commands";
 import { Icon } from "../components/Icon";
 import { ProjectNavbar } from "./ProjectNavbar";
-import { fetchFacts, fetchMemory } from "../lib/api";
+import { fetchMemoryStats } from "../lib/api";
 import type { Board, ProjectSnapshot } from "../lib/types";
 
 const GROUPS: Array<ProjectTool["group"]> = [
@@ -43,12 +43,14 @@ export function ProjectHub({
   // Load live counts for project facts and memory
   useEffect(() => {
     let cancelled = false;
-    void fetchFacts(boardName || undefined).then((f) => {
-      if (!cancelled) setFactsCount(f.length);
-    }).catch(() => {});
-    void fetchMemory(boardName || undefined).then(({ total }) => {
-      if (!cancelled) setMemoryCount(total);
-    }).catch(() => {});
+    void fetchMemoryStats(boardName || undefined)
+      .then((stats) => {
+        if (!cancelled) {
+          setFactsCount(stats.facts);
+          setMemoryCount(stats.total);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };

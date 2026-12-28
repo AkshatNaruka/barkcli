@@ -145,18 +145,43 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
     };
   }, [open]);
 
+  const targetProviderIds = useMemo(() => {
+    if (!open) return [];
+    const knownIds = new Set(agent.providers.map((provider) => provider.id));
+    if (view === "favorites") {
+      const ids = new Set<string>();
+      for (const favorite of favorites) {
+        const sep = favorite.indexOf("::");
+        if (sep > 0) {
+          const providerId = favorite.slice(0, sep);
+          if (knownIds.has(providerId)) ids.add(providerId);
+        }
+      }
+      return Array.from(ids);
+    }
+    return knownIds.has(view) ? [view] : [];
+  }, [open, view, providerKey, favorites]);
+
+  const targetKey = targetProviderIds.join(",");
+
   useEffect(() => {
     if (!open) return;
+    if (targetProviderIds.length === 0) {
+      setLoadingModels(false);
+      return;
+    }
     let cancelled = false;
     setLoadingModels(true);
     Promise.all(
-      agent.providers.map(async (provider) => {
-        const models = await fetchProviderModels(provider.id);
-        return [provider.id, models] as const;
+      targetProviderIds.map(async (providerId) => {
+        const models = await fetchProviderModels(providerId);
+        return [providerId, models] as const;
       })
     )
       .then((entries) => {
-        if (!cancelled) setCatalogs(Object.fromEntries(entries));
+        if (!cancelled) {
+          setCatalogs((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingModels(false);
@@ -164,7 +189,7 @@ export function AgentPicker({ agent, mode }: { agent: AgentSelection; mode: Comp
     return () => {
       cancelled = true;
     };
-  }, [open, providerKey]);
+  }, [open, targetKey]);
 
   const allRows = useMemo<ModelRow[]>(
     () =>

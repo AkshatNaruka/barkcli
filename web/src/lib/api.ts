@@ -1997,20 +1997,62 @@ export async function probeProvider(id: string): Promise<ProviderStatus | null> 
   return postJson(`/api/providers/${encodeURIComponent(id)}/probe`, {});
 }
 
+const PROVIDER_MODELS_CACHE_TTL_MS = 60_000;
+const providerModelsCache = new Map<string, { models: string[]; expiresAt: number }>();
+const providerModelsInFlight = new Map<string, Promise<string[]>>();
+let providerModelsCacheVersion = 0;
+
+function clearProviderModelsCache(provider?: string): void {
+  providerModelsCacheVersion += 1;
+  if (provider) {
+    providerModelsCache.delete(provider);
+    providerModelsInFlight.delete(provider);
+  } else {
+    providerModelsCache.clear();
+    providerModelsInFlight.clear();
+  }
+}
+
 /**
  * Model ids the local CLI reports. An empty list means the provider accepts a
  * free-form model id; the UI must not invent a default.
  */
 export async function fetchProviderModels(id: string): Promise<string[]> {
   if (isVscode) return [];
-  try {
-    const res = await fetch(`/api/providers/${encodeURIComponent(id)}/models`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? data.filter((item) => typeof item === "string") : [];
-  } catch {
-    return [];
+  const cached = providerModelsCache.get(id);
+  if (cached && Date.now() < cached.expiresAt) {
+    return [...cached.models];
   }
+  const existing = providerModelsInFlight.get(id);
+  if (existing) {
+    return existing.then((models) => [...models]);
+  }
+  const versionAtStart = providerModelsCacheVersion;
+  const request = (async (): Promise<string[]> => {
+    try {
+      const res = await fetch(`/api/providers/${encodeURIComponent(id)}/models`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const models = Array.isArray(data)
+        ? data.filter((item): item is string => typeof item === "string")
+        : [];
+      if (providerModelsCacheVersion === versionAtStart) {
+        providerModelsCache.set(id, {
+          models,
+          expiresAt: Date.now() + PROVIDER_MODELS_CACHE_TTL_MS,
+        });
+      }
+      return models;
+    } catch {
+      return [];
+    } finally {
+      if (providerModelsCacheVersion === versionAtStart) {
+        providerModelsInFlight.delete(id);
+      }
+    }
+  })();
+  providerModelsInFlight.set(id, request);
+  return request.then((models) => [...models]);
 }
 
 export interface ProviderModelReport {
@@ -2044,7 +2086,9 @@ export async function fetchModelSyncStatus(): Promise<ModelSyncReport | null> {
 
 export async function syncAllModels(): Promise<ModelSyncReport | null> {
   if (isVscode) return null;
-  return postJson("/api/models/sync", {});
+  const report = (await postJson("/api/models/sync", {})) as ModelSyncReport | null;
+  if (report) clearProviderModelsCache();
+  return report;
 }
 
 export async function addCustomModel(provider: string, model: string): Promise<string[] | null> {
@@ -2055,6 +2099,7 @@ export async function addCustomModel(provider: string, model: string): Promise<s
       model,
       action: "add",
     })) as { ok: boolean; models: string[] } | null;
+    if (res?.models) clearProviderModelsCache(provider);
     return res?.models ?? null;
   } catch {
     return null;
@@ -2069,6 +2114,7 @@ export async function removeCustomModel(provider: string, model: string): Promis
       model,
       action: "remove",
     })) as { ok: boolean; models: string[] } | null;
+    if (res?.models) clearProviderModelsCache(provider);
     return res?.models ?? null;
   } catch {
     return null;
