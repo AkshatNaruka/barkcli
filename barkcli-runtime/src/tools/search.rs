@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use barkcli_kernel::cancel::CancelScope;
 use barkcli_kernel::tool::{BoxFut, Tool};
 
-use super::fs::absolute;
+use super::fs::{absolute, inside_root};
 use super::NativeTool;
 use crate::model::ToolSpec;
 
@@ -29,7 +29,7 @@ impl SearchTool {
     fn search(&self, pattern: &str, base: PathBuf, glob: Option<&str>) -> Result<String, String> {
         let re = regex::Regex::new(pattern).map_err(|e| format!("invalid regex: {e}"))?;
         let mut builder = ignore::WalkBuilder::new(&base);
-        builder.hidden(false).git_ignore(true).git_exclude(true).parents(true).require_git(false);
+        builder.hidden(false).follow_links(false).git_ignore(true).git_exclude(true).parents(true).require_git(false);
         builder.filter_entry(|e| e.file_name() != ".git");
         if let Some(g) = glob {
             let mut ob = ignore::overrides::OverrideBuilder::new(&base);
@@ -90,7 +90,11 @@ impl Tool for SearchTool {
     fn call<'a>(&'a self, args: &'a Value, _scope: &'a CancelScope) -> BoxFut<'a, Result<String, String>> {
         Box::pin(async move {
             let pattern = args["pattern"].as_str().ok_or("`pattern` must be a string")?.to_string();
-            let base = if args["path"].is_null() { self.root.clone() } else { absolute(&args["path"])? };
+            let base = if args["path"].is_null() {
+                self.root.clone()
+            } else {
+                inside_root(&self.root, &absolute(&args["path"])?)?
+            };
             let glob = args["glob"].as_str().map(str::to_string);
             let me = SearchTool { root: self.root.clone() };
             tokio::task::spawn_blocking(move || me.search(&pattern, base, glob.as_deref()))
@@ -107,7 +111,7 @@ impl NativeTool for SearchTool {
             description: "Regex search across the workspace (gitignore-aware). Returns the total match count, per-file counts and the first 50 matching lines. Optional absolute `path` and `glob` (e.g. \"*.rs\").".into(),
             input_schema: json!({"type":"object","properties":{
                 "pattern":{"type":"string","description":"Rust regex"},
-                "path":{"type":"string","description":"Absolute directory or file (default: workspace)"},
+                "path":{"type":"string","description":"Absolute directory or file inside the workspace (default: workspace)"},
                 "glob":{"type":"string"}
             },"required":["pattern"]}),
         }

@@ -208,3 +208,70 @@ async fn edit_preserves_file_permissions() {
     call(&EditTool::new(r.clone()), json!({"path": p, "old_string": "echo a", "new_string": "echo b"})).await.unwrap();
     assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o755);
 }
+
+#[tokio::test]
+async fn read_stays_inside_root() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_dir = outside.path().canonicalize().unwrap();
+    let secret = outside_dir.join("secret.txt");
+    std::fs::write(&secret, "OUTSIDE_SECRET_CONTENT\n").unwrap();
+    let t = ReadTool::new(r.clone());
+
+    let err = call(&t, json!({"path": &secret})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    let traversal = r.join("..").join(outside_dir.file_name().unwrap()).join("secret.txt");
+    let err = call(&t, json!({"path": traversal})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+}
+
+#[tokio::test]
+async fn search_stays_inside_root() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_dir = outside.path().canonicalize().unwrap();
+    std::fs::write(outside_dir.join("secret.txt"), "OUTSIDE_SECRET_MARKER\n").unwrap();
+    let t = SearchTool::new(r.clone());
+
+    let err = call(&t, json!({"pattern": "OUTSIDE_SECRET_MARKER", "path": &outside_dir})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+
+    let traversal = r.join("..").join(outside_dir.file_name().unwrap());
+    let err = call(&t, json!({"pattern": "OUTSIDE_SECRET_MARKER", "path": traversal})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn read_and_search_reject_symlink_escapes() {
+    let (_d, r) = root();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_dir = outside.path().canonicalize().unwrap();
+    let secret = outside_dir.join("canary.txt");
+    std::fs::write(&secret, "OUTSIDE_ROOT_READ_MARKER_9482\n").unwrap();
+
+    std::os::unix::fs::symlink(&secret, r.join("link-outside.txt")).unwrap();
+    std::os::unix::fs::symlink(&outside_dir, r.join("link-outside-dir")).unwrap();
+    std::os::unix::fs::symlink(outside_dir.join("missing.txt"), r.join("dangling.txt")).unwrap();
+
+    let read = ReadTool::new(r.clone());
+    let err = call(&read, json!({"path": r.join("link-outside.txt")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+    let err = call(&read, json!({"path": r.join("link-outside-dir/canary.txt")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+    let err = call(&read, json!({"path": r.join("dangling.txt")})).await.unwrap_err();
+    assert!(err.contains("dangling"), "{err}");
+
+    let search = SearchTool::new(r.clone());
+    let err = call(&search, json!({"pattern": "OUTSIDE_ROOT_READ_MARKER_9482", "path": r.join("link-outside-dir")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+    let err = call(&search, json!({"pattern": "OUTSIDE_ROOT_READ_MARKER_9482", "path": r.join("link-outside.txt")})).await.unwrap_err();
+    assert!(err.contains("outside the workspace"), "{err}");
+    let err = call(&search, json!({"pattern": "OUTSIDE_ROOT_READ_MARKER_9482", "path": r.join("dangling.txt")})).await.unwrap_err();
+    assert!(err.contains("dangling"), "{err}");
+
+    // Searching workspace root (no path) must not follow symlinks to outside files/dirs.
+    let out = call(&search, json!({"pattern": "OUTSIDE_ROOT_READ_MARKER_9482"})).await.unwrap();
+    assert_eq!(out, "0 matches for /OUTSIDE_ROOT_READ_MARKER_9482/", "{out}");
+}
