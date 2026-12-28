@@ -60,8 +60,49 @@ const api = vi.hoisted(() => ({
   cancelVoiceRecording: vi.fn(async () => {}),
 }));
 
+const demo = vi.hoisted(() => ({
+  isDemoMode: vi.fn(() => true),
+}));
+
 vi.mock("../lib/api", () => api);
-vi.mock("../lib/demo", () => ({ isDemoMode: () => true }));
+vi.mock("../lib/demo", () => demo);
+
+class MockEventSource {
+  static instances: MockEventSource[] = [];
+  url: string;
+  onopen: ((ev: Event) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  closed = false;
+
+  constructor(url: string) {
+    this.url = url;
+    MockEventSource.instances.push(this);
+  }
+
+  close() {
+    this.closed = true;
+  }
+
+  emitOpen() {
+    this.onopen?.(new Event("open"));
+  }
+
+  emitError() {
+    this.onerror?.(new Event("error"));
+  }
+
+  emitMessage(data: unknown) {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) }));
+  }
+}
+
+function setDocumentHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+}
 
 const detail: ThreadDetail = {
   id: "demo-mode",
@@ -115,6 +156,9 @@ describe("ThreadPane", () => {
     clearThreadDetailCache();
     markdownStats.reset();
     vi.clearAllMocks();
+    demo.isDemoMode.mockReturnValue(true);
+    MockEventSource.instances = [];
+    setDocumentHidden(false);
   });
   it("loads the thread, renders prose, and sends a message", async () => {
     api.fetchThread.mockResolvedValue(detail);
@@ -533,7 +577,7 @@ describe("ThreadPane", () => {
     expect(markdownStats.totalParseMs).toBe(0);
   });
 
-  it("skips Prose Markdown reparsing during 1-second ticks and 1.5-second poll object replacements", async () => {
+  it("skips Prose Markdown reparsing during 1-second ticks and fallback backoff poll object replacements", async () => {
     vi.useFakeTimers();
     try {
       const activeRun: RunRecord = { ...run, id: "run_perf", thread_id: "perf-50", card_id: "perf-50", status: "running", gate: undefined };
@@ -551,17 +595,247 @@ describe("ThreadPane", () => {
 
       markdownStats.reset();
 
-      // Advance past multiple 1-second useElapsedSeconds ticks and 1.5-second fetchThread polls.
+      // Advance past multiple 1-second useElapsedSeconds ticks and fallback backoff polls (1500ms + 3000ms).
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(3500);
+        await vi.advanceTimersByTimeAsync(5000);
       });
 
-      // Confirm polling actually executed and replaced thread objects at least twice.
+      // Confirm fallback polling actually executed and replaced thread objects at least twice.
       expect(api.fetchThread.mock.calls.length).toBeGreaterThanOrEqual(3);
       // Unchanged assistant cards must skip re-rendering and Markdown parsing completely.
       expect(markdownStats.renderCount).toBe(0);
       expect(markdownStats.totalParseMs).toBe(0);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("issues zero periodic fetchThread polls during an active run when SSE is healthy", async () => {
+    vi.useFakeTimers();
+    const OriginalEventSource = globalThis.EventSource;
+    vi.stubGlobal("EventSource", MockEventSource);
+    try {
+      demo.isDemoMode.mockReturnValue(false);
+      const activeRun: RunRecord = { ...run, status: "running", gate: undefined };
+      const fixture: ThreadDetail = { ...detail, runs: [activeRun] };
+      api.fetchThread.mockImplementation(async () => structuredClone(fixture));
+
+      render(<ThreadPane threadId={detail.id} boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+
+      expect(MockEventSource.instances).toHaveLength(1);
+      const es = MockEventSource.instances[0];
+
+      // Initial load triggers 1 fetchThread; opening SSE triggers 1 onopen refreshSnapshot.
+      expect(api.fetchThread).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        es.emitOpen();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+
+      // Advancing 10 seconds with a healthy SSE stream must issue zero periodic polls.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+
+      // Run-lifecycle SSE events still trigger refreshSnapshot.
+      await act(async () => {
+        es.emitMessage({
+          id: "ev-done",
+          card_id: detail.id,
+          kind: "run_completed",
+          author: "agent",
+          text: "Run completed",
+          created_at: "2026-11-02T08:05:00Z",
+        });
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.stubGlobal("EventSource", OriginalEventSource);
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses fallback polling while the tab is hidden and reconciles once when visible", async () => {
+    vi.useFakeTimers();
+    const OriginalEventSource = globalThis.EventSource;
+    vi.stubGlobal("EventSource", MockEventSource);
+    try {
+      demo.isDemoMode.mockReturnValue(false);
+      const activeRun: RunRecord = { ...run, status: "running", gate: undefined };
+      const fixture: ThreadDetail = { ...detail, runs: [activeRun] };
+      api.fetchThread.mockImplementation(async () => structuredClone(fixture));
+
+      setDocumentHidden(true);
+      render(<ThreadPane threadId={detail.id} boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+
+      expect(MockEventSource.instances).toHaveLength(1);
+      const es = MockEventSource.instances[0];
+      await act(async () => {
+        es.emitError();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(1);
+
+      // While document.hidden is true, advancing timers must produce zero polls.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(1);
+
+      // Returning the tab to the foreground with unhealthy SSE triggers a single reconciliation.
+      await act(async () => {
+        setDocumentHidden(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+
+      // If SSE recovers, hiding and showing the tab again must not trigger an extra reconciliation.
+      await act(async () => {
+        es.emitOpen();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(3);
+
+      await act(async () => {
+        setDocumentHidden(true);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(5_000);
+        setDocumentHidden(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(3);
+    } finally {
+      setDocumentHidden(false);
+      vi.stubGlobal("EventSource", OriginalEventSource);
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to exponential backoff polling on SSE error and stops on reconnect", async () => {
+    vi.useFakeTimers();
+    const OriginalEventSource = globalThis.EventSource;
+    vi.stubGlobal("EventSource", MockEventSource);
+    try {
+      demo.isDemoMode.mockReturnValue(false);
+      const activeRun: RunRecord = { ...run, status: "running", gate: undefined };
+      const fixture: ThreadDetail = { ...detail, runs: [activeRun] };
+      api.fetchThread.mockImplementation(async () => structuredClone(fixture));
+
+      render(<ThreadPane threadId={detail.id} boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+
+      const es = MockEventSource.instances[0];
+      await act(async () => {
+        es.emitOpen();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      // 1 initial load + 1 onopen refresh
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+
+      // Simulate SSE drop; fallback polling should start with 1500ms -> 3000ms -> 6000ms backoff.
+      await act(async () => {
+        es.emitError();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1400);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+
+      // 1500ms: 1st fallback poll
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(3);
+
+      // Next delay is 3000ms: no poll at +2900ms, poll at +3000ms
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2900);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(4);
+
+      // Next delay is 6000ms: no poll at +5900ms, poll at +6000ms
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5900);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(4);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(5);
+
+      // Reconnecting triggers one onopen refreshSnapshot and immediately stops polling.
+      await act(async () => {
+        es.emitOpen();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(6);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(6);
+
+      // A subsequent SSE error resets the backoff delay back to 1500ms.
+      await act(async () => {
+        es.emitError();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(7);
+    } finally {
+      vi.stubGlobal("EventSource", OriginalEventSource);
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to visible polling if EventSource setup throws", async () => {
+    vi.useFakeTimers();
+    const OriginalEventSource = globalThis.EventSource;
+    vi.stubGlobal(
+      "EventSource",
+      class ThrowingEventSource {
+        constructor() {
+          throw new Error("SSE unavailable");
+        }
+      }
+    );
+    try {
+      demo.isDemoMode.mockReturnValue(false);
+      const activeRun: RunRecord = { ...run, status: "running", gate: undefined };
+      const fixture: ThreadDetail = { ...detail, runs: [activeRun] };
+      api.fetchThread.mockImplementation(async () => structuredClone(fixture));
+
+      render(<ThreadPane threadId={detail.id} boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(api.fetchThread).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.stubGlobal("EventSource", OriginalEventSource);
       vi.useRealTimers();
     }
   });

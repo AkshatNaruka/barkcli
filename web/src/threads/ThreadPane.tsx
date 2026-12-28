@@ -461,6 +461,14 @@ export function ThreadPane({
   const agent = useAgentSelection(scope);
   const { backend, role, setRole, providers, model } = agent;
   const [connectionError, setConnectionError] = useState(false);
+  const [sseHealthy, setSseHealthy] = useState(false);
+  const [tabVisible, setTabVisible] = useState(() =>
+    typeof document === "undefined" ? true : !document.hidden
+  );
+  const wasVisibleRef = useRef(
+    typeof document === "undefined" ? true : !document.hidden
+  );
+  const pollInFlightRef = useRef(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [newOutput, setNewOutput] = useState(false);
   const stickToBottom = useRef(true);
@@ -662,7 +670,13 @@ export function ThreadPane({
   }, [thread?.events]);
 
   useEffect(() => {
-    if (!threadId || isDemoMode()) return;
+    if (!threadId || isDemoMode()) {
+      setSseHealthy(false);
+      setConnectionError(false);
+      return;
+    }
+    setSseHealthy(false);
+    setConnectionError(false);
     const url = streamThreadUrl(threadId);
     let eventSource: EventSource | null = null;
     let disposed = false;
@@ -681,8 +695,17 @@ export function ThreadPane({
     };
     try {
       eventSource = new EventSource(url);
-      eventSource.onopen = () => { setConnectionError(false); void refreshSnapshot(); };
-      eventSource.onerror = () => setConnectionError(true);
+      eventSource.onopen = () => {
+        if (disposed) return;
+        setConnectionError(false);
+        setSseHealthy(true);
+        void refreshSnapshot();
+      };
+      eventSource.onerror = () => {
+        if (disposed) return;
+        setConnectionError(true);
+        setSseHealthy(false);
+      };
       eventSource.onmessage = (event) => {
         if (disposed) return;
         try {
@@ -735,6 +758,7 @@ export function ThreadPane({
       };
     } catch {
       // EventSource is an enhancement; the REST snapshot still works.
+      setSseHealthy(false);
     }
     return () => { disposed = true; eventSource?.close(); };
   }, [threadId, boardName]);
@@ -1207,19 +1231,81 @@ export function ThreadPane({
   }, [chatBusy, activeRun, submitting, queuedMessages, threadId, boardName]);
 
   useEffect(() => {
-    if (!threadId || (!activeRun && !chatBusy)) return;
+    pollInFlightRef.current = false;
+  }, [threadId, boardName]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
     let disposed = false;
-    let inFlight = false;
-    const timer = window.setInterval(async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const next = await fetchThread(threadId, boardName);
-        if (!disposed && next) setThread(next);
-      } finally { inFlight = false; }
-    }, 1500);
-    return () => { disposed = true; window.clearInterval(timer); };
-  }, [threadId, boardName, Boolean(activeRun), chatBusy]);
+    const handleVisibilityChange = () => {
+      const visible = !document.hidden;
+      const wasVisible = wasVisibleRef.current;
+      wasVisibleRef.current = visible;
+      setTabVisible(visible);
+      if (
+        !wasVisible &&
+        visible &&
+        threadId &&
+        (activeRun || chatBusy) &&
+        !sseHealthy &&
+        !pollInFlightRef.current
+      ) {
+        pollInFlightRef.current = true;
+        void fetchThread(threadId, boardName)
+          .then((next) => {
+            if (!disposed && next) setThread(next);
+          })
+          .catch(() => {
+            // Fallback polling will retry if reconciliation fails.
+          })
+          .finally(() => {
+            pollInFlightRef.current = false;
+          });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [threadId, boardName, Boolean(activeRun), chatBusy, sseHealthy]);
+
+  useEffect(() => {
+    if (!threadId || (!activeRun && !chatBusy) || sseHealthy || !tabVisible) return;
+    const INITIAL_POLL_DELAY_MS = 1500;
+    const MAX_POLL_DELAY_MS = 15000;
+    let disposed = false;
+    let timer: number | undefined;
+    let delayMs = INITIAL_POLL_DELAY_MS;
+
+    const scheduleNext = () => {
+      if (disposed) return;
+      timer = window.setTimeout(async () => {
+        if (disposed || (typeof document !== "undefined" && document.hidden)) return;
+        if (pollInFlightRef.current) {
+          scheduleNext();
+          return;
+        }
+        pollInFlightRef.current = true;
+        try {
+          const next = await fetchThread(threadId, boardName);
+          if (!disposed && next) setThread(next);
+        } catch {
+          // Keep backoff polling alive on transient fetch errors.
+        } finally {
+          pollInFlightRef.current = false;
+          delayMs = Math.min(delayMs * 2, MAX_POLL_DELAY_MS);
+          scheduleNext();
+        }
+      }, delayMs);
+    };
+
+    scheduleNext();
+    return () => {
+      disposed = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [threadId, boardName, Boolean(activeRun), chatBusy, sseHealthy, tabVisible]);
 
   const latestUserText = [...(thread?.events || [])]
     .reverse()
