@@ -310,3 +310,202 @@ describe("connectWs shared WebSocket manager", () => {
     clean2();
   });
 });
+
+describe("fetchProviderModels TTL cache and invalidation", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    delete (window as any).acquireVsCodeApi;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    delete (window as any).acquireVsCodeApi;
+  });
+
+  it("caches successful responses within TTL and refetches after expiry", async () => {
+    let modelCalls = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/providers/opencode/models") {
+        modelCalls += 1;
+        return new Response(JSON.stringify([`model-v${modelCalls}`]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const { fetchProviderModels } = await import("./api");
+
+    const first = await fetchProviderModels("opencode");
+    expect(first).toEqual(["model-v1"]);
+    expect(modelCalls).toBe(1);
+
+    // Re-fetching within TTL returns cached result with 0 additional HTTP requests
+    first.push("mutated-locally");
+    const second = await fetchProviderModels("opencode");
+    expect(second).toEqual(["model-v1"]);
+    expect(modelCalls).toBe(1);
+
+    // Advancing past the 60s TTL triggers a fresh request
+    vi.advanceTimersByTime(60_001);
+    const third = await fetchProviderModels("opencode");
+    expect(third).toEqual(["model-v2"]);
+    expect(modelCalls).toBe(2);
+  });
+
+  it("deduplicates concurrent in-flight requests for the same provider", async () => {
+    let modelCalls = 0;
+    let resolveFetch!: (res: Response) => void;
+    const mockFetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/providers/claude/models") {
+        modelCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })
+      );
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const { fetchProviderModels } = await import("./api");
+
+    const p1 = fetchProviderModels("claude");
+    const p2 = fetchProviderModels("claude");
+    const p3 = fetchProviderModels("claude");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(modelCalls).toBe(1);
+
+    resolveFetch(
+      new Response(JSON.stringify(["sonnet", "opus"]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(r1).toEqual(["sonnet", "opus"]);
+    expect(r2).toEqual(["sonnet", "opus"]);
+    expect(r3).toEqual(["sonnet", "opus"]);
+    expect(modelCalls).toBe(1);
+  });
+
+  it("does not cache HTTP errors or network failures", async () => {
+    let attempt = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url !== "/api/providers/codex/models") {
+        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response("error", { status: 500 });
+      }
+      if (attempt === 2) {
+        throw new Error("network down");
+      }
+      return new Response(JSON.stringify(["recovered-model"]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const { fetchProviderModels } = await import("./api");
+
+    expect(await fetchProviderModels("codex")).toEqual([]);
+    expect(await fetchProviderModels("codex")).toEqual([]);
+    expect(await fetchProviderModels("codex")).toEqual(["recovered-model"]);
+    expect(attempt).toBe(3);
+
+    // Now cached after recovery
+    expect(await fetchProviderModels("codex")).toEqual(["recovered-model"]);
+    expect(attempt).toBe(3);
+  });
+
+  it("invalidates all providers on syncAllModels and single provider on custom model mutations", async () => {
+    let opencodeVersion = 1;
+    let claudeVersion = 1;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/providers/opencode/models") {
+        return new Response(JSON.stringify([`opencode-v${opencodeVersion}`]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/providers/claude/models") {
+        return new Response(JSON.stringify([`claude-v${claudeVersion}`]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/models/custom" && init?.method === "POST") {
+        return new Response(JSON.stringify({ ok: true, models: ["custom-1"] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/models/sync" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            syncedAt: "2026-12-27T00:00:00Z",
+            autoSync: true,
+            totalModels: 2,
+            providers: [],
+            customModels: {},
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const { fetchProviderModels, addCustomModel, removeCustomModel, syncAllModels } =
+      await import("./api");
+
+    expect(await fetchProviderModels("opencode")).toEqual(["opencode-v1"]);
+    expect(await fetchProviderModels("claude")).toEqual(["claude-v1"]);
+
+    // addCustomModel invalidates only opencode
+    opencodeVersion = 2;
+    claudeVersion = 2;
+    await addCustomModel("opencode", "my-custom");
+    expect(await fetchProviderModels("opencode")).toEqual(["opencode-v2"]);
+    expect(await fetchProviderModels("claude")).toEqual(["claude-v1"]);
+
+    // removeCustomModel invalidates only opencode
+    opencodeVersion = 3;
+    await removeCustomModel("opencode", "my-custom");
+    expect(await fetchProviderModels("opencode")).toEqual(["opencode-v3"]);
+    expect(await fetchProviderModels("claude")).toEqual(["claude-v1"]);
+
+    // syncAllModels invalidates every provider
+    opencodeVersion = 4;
+    claudeVersion = 4;
+    await syncAllModels();
+    expect(await fetchProviderModels("opencode")).toEqual(["opencode-v4"]);
+    expect(await fetchProviderModels("claude")).toEqual(["claude-v4"]);
+  });
+
+  it("keeps App.tsx free of dead agentsActive state and /api/agents board-edit refetch", () => {
+    const sources = import.meta.glob("../App.tsx", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    const appSource = Object.values(sources)[0] ?? "";
+    expect(appSource.length).toBeGreaterThan(0);
+    expect(appSource).not.toContain("agentsActive");
+    expect(appSource).not.toContain('fetch("/api/agents")');
+  });
+});

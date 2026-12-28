@@ -189,4 +189,62 @@ describe("AgentPicker", () => {
     expect(screen.getByLabelText("Role")).toBeInTheDocument();
     expect(screen.getByLabelText("Verification command")).toBeInTheDocument();
   });
+
+  it("fetches models only for the active provider tab and lazily on tab switch", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await screen.findByText("v4.1-flash");
+
+    // Only the active provider ("opencode") should be fetched — not claude or codex
+    expect(fetchProviderModels).toHaveBeenCalledTimes(1);
+    expect(fetchProviderModels).toHaveBeenCalledWith("opencode");
+
+    // Switching to Claude Code fetches only claude
+    await user.click(screen.getByRole("button", { name: /Claude Code/ }));
+    await screen.findByText("sonnet");
+    expect(fetchProviderModels).toHaveBeenCalledTimes(2);
+    expect(fetchProviderModels).toHaveBeenLastCalledWith("claude");
+  });
+
+  it("fetches only unique favorited providers when viewing favorites", async () => {
+    localStorage.setItem(
+      "bark:model-favorites:v1",
+      JSON.stringify(["claude::sonnet", "claude::opus"])
+    );
+    const user = userEvent.setup();
+    renderPicker();
+    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await screen.findByText("v4.1-flash");
+    fetchProviderModels.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Favorite models" }));
+    await screen.findByText("sonnet");
+
+    // Both favorites belong to "claude", so only 1 call for "claude" is issued (not codex or opencode)
+    expect(fetchProviderModels).toHaveBeenCalledTimes(1);
+    expect(fetchProviderModels).toHaveBeenCalledWith("claude");
+  });
+
+  it("issues zero model fetches on favorites tab when no favorites exist", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    await screen.findByText("v4.1-flash");
+    fetchProviderModels.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Favorite models" }));
+    expect(screen.getByText(/No favorites yet/)).toBeInTheDocument();
+    expect(fetchProviderModels).not.toHaveBeenCalled();
+  });
+
+  it("preserves fallback to agent.modelOptions while active provider catalog loads", async () => {
+    fetchProviderModels.mockImplementationOnce(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    const agent = makeAgent({ modelOptions: ["fallback/model-1"] });
+    renderPicker(agent);
+
+    await user.click(screen.getByRole("button", { name: /^Agent and model/ }));
+    expect(screen.getByText("model-1")).toBeInTheDocument();
+  });
 });
