@@ -8,7 +8,7 @@ use tower::ServiceExt;
 /// normalized line each, sorted. Pins paths *and* handler bindings so the
 /// server split (M4b) is provably a pure move.
 fn route_table_from_source(src: &str) -> Vec<String> {
-    let start = src.find("pub async fn run_with_shutdown").expect("router fn");
+    let start = src.find("pub(crate) fn build_router").expect("router fn");
     let body = &src[start..];
     let end = body.find("\n}\n").expect("router fn end");
     let body = &body[..end];
@@ -52,6 +52,65 @@ fn route_table_snapshot() {
 }
 
 #[test]
+fn every_registered_route_has_explicit_auth_scope() {
+    let routes = route_table_from_source(include_str!("lib.rs"));
+    assert!(routes.len() >= 200, "parser found too few routes");
+
+    for entry in &routes {
+        let scope_count = entry.matches("scoped(AuthScope::").count();
+        assert!(
+            scope_count >= 1,
+            "route lacks explicit AuthScope annotation: {entry}"
+        );
+
+        let method_count = ["get(", "post(", "put(", "patch(", "delete("]
+            .iter()
+            .map(|m| entry.matches(m).count())
+            .sum::<usize>();
+        assert_eq!(
+            scope_count, method_count,
+            "every HTTP method on a route must declare an explicit AuthScope: {entry}"
+        );
+
+        if entry.contains("AuthScope::Public") {
+            assert!(
+                entry.starts_with("\"/api/ping\","),
+                "AuthScope::Public is strictly reserved for exact /api/ping, found: {entry}"
+            );
+        }
+    }
+
+    // Pin the 6 newly Exec-scoped routes so they cannot silently drift back.
+    for required_exec in [
+        "\"/api/gate/check\", scoped(AuthScope::Exec, &s, post(gate_check_handler))",
+        "\"/api/project/onboard\", scoped(AuthScope::Exec, &s, post(onboard_project_handler))",
+        "\"/api/receipts/{id}/verify\", scoped(AuthScope::Exec, &s, post(verify_receipt_handler))",
+        "\"/api/tasks/{task_id}/complete\", scoped(AuthScope::Exec, &s, post(complete_task_handler))",
+    ] {
+        assert!(
+            routes.iter().any(|r| r == required_exec),
+            "expected Exec route missing: {required_exec}"
+        );
+    }
+    assert!(
+        routes.iter().any(|r| {
+            r.starts_with("\"/api/settings\",")
+                && r.contains("scoped(AuthScope::Read, &s, get(get_settings_handler))")
+                && r.contains("scoped(AuthScope::Exec, &s, put(save_settings_handler))")
+        }),
+        "expected /api/settings GET=Read, PUT=Exec"
+    );
+    assert!(
+        routes.iter().any(|r| {
+            r.starts_with("\"/api/runs/{id}/gate\",")
+                && r.contains("scoped(AuthScope::Read, &s, get(run_gate_handler))")
+                && r.contains("scoped(AuthScope::Exec, &s, post(check_run_handler))")
+        }),
+        "expected /api/runs/{{id}}/gate GET=Read, POST=Exec"
+    );
+}
+
+#[test]
 fn steer_reports_not_delivered() {
     let body = steer_response_body("sess-x", "focus on tests");
     assert_eq!(body["delivered"], false);
@@ -79,17 +138,18 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
 /// The real auth middleware around the ping route plus a protected control
 /// route, so the public-route exemption is exercised, not just the handler.
 fn test_router(state: Arc<AppState>) -> Router {
+    let s = state.clone();
     Router::new()
         .route("/", get(|| async { "index" }))
-        .route("/api/ping", get(ping_handler))
-        .route("/api/auth/session", get(auth_session_handler))
-        .route("/api/config", get(|| async { "config" }))
+        .route("/api/ping", scoped(AuthScope::Public, &s, get(ping_handler)))
+        .route("/api/auth/session", scoped(AuthScope::Read, &s, get(auth_session_handler)))
+        .route("/api/config", scoped(AuthScope::Read, &s, get(|| async { "config" })))
         // B5.4: representative high-risk surfaces (dummy handlers; auth_layer exercised)
-        .route("/api/exec", post(|| async { "exec-ok" }))
-        .route("/api/repo/file", get(|| async { "repo-ok" }))
-        .route("/api/git/push", post(|| async { "push-ok" }))
-        .route("/ws", get(|| async { "ws-ok" }))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .route("/api/exec", scoped(AuthScope::Exec, &s, post(|| async { "exec-ok" })))
+        .route("/api/repo/file", scoped(AuthScope::Read, &s, get(|| async { "repo-ok" })))
+        .route("/api/git/push", scoped(AuthScope::Exec, &s, post(|| async { "push-ok" })))
+        .route("/ws", scoped(AuthScope::Read, &s, get(|| async { "ws-ok" })))
+        .layer(middleware::from_fn_with_state(state.clone(), bootstrap_layer))
         .with_state(state)
 }
 
@@ -515,17 +575,218 @@ fn percent_decode_handles_encoded() {
     assert_eq!(percent_decode("+"), "+");
 }
 
-#[test]
-fn route_scope_classifies_sensitive_surfaces() {
-    assert_eq!(route_scope("GET", "/api/ping"), AuthScope::Public);
-    assert_eq!(route_scope("GET", "/api/board"), AuthScope::Read);
-    assert_eq!(route_scope("GET", "/api/repo/file"), AuthScope::Read);
-    assert_eq!(route_scope("POST", "/api/exec"), AuthScope::Exec);
-    assert_eq!(route_scope("POST", "/api/exec/stream"), AuthScope::Exec);
-    assert_eq!(route_scope("POST", "/api/git/push"), AuthScope::Exec);
-    assert_eq!(route_scope("POST", "/api/runs/abc/merge"), AuthScope::Maintain);
-    assert_eq!(route_scope("POST", "/api/runs/abc/stop"), AuthScope::Operate);
-    assert_eq!(route_scope("POST", "/api/board"), AuthScope::Maintain);
+/// Protected routes without an explicit `AuthScope` extension must fail closed
+/// with HTTP 403 inside `auth_layer` (no path-string fallback).
+#[tokio::test]
+async fn unscoped_protected_route_fails_closed_with_403() {
+    let state = test_state(Some("secret"));
+    let app = Router::new()
+        .route("/api/unscoped", post(|| async { "must-not-run" }))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .with_state(state);
+
+    // Even with a valid Bearer token, a missing scope fails closed with 403.
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/unscoped")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+
+    // Cookie-only also fails closed with 403.
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/unscoped")
+        .header(header::COOKIE, "barkcli_session=secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+
+    // Even when token is None (embedded/test state), missing scope fails closed with 403.
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/unscoped", get(|| async { "must-not-run" }))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .with_state(state);
+    assert_eq!(app.oneshot(get_request("/api/unscoped")).await.unwrap().status(), StatusCode::FORBIDDEN);
+}
+
+/// `AuthScope::Public` is strictly reserved for exact `/api/ping`.
+#[tokio::test]
+async fn public_scope_on_non_ping_route_fails_closed_with_403() {
+    let state = test_state(Some("secret"));
+    let s = state.clone();
+    let app = Router::new()
+        .route("/api/not-ping", scoped(AuthScope::Public, &s, get(|| async { "nope" })))
+        .layer(middleware::from_fn_with_state(state.clone(), bootstrap_layer))
+        .with_state(state);
+
+    let req = Request::builder()
+        .method("GET")
+        .uri("/api/not-ping")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+}
+
+/// Integration test against the full production router: cookie-only browser
+/// sessions receive HTTP 403 on all newly `AuthScope::Exec` routes, while
+/// valid `Authorization: Bearer <token>` requests pass auth and succeed.
+#[tokio::test]
+async fn exec_routes_reject_cookie_only_and_allow_bearer_on_production_router() {
+    let proj = with_temp_project();
+    let bark_home = proj.root().join(".bark-home");
+    std::fs::create_dir_all(&bark_home).unwrap();
+    let prev_bark_home = std::env::var_os("BARKCLI_HOME");
+    std::env::set_var("BARKCLI_HOME", &bark_home);
+
+    struct RestoreBarkHome(Option<std::ffi::OsString>);
+    impl Drop for RestoreBarkHome {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(val) => std::env::set_var("BARKCLI_HOME", val),
+                None => std::env::remove_var("BARKCLI_HOME"),
+            }
+        }
+    }
+    let _restore_home = RestoreBarkHome(prev_bark_home);
+
+    // Seed a board, task, run, and receipt so Bearer requests succeed with 200 OK.
+    std::fs::write(
+        proj.root().join("tasks.board"),
+        "title: tasks\ncolumns:\n- id: todo\n  name: Todo\ncards:\n- id: card-1\n  title: Verify gate\n  column: todo\n",
+    )
+    .unwrap();
+
+    // Seed a real bark-managed worktree + run for POST /api/runs/{id}/gate.
+    let wt_path = proj.root().join(".board").join("worktrees").join("run-exec-test");
+    std::fs::create_dir_all(wt_path.parent().unwrap()).unwrap();
+    let wt_out = barkcli_core::util::git::git_command()
+        .current_dir(proj.root())
+        .args(["worktree", "add", "-q", "-b", "bark/run-exec-test"])
+        .arg(&wt_path)
+        .output()
+        .unwrap();
+    assert!(
+        wt_out.status.success(),
+        "git worktree add failed: {}",
+        String::from_utf8_lossy(&wt_out.stderr)
+    );
+    let rt_store = barkcli_core::runtime::RuntimeStore::from_project().unwrap();
+    let mut run = rt_store.create_run(&sm_test_start("run_exec_test")).unwrap();
+    run.status = barkcli_core::runtime::RunStatus::Passed;
+    run.worktree = Some(wt_path.to_string_lossy().to_string());
+    run.branch = Some("bark/run-exec-test".into());
+    rt_store.save_run(&run).unwrap();
+
+    // Seed a receipt for POST /api/receipts/{id}/verify.
+    let receipt = barkcli_core::receipt::builder::build(
+        barkcli_core::receipt::builder::ReceiptInput {
+            card_id: "card-1".into(),
+            card_title: "Verify gate".into(),
+            card_description: None,
+            task_id: None,
+            run_id: Some("run_exec_test".into()),
+            thread_id: None,
+            agent: Default::default(),
+            workspace: Default::default(),
+            diff: Default::default(),
+            gate: None,
+            guard: None,
+            review: Default::default(),
+            created_at: None,
+        },
+    );
+    let receipt = barkcli_core::receipt::save_receipt(proj.root(), receipt).unwrap();
+
+    let app = build_router(test_state(Some("secret")));
+
+    // Create a real task via POST /api/tasks so POST /api/tasks/{task_id}/complete succeeds.
+    let create_task_req = Request::builder()
+        .method("POST")
+        .uri("/api/tasks")
+        .header(header::AUTHORIZATION, "Bearer secret")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(
+            serde_json::json!({
+                "title": "Verify gate task",
+                "board": "tasks",
+                "card_id": "card-1",
+                "required_role": "developer"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let create_task_res = app.clone().oneshot(create_task_req).await.unwrap();
+    assert_eq!(create_task_res.status(), StatusCode::OK);
+    let created_task: serde_json::Value =
+        serde_json::from_slice(&to_bytes(create_task_res.into_body(), 16384).await.unwrap())
+            .unwrap();
+    let task_id = created_task["id"].as_str().unwrap().to_string();
+
+    let exec_cases: Vec<(&str, String, String)> = vec![
+        ("POST", "/api/exec".into(), r#"{"command":"printf CONTROL"}"#.into()),
+        ("POST", "/api/gate/check".into(), r#"{"command":"true"}"#.into()),
+        ("POST", "/api/runs/run_exec_test/gate?name=tasks".into(), r#"{"command":"true"}"#.into()),
+        ("POST", format!("/api/tasks/{task_id}/complete"), r#"{"summary":"done","command":"true"}"#.into()),
+        ("PUT", "/api/settings".into(), "{}".into()),
+        ("POST", format!("/api/receipts/{}/verify", receipt.id), "{}".into()),
+        ("POST", "/api/project/onboard".into(), "{}".into()),
+    ];
+
+    // 1. Cookie-only must be rejected with HTTP 403 on every Exec route.
+    for (method, uri, body) in &exec_cases {
+        let req = Request::builder()
+            .method(*method)
+            .uri(uri.as_str())
+            .header(header::COOKIE, "barkcli_session=secret")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.clone()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "cookie-only {} {} must return 403",
+            method,
+            uri
+        );
+    }
+
+    // 2. Cookie-only still succeeds on Read routes (e.g. GET /api/settings).
+    let req = Request::builder()
+        .method("GET")
+        .uri("/api/settings")
+        .header(header::COOKIE, "barkcli_session=secret")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK, "cookie-only GET /api/settings must remain 200");
+
+    // 3. Valid Authorization: Bearer <token> succeeds with 200 OK on all 6 target Exec routes.
+    for (method, uri, body) in &exec_cases {
+        let req = Request::builder()
+            .method(*method)
+            .uri(uri.as_str())
+            .header(header::AUTHORIZATION, "Bearer secret")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.clone()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let res_body = to_bytes(res.into_body(), 16384).await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "Bearer {} {} should succeed, got {} ({})",
+            method,
+            uri,
+            status,
+            String::from_utf8_lossy(&res_body)
+        );
+    }
 }
 
 // ── Trust layer routes (SPEC-007) ──
@@ -598,14 +859,15 @@ fn with_temp_project() -> TempProject {
 }
 
 fn trust_router(state: Arc<AppState>) -> Router {
+    let s = state.clone();
     Router::new()
-        .route("/api/receipts", get(list_receipts_handler))
-        .route("/api/receipts/{id}", get(get_receipt_handler))
-        .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
-        .route("/api/guard/scan", post(guard_scan_handler))
-        .route("/api/review/queue", get(review_queue_handler))
-        .route("/api/review/count", get(review_count_handler))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+        .route("/api/receipts", scoped(AuthScope::Read, &s, get(list_receipts_handler)))
+        .route("/api/receipts/{id}", scoped(AuthScope::Read, &s, get(get_receipt_handler)))
+        .route("/api/receipts/{id}/verify", scoped(AuthScope::Exec, &s, post(verify_receipt_handler)))
+        .route("/api/guard/scan", scoped(AuthScope::Operate, &s, post(guard_scan_handler)))
+        .route("/api/review/queue", scoped(AuthScope::Read, &s, get(review_queue_handler)))
+        .route("/api/review/count", scoped(AuthScope::Read, &s, get(review_count_handler)))
+        .layer(middleware::from_fn_with_state(state.clone(), bootstrap_layer))
         .with_state(state)
 }
 
@@ -1575,7 +1837,7 @@ async fn dev_servers_lists_listening_ports() {
 
     let Json(body) = dev_servers_handler().await;
     assert!(body["servers"].is_array(), "{body}");
-    assert!(include_str!("lib.rs").contains(".route(\"/api/dev-servers\", get(dev_servers_handler))"));
+    assert!(include_str!("lib.rs").contains(".route(\"/api/dev-servers\", scoped(AuthScope::Read, &s, get(dev_servers_handler)))"));
 }
 
 // ── Quick open: streaming command output (launch Waves 1-3, Task 16) ──
@@ -1605,7 +1867,7 @@ async fn exec_stream_emits_lines_then_exit() {
         }
         other => panic!("last event must be the exit: {other:?}"),
     }
-    assert!(include_str!("lib.rs").contains(".route(\"/api/exec/stream\", post(exec_stream_handler))"));
+    assert!(include_str!("lib.rs").contains(".route(\"/api/exec/stream\", scoped(AuthScope::Exec, &s, post(exec_stream_handler)))"));
 }
 
 #[tokio::test]

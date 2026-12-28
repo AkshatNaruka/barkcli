@@ -2269,14 +2269,21 @@ export async function fetchRunGate(runId: string): Promise<RunGate | null> {
   }
 }
 
-/** Explicit, user-requested checks in the isolated worktree. */
-export async function runChecks(runId: string, command?: string): Promise<RunRecord> {
+/** Explicit, user-requested checks in the isolated worktree (Exec scope; requires Bearer token). */
+export async function runChecks(runId: string): Promise<RunRecord> {
   const response = await fetch(apiUrl(`/api/runs/${encodeURIComponent(runId)}/gate`), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command: command?.trim() || undefined }),
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    if (response.status === 403) {
+      throw new Error(
+        body.error ||
+          "Running checks requires Bearer token authorization (open the server URL with ?token=… to elevate this session).",
+      );
+    }
     throw new Error(body.error || "Checks could not run. Inspect the worktree and try again.");
   }
   return response.json();
