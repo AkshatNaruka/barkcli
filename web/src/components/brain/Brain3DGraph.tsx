@@ -80,6 +80,12 @@ const GEO = {
   shell: new THREE.SphereGeometry(1, 28, 20),
 };
 
+const INITIAL_RING_STYLE: React.CSSProperties = {
+  display: "none",
+  width: "24px",
+  height: "24px",
+};
+
 export function Brain3DGraph({
   nodes,
   edges,
@@ -93,16 +99,20 @@ export function Brain3DGraph({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const graphRef = useRef<ForceGraph3DInstance | null>(null);
+  const ringRef = useRef<HTMLDivElement | null>(null);
+  const dimsRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const simNodeMapRef = useRef<Map<string, any>>(new Map());
+  const projVecRef = useRef<THREE.Vector3>(new THREE.Vector3());
+  const lastRingRef = useRef<{ x: number; y: number; size: number; visible: boolean }>({
+    x: Number.NaN,
+    y: Number.NaN,
+    size: Number.NaN,
+    visible: false,
+  });
 
   const [spin, setSpin] = useState(true);
   const [hoveredNode, setHoveredNode] = useState<BrainNode | null>(null);
   const [activeNeighbors, setActiveNeighbors] = useState<BrainNode[]>([]);
-  const [ringPos, setRingPos] = useState<{ x: number; y: number; size: number; visible: boolean }>({
-    x: 0,
-    y: 0,
-    size: 24,
-    visible: false,
-  });
 
   // Filter nodes based on tier, kind, and search
   const filteredNodes = useMemo(() => {
@@ -290,11 +300,18 @@ export function Brain3DGraph({
       controls.autoRotateSpeed = 0.45;
     }
 
+    // Initialize cached container dimensions and track resizes
+    dimsRef.current = {
+      width: containerRef.current.clientWidth,
+      height: containerRef.current.clientHeight,
+    };
+
     // Window / element resize observer
     const ro = new ResizeObserver(() => {
       if (!containerRef.current) return;
       const w = containerRef.current.clientWidth;
       const h = containerRef.current.clientHeight;
+      dimsRef.current = { width: w, height: h };
       if (w > 0 && h > 0) {
         graph.width(w).height(h);
       }
@@ -312,8 +329,14 @@ export function Brain3DGraph({
   // Update Graph Data when filtered nodes/edges change
   useEffect(() => {
     if (!graphRef.current) return;
+    const simNodes = filteredNodes.map((n) => ({ ...n }));
+    const nextSimNodeMap = new Map<string, any>();
+    for (const n of simNodes) {
+      nextSimNodeMap.set(n.id, n);
+    }
+    simNodeMapRef.current = nextSimNodeMap;
     const gData = {
-      nodes: filteredNodes.map((n) => ({ ...n })),
+      nodes: simNodes,
       links: filteredEdges.map((e) => ({ ...e, source: e.from, target: e.to })),
     };
     graphRef.current.graphData(gData);
@@ -348,37 +371,89 @@ export function Brain3DGraph({
       });
   }, [selectedId, hoveredNode]);
 
-  // Update screen-space selection ring
+  // Update screen-space selection ring via DOM ref without triggering React re-renders
   useEffect(() => {
-    let animId: number;
+    const hideRing = () => {
+      const el = ringRef.current;
+      if (!el) return;
+      if (lastRingRef.current.visible || el.style.display !== "none") {
+        el.style.display = "none";
+        lastRingRef.current.visible = false;
+      }
+    };
+
+    if (!selectedId) {
+      hideRing();
+      return;
+    }
+
+    let animId = 0;
     const updateRing = () => {
-      if (!selectedId || !graphRef.current || !containerRef.current) {
-        setRingPos((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      const graph = graphRef.current;
+      const container = containerRef.current;
+      if (!graph || !container) {
+        hideRing();
         animId = requestAnimationFrame(updateRing);
         return;
       }
 
-      const gData = graphRef.current.graphData();
-      const nodeObj = gData.nodes.find((n: any) => n.id === selectedId);
-      if (nodeObj && nodeObj.x !== undefined) {
-        const camera = graphRef.current.camera();
-        const rect = containerRef.current.getBoundingClientRect();
-        const v = new THREE.Vector3(nodeObj.x, nodeObj.y, nodeObj.z);
+      const nodeObj = simNodeMapRef.current.get(selectedId);
+      if (
+        nodeObj &&
+        nodeObj.x !== undefined &&
+        nodeObj.y !== undefined &&
+        nodeObj.z !== undefined
+      ) {
+        const camera = graph.camera();
+        if (!camera) {
+          hideRing();
+          animId = requestAnimationFrame(updateRing);
+          return;
+        }
+
+        let { width, height } = dimsRef.current;
+        if (width <= 0 || height <= 0) {
+          width = container.clientWidth;
+          height = container.clientHeight;
+          if (width > 0 && height > 0) {
+            dimsRef.current = { width, height };
+          }
+        }
+
+        const v = projVecRef.current;
+        v.set(nodeObj.x, nodeObj.y, nodeObj.z);
+        const dist = camera.position.distanceTo(v);
         v.project(camera);
 
-        const isBehind = v.z > 1;
-        if (isBehind) {
-          setRingPos((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        if (v.z > 1) {
+          hideRing();
         } else {
-          const x = ((v.x + 1) / 2) * rect.width;
-          const y = ((-v.y + 1) / 2) * rect.height;
-          const dist = camera.position.distanceTo(new THREE.Vector3(nodeObj.x, nodeObj.y, nodeObj.z));
-          const size = Math.max(20, Math.min(80, (400 / dist) * 28));
+          const x = ((v.x + 1) / 2) * width;
+          const y = ((-v.y + 1) / 2) * height;
+          const size = dist > 0 ? Math.max(20, Math.min(80, (400 / dist) * 28)) : 80;
 
-          setRingPos({ x, y, size, visible: true });
+          const el = ringRef.current;
+          if (el) {
+            const last = lastRingRef.current;
+            const changed =
+              !last.visible ||
+              Math.abs(x - last.x) >= 0.25 ||
+              Math.abs(y - last.y) >= 0.25 ||
+              Math.abs(size - last.size) >= 0.25;
+            if (changed) {
+              el.style.display = "";
+              el.style.width = `${size}px`;
+              el.style.height = `${size}px`;
+              el.style.transform = `translate3d(${x - size / 2}px, ${y - size / 2}px, 0)`;
+              last.x = x;
+              last.y = y;
+              last.size = size;
+              last.visible = true;
+            }
+          }
         }
       } else {
-        setRingPos((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        hideRing();
       }
 
       animId = requestAnimationFrame(updateRing);
@@ -395,8 +470,7 @@ export function Brain3DGraph({
     onSelectNode(target);
 
     if (graphRef.current) {
-      const gData = graphRef.current.graphData();
-      const nodeObj = gData.nodes.find((n: any) => n.id === id);
+      const nodeObj = simNodeMapRef.current.get(id);
       if (nodeObj && nodeObj.x !== undefined) {
         const distance = 90;
         const distRatio = 1 + distance / Math.hypot(nodeObj.x, nodeObj.y, nodeObj.z);
@@ -422,20 +496,15 @@ export function Brain3DGraph({
         <div ref={containerRef} className="w-full h-full focus-ring-inset" />
 
         {/* Floating Screen-Space Pulsing Ring on Selected Node */}
-        {ringPos.visible && (
-          <div
-            className="absolute pointer-events-none transform -translate-x-1/2 -translate-y-1/2 transition-opacity duration-300"
-            style={{
-              left: `${ringPos.x}px`,
-              top: `${ringPos.y}px`,
-              width: `${ringPos.size}px`,
-              height: `${ringPos.size}px`,
-            }}
-          >
-            <div className="w-full h-full rounded-full border-2 border-accent/90 animate-ping opacity-75" />
-            <div className="absolute inset-0 rounded-full border border-accent shadow-[0_0_15px_rgba(31,107,82,0.8)]" />
-          </div>
-        )}
+        <div
+          ref={ringRef}
+          data-testid="brain-3d-selection-ring"
+          className="absolute top-0 left-0 pointer-events-none transition-opacity duration-300"
+          style={INITIAL_RING_STYLE}
+        >
+          <div className="w-full h-full rounded-full border-2 border-accent/90 animate-ping opacity-75" />
+          <div className="absolute inset-0 rounded-full border border-accent shadow-[0_0_15px_rgba(31,107,82,0.8)]" />
+        </div>
 
         {/* 3D Graph Floating Controls (Bottom-Left) */}
         <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1.5 p-1 rounded-lg bg-surface/80 backdrop-blur-md border border-border/60 shadow-lg text-xs">
