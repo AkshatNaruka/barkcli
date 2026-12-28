@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OrchestraWorkView } from "./OrchestraWorkView";
 import type { OrchestraSnapshot, ProductPlan } from "../lib/types";
+
+const wsState = vi.hoisted(() => ({
+  listeners: new Set<(version: number) => void>(),
+}));
 
 const api = vi.hoisted(() => ({
   approveOrchestraPlan: vi.fn(),
@@ -11,6 +15,13 @@ const api = vi.hoisted(() => ({
   answerOrchestraQuestion: vi.fn(),
   assignOrchestraTask: vi.fn(),
   cancelOrchestraPlan: vi.fn(),
+  cardPlanAndRun: vi.fn(),
+  connectWs: vi.fn((cb: (version: number) => void) => {
+    wsState.listeners.add(cb);
+    return () => {
+      wsState.listeners.delete(cb);
+    };
+  }),
   createOrchestraPlan: vi.fn(),
   dispatchOrchestraPlan: vi.fn(),
   fetchOrchestra: vi.fn(),
@@ -109,7 +120,21 @@ function snapshot(plans: ProductPlan[]): OrchestraSnapshot {
 describe("OrchestraWorkView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    wsState.listeners.clear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
     api.fetchOrchestra.mockResolvedValue(snapshot([plan()]));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
   });
 
   it("shows the plan as a workflow graph by default", async () => {
@@ -147,5 +172,192 @@ describe("OrchestraWorkView", () => {
     const summary = document.querySelector(".sr-only");
     expect(summary?.textContent).toContain("Build authorize endpoint: Merged, no dependencies");
     expect(summary?.textContent).toContain("Add session cookie write: Running, after t1");
+  });
+
+  it("aborts in-flight fetchOrchestra on unmount and prevents post-unmount state updates", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    api.fetchOrchestra.mockImplementation((_advance?: boolean, signal?: AbortSignal) => {
+      capturedSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    const { unmount } = render(<OrchestraWorkView boardName="dev" board={null} />);
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not schedule overlapping fetchOrchestra requests while a previous fetch is pending (>2.5s)", async () => {
+    vi.useFakeTimers();
+    let resolveSecond!: (value: OrchestraSnapshot) => void;
+    let callCount = 0;
+
+    api.fetchOrchestra.mockImplementation(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve(snapshot([plan({ status: "running" })]));
+      }
+      return new Promise<OrchestraSnapshot>((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+
+    render(<OrchestraWorkView boardName="dev" board={null} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(1);
+
+    // First active poll starts after 2500ms.
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
+    expect(api.fetchOrchestra).toHaveBeenLastCalledWith(true, expect.any(AbortSignal));
+
+    // Advance 10s while the second request is still pending + emit WS reload: must NOT overlap.
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      wsState.listeners.forEach((cb) => cb(2));
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
+
+    // Resolve second request; third request should only fire 2500ms after completion.
+    await act(async () => {
+      resolveSecond(snapshot([plan({ status: "running" })]));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(2499);
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(3);
+  });
+
+  it("pauses OrchestraWorkView polling in Live attempts mode, aborts stale requests, and sends 0 hidden-tab requests over 60s", async () => {
+    vi.useFakeTimers();
+    let pendingSignal: AbortSignal | undefined;
+    let orchestraCalls = 0;
+
+    api.fetchOrchestra.mockImplementation((_advance?: boolean, signal?: AbortSignal) => {
+      orchestraCalls += 1;
+      if (orchestraCalls === 1) {
+        return Promise.resolve(snapshot([plan({ status: "running" })]));
+      }
+      pendingSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ agents: [], tasks: [], sessions: [], status: "idle" }),
+    }) as Response);
+
+    render(<OrchestraWorkView boardName="dev" board={null} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(1);
+
+    // Start an in-flight active poll, then switch to Live attempts mode.
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
+    expect(pendingSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Live attempts" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Switching to Live attempts aborted the stale OrchestraWorkView request.
+    expect(pendingSignal?.aborted).toBe(true);
+    // OrchestrateView ran its initial 4 fetches.
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+
+    // Advance 10s in visible Live attempts mode: OrchestraWorkView must NOT poll at all.
+    api.fetchOrchestra.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(0);
+
+    // Now hide the tab for 60 seconds in Live attempts mode:
+    // Both OrchestraWorkView and OrchestrateView must send 0 requests (down from 84/min).
+    api.fetchOrchestra.mockClear();
+    fetchSpy.mockClear();
+    await act(async () => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(30_000);
+      wsState.listeners.forEach((cb) => cb(99));
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it("refreshes on connectWs reload when visible in Team work mode and stays silent when hidden", async () => {
+    vi.useFakeTimers();
+    api.fetchOrchestra.mockResolvedValue(snapshot([plan({ status: "awaiting_approval" })]));
+
+    render(<OrchestraWorkView boardName="dev" board={null} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(1);
+
+    // Visible WS reload triggers a refresh.
+    await act(async () => {
+      wsState.listeners.forEach((cb) => cb(2));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
+
+    // Hidden WS reload stays silent.
+    await act(async () => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      wsState.listeners.forEach((cb) => cb(3));
+      await Promise.resolve();
+    });
+    expect(api.fetchOrchestra).toHaveBeenCalledTimes(2);
   });
 });

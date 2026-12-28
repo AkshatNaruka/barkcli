@@ -4,6 +4,7 @@ import { IconButton } from "./IconButton";
 import { agentColor } from "../lib/agents";
 import { isReplayMode, restartReplay } from "../lib/replay";
 import { cardPlanAndRun } from "../lib/api";
+import { useVisibilityPolling, type PollReason } from "../lib/useVisibilityPolling";
 import { QuietSelect } from "./QuietSelect";
 import { AccessibleDialog } from "./AccessibleDialog";
 
@@ -750,17 +751,18 @@ export function OrchestrateView({ boardName }: { boardName: string | null }) {
   }, []);
 
   const load = useCallback(
-    async (initial = false) => {
+    async (initial = false, signal?: AbortSignal) => {
       if (initial) setLoading(true);
+      const init = signal ? { signal } : undefined;
       const [agentsRes, tasksRes, statusRes, liveRes] = await Promise.all([
-        fetch("/api/agents").then((r) => r.json()).catch(() => null),
-        fetch(`/api/tasks${boardName ? `?name=${encodeURIComponent(boardName)}` : ""}`)
+        fetch("/api/agents", init).then((r) => r.json()).catch(() => null),
+        fetch(`/api/tasks${boardName ? `?name=${encodeURIComponent(boardName)}` : ""}`, init)
           .then((r) => r.json())
           .catch(() => null),
-        fetch("/api/orchestrate/status").then((r) => r.json()).catch(() => null),
-        fetch("/api/run/live").then((r) => r.json()).catch(() => null),
+        fetch("/api/orchestrate/status", init).then((r) => r.json()).catch(() => null),
+        fetch("/api/run/live", init).then((r) => r.json()).catch(() => null),
       ]);
-      if (!alive.current) return;
+      if (signal?.aborted || !alive.current) return;
 
       if (agentsRes && Array.isArray((agentsRes as { agents?: Agent[] }).agents)) {
         setAgents((agentsRes as { agents: Agent[] }).agents);
@@ -782,11 +784,20 @@ export function OrchestrateView({ boardName }: { boardName: string | null }) {
     [boardName]
   );
 
-  useEffect(() => {
-    load(true);
-    const timer = window.setInterval(() => load(false), 4000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+  const pollOrchestrate = useCallback(
+    async (signal: AbortSignal, reason: PollReason) => {
+      await load(reason === "initial", signal);
+    },
+    [load]
+  );
+
+  useVisibilityPolling({
+    poll: pollOrchestrate,
+    intervalMs: 4000,
+    enabled: true,
+    immediate: true,
+    subscribeWs: true,
+  });
 
   const agentCards = useMemo(() => {
     const cards = agents.map((agent) => ({

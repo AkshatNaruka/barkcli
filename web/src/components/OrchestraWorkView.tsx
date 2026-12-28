@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { OrchestrateView } from "./OrchestrateView";
+import {
+  isAbortError,
+  useVisibilityPolling,
+  type PollReason,
+} from "../lib/useVisibilityPolling";
 import type {
   AgentProfile,
   AssignmentRecommendation,
@@ -99,34 +104,63 @@ export function OrchestraWorkView({
     Record<string, AssignmentRecommendation[]>
   >({});
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
-
-  const load = useCallback(
-    async (initial = false, advance = false) => {
-      if (initial) setLoading(true);
-      const next = await fetchOrchestra(advance);
-      if (next) { setSnapshot(next); setError(null); }
-      else setError("Could not load orchestration. Check the local server and refresh.");
-      setLoading(false);
-    },
-    []
-  );
+  const alive = useRef(true);
+  const loadedBoardRef = useRef<string | null | undefined>(undefined);
+  const activeRef = useRef(false);
 
   useEffect(() => {
-    void load(true);
-  }, [load, boardName]);
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const load = useCallback(
+    async (initial = false, advance = false, signal?: AbortSignal) => {
+      if (initial) setLoading(true);
+      try {
+        const next = await fetchOrchestra(advance, signal);
+        if (signal?.aborted || !alive.current) return;
+        if (next) {
+          setSnapshot(next);
+          setError(null);
+        } else {
+          setError("Could not load orchestration. Check the local server and refresh.");
+        }
+        loadedBoardRef.current = boardName;
+        setLoading(false);
+      } catch (err) {
+        if (signal?.aborted || !alive.current || isAbortError(err)) return;
+        setError("Could not load orchestration. Check the local server and refresh.");
+        setLoading(false);
+      }
+    },
+    [boardName]
+  );
 
   const plans = snapshot?.plans || [];
   const active = plans.some(
     (plan) => plan.status === "running" || plan.status === "needs_attention"
   );
+  activeRef.current = active;
 
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => {
-      void load(false, true);
-    }, 2500);
-    return () => window.clearInterval(timer);
-  }, [active, load]);
+  const pollOrchestra = useCallback(
+    async (signal: AbortSignal, reason: PollReason) => {
+      const isInitial = reason === "initial" && loadedBoardRef.current !== boardName;
+      const advance =
+        reason === "interval" || (reason === "visibility" && activeRef.current);
+      await load(isInitial, advance, signal);
+    },
+    [load, boardName]
+  );
+
+  useVisibilityPolling({
+    poll: pollOrchestra,
+    intervalMs: active ? 2500 : null,
+    enabled: mode === "plans",
+    immediate: true,
+    subscribeWs: true,
+  });
 
   useEffect(() => {
     const cards = (board?.cards || []).filter((card) => card.column !== "done");

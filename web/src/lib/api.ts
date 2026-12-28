@@ -2504,13 +2504,28 @@ export async function setProfileStatus(id: string, status: ProfileStatus): Promi
   return postJson(`/api/agents/profiles/${encodeURIComponent(id)}/status`, { status });
 }
 
-export async function fetchOrchestra(autoDispatch = false): Promise<OrchestraSnapshot | null> {
+export async function fetchOrchestra(
+  autoDispatch = false,
+  signal?: AbortSignal
+): Promise<OrchestraSnapshot | null> {
   if (isVscode) return null;
   try {
-    const res = await fetch(apiUrl(`/api/orchestra?auto_dispatch=${autoDispatch ? "true" : "false"}`));
+    const res = await fetch(
+      apiUrl(`/api/orchestra?auto_dispatch=${autoDispatch ? "true" : "false"}`),
+      signal ? { signal } : undefined
+    );
     if (!res.ok) return null;
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (
+      signal?.aborted ||
+      (typeof err === "object" &&
+        err !== null &&
+        "name" in err &&
+        (err as { name?: unknown }).name === "AbortError")
+    ) {
+      throw err;
+    }
     return null;
   }
 }
