@@ -5,97 +5,28 @@ use crate::*;
 
 // ── Security middleware ──
 
-pub(crate) async fn auth_layer(
-    State(state): State<Arc<AppState>>,
-    req: Request,
-    next: Next,
-) -> Result<Response, Response> {
-    let path = req.uri().path();
-    let method = req.method().as_str().to_string();
+pub(crate) fn scoped(
+    scope: AuthScope,
+    state: &Arc<AppState>,
+    method: axum::routing::MethodRouter<Arc<AppState>>,
+) -> axum::routing::MethodRouter<Arc<AppState>> {
+    method.layer(
+        tower::ServiceBuilder::new()
+            .layer(axum::Extension(scope))
+            .layer(middleware::from_fn_with_state(state.clone(), auth_layer)),
+    )
+}
 
-    // Browser bootstrap: `GET /?token=…` exchanges the token for an HttpOnly,
-    // SameSite=Strict session cookie and redirects to the clean URL so the
-    // token never stays in browser history or leaks via Referer. The hash
-    // route (`#/chat`) is preserved by the browser across this redirect.
-    if path == "/" || path == "/index.html" {
-        if let Some(expected) = &state.token {
-            if let Some(supplied) = query_token(req.uri().query()) {
-                let ok = const_eq(&supplied, expected);
-                let mut builder = Response::builder()
-                    .status(StatusCode::SEE_OTHER)
-                    .header(header::LOCATION, path);
-                if ok {
-                    builder = builder.header(header::SET_COOKIE, session_cookie(expected));
-                }
-                return Ok(builder
-                    .body(axum::body::Body::empty())
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()));
-            }
-        }
-        return Ok(next.run(req).await);
-    }
-
+fn is_protected_path(path: &str) -> bool {
     // Static assets (index.html, js, css) are public — the app carries the
     // token on its own /api requests. Protect only data + websocket routes.
     // `/api/ping` is the one public API route: uptime monitors cannot carry a
     // token, and the payload (time, version, uptime) holds no project data.
     // Exact literal, not a prefix, so it cannot widen to `/api/ping/...`.
-    let is_protected =
-        path == "/ws" || (path.starts_with("/api/") && path != "/api/ping");
-    if !is_protected {
-        return Ok(next.run(req).await);
-    }
+    path == "/ws" || (path.starts_with("/api/") && path != "/api/ping")
+}
 
-    // Query-string tokens are never accepted on protected APIs: URLs leak
-    // through logs, history and Referer headers. Browsers exchange once at /
-    // for a cookie; API clients send Authorization: Bearer.
-    if query_token(req.uri().query()).is_some() {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({
-                "error": "query-string tokens are not accepted; send Authorization: Bearer <token> or open /?token=<token> once in a browser"
-            })),
-        )
-            .into_response());
-    }
-
-    if let Some(expected) = &state.token {
-        let mut bearer_ok = false;
-        if let Some(ah) = req.headers().get(header::AUTHORIZATION) {
-            if let Ok(s) = ah.to_str() {
-                if let Some(bearer) = s.strip_prefix("Bearer ") {
-                    bearer_ok = const_eq(bearer, expected);
-                }
-            }
-        }
-        let cookie_ok = req
-            .headers()
-            .get(header::COOKIE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|raw| session_cookie_value(raw))
-            .is_some_and(|value| const_eq(&value, expected));
-        if !bearer_ok && !cookie_ok {
-            return Err((
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"error": "unauthorized: missing or invalid token"})),
-            )
-                .into_response());
-        }
-        // Enforce the route scope registry: the highest-risk exec scope
-        // (shell, git push, open) requires the bearer token itself, not just
-        // an ambient browser cookie, so a CSRF-style request cannot reach it.
-        let scope = route_scope(&method, path);
-        if scope == AuthScope::Exec && !bearer_ok {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({
-                    "error": "exec-scope route requires Authorization: Bearer <token> (cookie sessions cannot run exec actions)"
-                })),
-            )
-                .into_response());
-        }
-    }
-
+fn check_host_and_origin(state: &AppState, req: &Request) -> Result<(), Response> {
     // DNS-rebinding guard: only needed when a server was built without a
     // token (tests/embedded). Production `effective_token` always configures
     // one, including loopback.
@@ -137,12 +68,196 @@ pub(crate) async fn auth_layer(
         }
     }
 
-    // Route scope classification is enforced above (public exact route and
-    // bearer-only exec); unknown public paths are rejected defensively.
-    if route_scope(&method, path) == AuthScope::Public {
+    Ok(())
+}
+
+/// Outer router middleware: handles the `GET /?token=…` browser cookie
+/// bootstrap before static fallback, and rejects unauthenticated or
+/// cross-origin requests to protected paths (including unmatched `/api/*`
+/// paths such as `/api/ping/extra`) before routing.
+pub(crate) async fn bootstrap_layer(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Result<Response, Response> {
+    let path = req.uri().path();
+
+    // Browser bootstrap: `GET /?token=…` exchanges the token for an HttpOnly,
+    // SameSite=Strict session cookie and redirects to the clean URL so the
+    // token never stays in browser history or leaks via Referer. The hash
+    // route (`#/chat`) is preserved by the browser across this redirect.
+    if path == "/" || path == "/index.html" {
+        if let Some(expected) = &state.token {
+            if let Some(supplied) = query_token(req.uri().query()) {
+                let ok = const_eq(&supplied, expected);
+                let mut builder = Response::builder()
+                    .status(StatusCode::SEE_OTHER)
+                    .header(header::LOCATION, path);
+                if ok {
+                    builder = builder.header(header::SET_COOKIE, session_cookie(expected));
+                }
+                return Ok(builder
+                    .body(axum::body::Body::empty())
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()));
+            }
+        }
+        return Ok(next.run(req).await);
+    }
+
+    if !is_protected_path(path) {
+        return Ok(next.run(req).await);
+    }
+
+    if query_token(req.uri().query()).is_some() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({
+                "error": "query-string tokens are not accepted; send Authorization: Bearer <token> or open /?token=<token> once in a browser"
+            })),
+        )
+            .into_response());
+    }
+
+    if let Some(expected) = &state.token {
+        let bearer_ok = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .is_some_and(|bearer| const_eq(bearer, expected));
+        let cookie_ok = req
+            .headers()
+            .get(header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(session_cookie_value)
+            .is_some_and(|value| const_eq(&value, expected));
+        if !bearer_ok && !cookie_ok {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "unauthorized: missing or invalid token"})),
+            )
+                .into_response());
+        }
+    }
+
+    check_host_and_origin(&state, &req)?;
+
+    Ok(next.run(req).await)
+}
+
+pub(crate) async fn auth_layer(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Result<Response, Response> {
+    let path = req.uri().path();
+    let declared_scope = req.extensions().get::<AuthScope>().copied();
+
+    // Browser bootstrap: `GET /?token=…` exchanges the token for an HttpOnly,
+    // SameSite=Strict session cookie and redirects to the clean URL so the
+    // token never stays in browser history or leaks via Referer. The hash
+    // route (`#/chat`) is preserved by the browser across this redirect.
+    if path == "/" || path == "/index.html" {
+        if let Some(expected) = &state.token {
+            if let Some(supplied) = query_token(req.uri().query()) {
+                let ok = const_eq(&supplied, expected);
+                let mut builder = Response::builder()
+                    .status(StatusCode::SEE_OTHER)
+                    .header(header::LOCATION, path);
+                if ok {
+                    builder = builder.header(header::SET_COOKIE, session_cookie(expected));
+                }
+                return Ok(builder
+                    .body(axum::body::Body::empty())
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()));
+            }
+        }
+        return Ok(next.run(req).await);
+    }
+
+    if !is_protected_path(path) {
+        // Exact `/api/ping` must also carry `AuthScope::Public` when registered
+        // through `scoped(...)` (or no scope on static assets).
+        if path == "/api/ping" && matches!(declared_scope, Some(s) if s != AuthScope::Public) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({"error": "route is not public"})),
+            )
+                .into_response());
+        }
+        return Ok(next.run(req).await);
+    }
+
+    // Query-string tokens are never accepted on protected APIs: URLs leak
+    // through logs, history and Referer headers. Browsers exchange once at /
+    // for a cookie; API clients send Authorization: Bearer.
+    if query_token(req.uri().query()).is_some() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({
+                "error": "query-string tokens are not accepted; send Authorization: Bearer <token> or open /?token=<token> once in a browser"
+            })),
+        )
+            .into_response());
+    }
+
+    let mut bearer_ok = false;
+    if let Some(expected) = &state.token {
+        if let Some(ah) = req.headers().get(header::AUTHORIZATION) {
+            if let Ok(s) = ah.to_str() {
+                if let Some(bearer) = s.strip_prefix("Bearer ") {
+                    bearer_ok = const_eq(bearer, expected);
+                }
+            }
+        }
+        let cookie_ok = req
+            .headers()
+            .get(header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(session_cookie_value)
+            .is_some_and(|value| const_eq(&value, expected));
+        if !bearer_ok && !cookie_ok {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "unauthorized: missing or invalid token"})),
+            )
+                .into_response());
+        }
+    }
+
+    check_host_and_origin(&state, &req)?;
+
+    // Fail-closed: every protected route MUST carry an explicit `AuthScope`
+    // extension attached at router registration. Unannotated routes are
+    // rejected with HTTP 403 rather than falling back to path heuristics.
+    let Some(scope) = declared_scope else {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "route is missing an explicit auth scope"
+            })),
+        )
+            .into_response());
+    };
+
+    // Public scope is strictly reserved for exact `/api/ping`.
+    if scope == AuthScope::Public {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "route is not public"})),
+        )
+            .into_response());
+    }
+
+    // Exec-scope routes (shell execution, gate checks, settings mutations,
+    // hook installation, git mutations) require `Authorization: Bearer` — an
+    // ambient browser cookie alone cannot reach them.
+    if state.token.is_some() && scope == AuthScope::Exec && !bearer_ok {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "exec-scope route requires Authorization: Bearer <token> (cookie sessions cannot run exec actions)"
+            })),
         )
             .into_response());
     }
@@ -260,8 +375,11 @@ pub(crate) fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Route scope classification enforced by [`auth_layer`]: the public scope
-/// is limited to `/api/ping`, and exec-scope routes require a bearer token.
+/// Explicit per-route scope classification enforced by [`auth_layer`].
+/// Every route registered on the server attaches an `AuthScope` extension via
+/// [`scoped`]; protected routes missing an explicit scope fail closed with 403.
+/// `Public` is strictly reserved for exact `/api/ping`, and `Exec` routes
+/// require an `Authorization: Bearer` token (ambient cookies are rejected).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuthScope {
     Public,
@@ -269,44 +387,4 @@ pub(crate) enum AuthScope {
     Operate,
     Maintain,
     Exec,
-}
-
-pub(crate) fn route_scope(method: &str, path: &str) -> AuthScope {
-    if path == "/api/ping" {
-        return AuthScope::Public;
-    }
-    if path == "/api/exec"
-        || path == "/api/exec/stream"
-        || path == "/api/open"
-        || path == "/api/git/commit"
-        || path == "/api/git/push"
-        || path == "/api/git/merge"
-        || path == "/api/git/pr"
-        || path == "/api/git/assign"
-        || path == "/api/project/init-git"
-        || path == "/api/hooks/install"
-    {
-        return AuthScope::Exec;
-    }
-    if path.starts_with("/api/repo/") {
-        return AuthScope::Read;
-    }
-    let m = method.to_ascii_uppercase();
-    if matches!(m.as_str(), "GET" | "HEAD" | "OPTIONS") {
-        return AuthScope::Read;
-    }
-    if path.contains("/merge") || path.contains("/approve") || path.contains("/request-changes") {
-        return AuthScope::Maintain;
-    }
-    if path.contains("/stop")
-        || path.contains("/steer")
-        || path.contains("/fork")
-        || path.contains("/chat")
-        || path.contains("/claim")
-        || path.contains("/complete")
-        || path.contains("/fail")
-    {
-        return AuthScope::Operate;
-    }
-    AuthScope::Maintain
 }

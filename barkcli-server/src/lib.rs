@@ -15,7 +15,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Json, Response,
     },
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
     Router,
 };
 use chrono::{DateTime, Local, Utc};
@@ -158,319 +158,7 @@ where
         started_at: Instant::now(),
     });
 
-    let app = Router::new()
-        .route("/api/project", get(project_handler))
-        .route("/api/projects", get(projects_handler))
-        .route("/api/settings", get(get_settings_handler).put(save_settings_handler))
-        .route("/api/ollama/probe", post(ollama_probe_handler))
-        .route("/api/project/onboard", post(onboard_project_handler))
-        .route("/api/project/init-git", post(init_git_handler))
-        .route("/api/hooks", get(hooks_status_handler))
-        .route("/api/hooks/install", post(install_hooks_handler))
-        .route("/api/boards", get(list_boards_handler))
-        .route("/api/board", get(get_board_handler).put(save_board_handler))
-        .route("/api/threads", get(list_threads_handler).post(create_thread_handler))
-        .route("/api/threads/{id}", get(get_thread_handler).patch(update_thread_handler).delete(delete_thread_handler))
-        .route("/api/threads/{id}/fork", post(fork_thread_handler))
-        .route("/api/threads/{id}/messages", post(post_thread_message_handler))
-        .route("/api/threads/{id}/chat", post(chat_thread_handler))
-        .route("/api/threads/{id}/chat/stop", post(stop_chat_handler))
-        .route("/api/threads/{id}/answer", post(answer_thread_question_handler))
-        .route("/api/threads/{id}/stream", get(stream_thread_handler))
-        .route(
-            "/api/threads/{id}/runs",
-            get(list_thread_runs_handler).post(start_thread_run_handler),
-        )
-        .route("/api/providers", get(list_providers_handler))
-        .route("/api/providers/{id}/probe", post(probe_provider_handler))
-        .route("/api/providers/{id}/models", get(provider_models_handler))
-        .route("/api/models/sync-status", get(model_sync_status_handler))
-        .route("/api/models/sync", post(model_sync_handler))
-        .route("/api/models/custom", post(model_custom_handler))
-        .route("/api/models/settings", put(model_settings_handler))
-        .route("/api/runs/{id}", get(get_run_handler))
-        .route("/api/runs/{id}/ancestry", get(run_ancestry_handler))
-        .route("/api/runs/{id}/link", post(link_run_handler))
-        .route("/api/runs/{id}/verify", post(verify_run_handler))
-        .route(
-            "/api/contributions",
-            get(contributions_handler).post(create_contribution_handler),
-        )
-        .route("/api/contributions/analyze", get(contributions_handler))
-        .route("/api/contributions/duplicates", get(contribution_duplicates_handler))
-        .route("/api/runs/{id}/diff", get(run_diff_handler))
-        .route("/api/runs/{id}/gate", get(run_gate_handler).post(check_run_handler))
-        .route("/api/runs/{id}/context", get(run_context_handler))
-        .route("/api/runs/{id}/stop", post(stop_run_handler))
-        .route("/api/runs/{id}/steer", post(steer_run_handler))
-        .route("/api/runs/{id}/merge", post(merge_run_handler))
-        .route("/api/context/preview", post(context_preview_handler))
-        .route("/api/sessions/{id}/transcript", get(session_transcript_handler))
-        .route("/api/sessions/{id}/stop", post(session_stop_handler))
-        .route("/api/sessions/{id}/steer", post(session_steer_handler))
-        .route("/api/sessions/{id}/fork", post(session_fork_handler))
-        .route("/api/sessions/{id}/eval", get(session_eval_handler))
-        .route("/api/tasks/{id}/race", post(task_race_handler))
-        .route("/api/tasks/{id}/diff", get(task_diff_handler))
-        .route("/api/sprints", get(sprints_handler).post(start_sprint_handler))
-        .route("/api/sprints/end", post(end_sprint_handler))
-        .route("/api/milestones", get(milestones_handler).post(create_milestone_handler))
-        .route("/api/milestones/{id}", axum::routing::patch(update_milestone_handler).delete(delete_milestone_handler))
-        .route("/api/milestones/{id}/assign", post(assign_milestone_card_handler))
-        .route("/api/milestones/{id}/ship", post(ship_milestone_handler))
-        .route("/api/roadmap", get(roadmap_handler))
-        .route("/api/merge-trains", get(list_trains_handler).post(plan_train_handler))
-        .route("/api/merge-trains/{id}", get(get_train_handler))
-        .route("/api/merge-trains/{id}/run", post(run_train_handler))
-        .route("/api/gate/check", post(gate_check_handler))
-        .route("/api/worktrees", get(worktrees_handler))
-        .route("/api/worktrees/inventory", get(worktree_inventory_handler))
-        .route("/api/worktrees/cleanup", post(worktree_cleanup_handler))
-        .route("/api/worktrees/{slug}/checkpoint", post(worktree_checkpoint_handler))
-        .route("/api/health", get(health_handler))
-        .route("/api/proxy", get(browser_proxy_handler))
-        .route("/api/dev-servers", get(dev_servers_handler))
-        .route("/api/voice/status", get(voice_status_handler))
-        .route("/api/voice/start", post(voice_start_handler))
-        .route("/api/voice/stop", post(voice_stop_handler))
-        .route("/api/voice/cancel", post(voice_cancel_handler))
-        .route("/api/voice/transcribe", post(voice_transcribe_handler))
-        .route("/api/agent-loop/tools", get(agent_loop_tools_handler))
-        .route("/api/history", get(history_handler))
-        .route("/api/sessions", get(sessions_handler))
-        .route("/api/sessions/stats", get(session_stats_handler))
-        .route("/api/agenda", get(agenda_handler))
-        .route("/api/reports", get(reports_handler))
-        .route("/api/usage", get(usage_handler))
-        .route("/api/run/live", get(run_live_handler))
-        .route("/api/context", get(context_handler))
-        .route("/api/context/sync", post(sync_context_handler))
-        .route("/api/context/clear", post(clear_context_handler))
-        .route("/api/context/file", get(context_file_handler))
-        .route("/api/context/file/digest", post(context_file_digest_handler))
-        .route("/api/context/wire", post(context_wire_handler))
-        .route("/api/code", get(code_handler))
-        .route("/api/config", get(config_handler))
-        // Review, repository, editor, and ship actions (M4)
-        .route("/api/reviews/{id}", get(review_state_handler))
-        .route("/api/reviews/{id}/viewed", post(review_viewed_handler))
-        .route(
-            "/api/reviews/{id}/comments",
-            post(review_add_comment_handler),
-        )
-        .route(
-            "/api/reviews/{id}/comments/{comment_id}",
-            delete(review_delete_comment_handler),
-        )
-        .route(
-            "/api/reviews/{id}/comments/{comment_id}/resolve",
-            post(review_resolve_comment_handler),
-        )
-        .route("/api/runs/{id}/request-changes", post(request_changes_handler))
-        .route("/api/runs/{id}/ask", post(ask_about_run_handler))
-        // Trust layer: receipts, guard, review queue (SPEC-007)
-        .route("/api/receipts", get(list_receipts_handler))
-        .route("/api/receipts/{id}", get(get_receipt_handler))
-        .route("/api/receipts/{id}/verify", post(verify_receipt_handler))
-        .route("/api/guard/scan", post(guard_scan_handler))
-        .route("/api/review/queue", get(review_queue_handler))
-        .route("/api/review/count", get(review_count_handler))
-        .route("/api/editor/detect", get(editor_detect_handler))
-        .route("/api/open", post(open_file_handler))
-        .route("/api/repo/tree", get(repo_tree_handler))
-        .route("/api/repo/file", get(repo_file_handler))
-        .route("/api/exec", post(exec_handler))
-        .route("/api/exec/stream", post(exec_stream_handler))
-        .route("/api/rules", get(list_rules_handler).post(add_rule_handler))
-        .route("/api/rules/{title}", delete(delete_rule_handler))
-        .route(
-            "/api/schedules",
-            get(list_schedules_handler).post(add_schedule_handler),
-        )
-        .route("/api/schedules/{id}", delete(delete_schedule_handler))
-        .route("/api/schedules-run-due", post(run_schedules_handler))
-        .route("/api/git/status", get(git_status_handler))
-        .route("/api/git/diff", get(git_working_diff_handler))
-        .route("/api/git/worktrees", get(git_worktrees_handler))
-        .route("/api/git/commit", post(git_commit_handler))
-        .route("/api/git/push", post(git_push_handler))
-        .route("/api/git/merge", post(git_merge_handler))
-        .route("/api/git/pr", post(git_pr_handler))
-        .route("/api/git/pull-requests", get(git_list_prs_handler))
-        .route("/api/git/pull-requests/{number}", get(git_get_pr_handler))
-        // Liveness probe (public — see `auth_layer`); no disk access.
-        .route("/api/ping", get(ping_handler))
-        .route("/api/auth/session", get(auth_session_handler))
-        // Management layer endpoints
-        .route("/api/tasks", get(list_tasks_handler).post(create_task_handler))
-        .route(
-            "/api/tasks/{task_id}",
-            get(get_task_handler)
-                .put(update_task_handler)
-                .delete(delete_task_handler),
-        )
-        .route("/api/tasks/{task_id}/claim", post(claim_task_handler))
-        .route("/api/tasks/{task_id}/complete", post(complete_task_handler))
-        .route("/api/tasks/{task_id}/fail", post(fail_task_handler))
-        .route("/api/tasks/create-and-run", post(create_and_run_task_handler))
-        .route("/api/board/cards/{card_id}/plan-and-run", post(card_plan_and_run_handler))
-        .route("/api/agents", get(list_agents_handler).post(register_agent_handler))
-        .route(
-            "/api/agents/{agent_id}",
-            get(get_agent_handler).delete(delete_agent_handler),
-        )
-        .route("/api/agents/{agent_id}/status", get(agent_status_handler))
-        .route("/api/roles", get(list_roles_handler))
-        .route(
-            "/api/agents/profiles",
-            get(list_profiles_handler).post(save_profile_handler),
-        )
-        .route("/api/agents/profiles/default", post(default_team_handler))
-        .route(
-            "/api/agents/profiles/{profile_id}/status",
-            post(profile_status_handler),
-        )
-        .route("/api/agents/assign", post(assign_agent_handler))
-        .route("/api/orchestra", get(orchestra_snapshot_handler))
-        .route("/api/orchestra/tick", post(orchestra_tick_handler))
-        .route("/api/orchestra/plans", post(create_orchestra_plan_handler))
-        .route(
-            "/api/orchestra/plans/{plan_id}",
-            get(get_orchestra_plan_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/approve",
-            post(approve_orchestra_plan_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/dispatch",
-            post(dispatch_orchestra_plan_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/cancel",
-            post(cancel_orchestra_plan_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/assign",
-            post(assign_orchestra_task_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/assignments",
-            get(orchestra_task_assignments_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/retry",
-            post(retry_orchestra_task_handler),
-        )
-        .route(
-            "/api/orchestra/plans/{plan_id}/questions/{question_id}/answer",
-            post(answer_orchestra_question_handler),
-        )
-        .route("/api/runs/{id}/approve", post(approve_run_handler))
-        .route("/api/runs/{id}/answer", post(answer_run_handler))
-        .route("/api/orchestrate/next", post(orchestrate_next_handler))
-        .route("/api/orchestrate/cycle", post(orchestrate_cycle_handler))
-        .route("/api/orchestrate/status", get(orchestrate_status_handler))
-        // Memory endpoints
-        .route("/api/memory", get(list_memory_handler).post(add_memory_handler))
-        .route("/api/memory/{id}", delete(delete_memory_handler))
-        .route("/api/memory/stats", get(memory_stats_handler))
-        .route("/api/memory/fact", post(add_fact_handler))
-        .route("/api/memory/facts", get(list_facts_handler))
-        .route("/api/memory/ingest", post(ingest_memory_handler))
-        .route("/api/memory/consolidate", post(consolidate_memory_handler))
-        // Brain graph endpoints
-        .route("/api/brain", get(brain_graph_handler))
-        .route("/api/brain/node/{id}", get(brain_node_handler))
-        // Specs endpoints
-        .route("/api/specs", get(list_specs_handler).post(create_spec_handler))
-        .route("/api/specs/coverage", get(specs_coverage_handler))
-        .route(
-            "/api/specs/{spec_id}",
-            get(get_spec_handler)
-                .put(update_spec_handler)
-                .delete(delete_spec_handler),
-        )
-        .route("/api/specs/{spec_id}/requirements", post(add_requirement_handler))
-        .route(
-            "/api/specs/{spec_id}/requirements/{req_id}",
-            put(update_requirement_handler),
-        )
-        .route("/api/specs/{spec_id}/trace", get(trace_spec_handler))
-        .route("/api/specs/scan-stale", post(scan_stale_handler))
-        // Checkpoint endpoints
-        .route("/api/checkpoints", get(list_checkpoints_handler).post(save_checkpoint_handler))
-        .route("/api/checkpoints/{id}/restore", post(restore_checkpoint_handler))
-        // Undo/Diff/Blame endpoints
-        .route("/api/undo", post(undo_handler))
-        .route("/api/diff", get(diff_handler))
-        .route("/api/blame/{card_id}", get(blame_handler))
-        .route("/api/snapshot", post(snapshot_handler))
-        // Import/Export endpoints
-        .route("/api/export", get(export_handler))
-        .route("/api/import", post(import_handler))
-        // Validate/Doctor endpoints
-        .route("/api/validate", get(validate_handler))
-        .route("/api/doctor", post(doctor_handler))
-        // Board CRUD
-        .route("/api/boards/create", post(create_board_handler))
-        .route("/api/boards/{name}", delete(delete_board_handler))
-        // Card comments
-        .route("/api/board/cards/{card_id}/comments", post(add_comment_handler))
-        // Mind endpoints (SPEC-004 R2)
-        .route("/api/mind", get(mind_snapshot_handler))
-        .route("/api/mind/digest", get(mind_digest_handler))
-        // Autopilot endpoints (agent-driven loop with human gates)
-        .route("/api/autopilot/status", get(autopilot_status_handler))
-        .route("/api/intake", post(intake_handler))
-        .route("/api/autopilot/propose", post(autopilot_propose_handler))
-        .route("/api/autopilot/approve", post(autopilot_approve_handler))
-        .route("/api/autopilot/reject", post(autopilot_reject_handler))
-        .route("/api/review", post(review_handler))
-
-        // Smart History Bundles
-        .route("/api/bundles", get(list_bundles_handler))
-        .route("/api/bundles/scan", post(scan_bundles_handler))
-        .route("/api/bundles/tree", get(bundle_tree_handler))
-        .route("/api/bundles/export", get(export_bundles_handler))
-        .route("/api/bundles/export-branch", post(export_branch_handler))
-        .route("/api/bundles/{id}", get(get_bundle_handler).delete(delete_bundle_handler))
-        .route("/api/bundles/{id}/approve", post(approve_bundle_handler))
-        .route("/api/bundles/{id}/reject", post(reject_bundle_handler))
-        .route("/api/bundles/{id}/seal", post(seal_bundle_handler))
-        .route("/api/bundles/{id}/rename", put(rename_bundle_handler))
-        .route("/api/bundles/merge", post(merge_bundles_handler))
-        .route("/api/bundles/split", post(split_bundle_handler))
-        .route("/api/bundles/move", post(move_commit_handler))
-        // Git history & visualizer
-        .route("/api/git/commits", get(git_commits_handler))
-        .route("/api/git/diff/{sha}", get(git_diff_handler))
-        .route("/api/git/assign", post(git_assign_handler))
-        // Skills endpoints (SPEC-004 R2)
-        .route("/api/skills", get(list_skills_handler).post(create_skill_handler))
-        .route("/api/skills/remote", get(remote_skills_handler))
-        .route("/api/skills/remote/{id}/preview", get(remote_skill_preview_handler))
-        .route("/api/skills/remote/import", post(import_remote_skill_handler))
-        .route("/api/skills/install", post(install_skills_handler))
-        .route("/api/skills/discover", get(discover_skills_handler))
-        .route("/api/skills/discover/import", post(import_discovered_skill_handler))
-        .route("/api/toolchain", get(toolchain_handler))
-        .route(
-            "/api/skills/{id}",
-            get(get_skill_handler)
-                .patch(update_skill_handler)
-                .delete(delete_skill_handler),
-        )
-        // Documentation endpoints
-        .route("/api/docs", get(list_docs_handler))
-        .route("/api/docs/{file}", get(get_doc_handler))
-        .route("/ws", get(ws_handler))
-        .fallback_service(ServeDir::new(static_dir("web/dist")).fallback(
-            // Fallback to old VS Code extension assets.
-            ServeDir::new(static_dir("vscode-extension/dist")),
-        ))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
-        .with_state(state.clone());
+    let app = build_router(state.clone());
 
     let watch_tx = tx.clone();
     let watch_board_name = board_name.map(|s| s.to_string());
@@ -557,6 +245,398 @@ where
     serve_result.context("server error")?;
 
     Ok(())
+}
+
+/// Assemble the production Axum router with explicit per-route [`AuthScope`]
+/// annotations on every registered endpoint and method.
+pub(crate) fn build_router(state: Arc<AppState>) -> Router {
+    let s = state.clone();
+    Router::new()
+        .route("/api/project", scoped(AuthScope::Read, &s, get(project_handler)))
+        .route("/api/projects", scoped(AuthScope::Read, &s, get(projects_handler)))
+        .route(
+            "/api/settings",
+            scoped(AuthScope::Read, &s, get(get_settings_handler))
+                .merge(scoped(AuthScope::Exec, &s, put(save_settings_handler))),
+        )
+        .route("/api/ollama/probe", scoped(AuthScope::Operate, &s, post(ollama_probe_handler)))
+        .route("/api/project/onboard", scoped(AuthScope::Exec, &s, post(onboard_project_handler)))
+        .route("/api/project/init-git", scoped(AuthScope::Exec, &s, post(init_git_handler)))
+        .route("/api/hooks", scoped(AuthScope::Read, &s, get(hooks_status_handler)))
+        .route("/api/hooks/install", scoped(AuthScope::Exec, &s, post(install_hooks_handler)))
+        .route("/api/boards", scoped(AuthScope::Read, &s, get(list_boards_handler)))
+        .route(
+            "/api/board",
+            scoped(AuthScope::Read, &s, get(get_board_handler))
+                .merge(scoped(AuthScope::Maintain, &s, put(save_board_handler))),
+        )
+        .route(
+            "/api/threads",
+            scoped(AuthScope::Read, &s, get(list_threads_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_thread_handler))),
+        )
+        .route(
+            "/api/threads/{id}",
+            scoped(AuthScope::Read, &s, get(get_thread_handler))
+                .merge(scoped(AuthScope::Maintain, &s, patch(update_thread_handler)))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_thread_handler))),
+        )
+        .route("/api/threads/{id}/fork", scoped(AuthScope::Operate, &s, post(fork_thread_handler)))
+        .route("/api/threads/{id}/messages", scoped(AuthScope::Operate, &s, post(post_thread_message_handler)))
+        .route("/api/threads/{id}/chat", scoped(AuthScope::Operate, &s, post(chat_thread_handler)))
+        .route("/api/threads/{id}/chat/stop", scoped(AuthScope::Operate, &s, post(stop_chat_handler)))
+        .route("/api/threads/{id}/answer", scoped(AuthScope::Exec, &s, post(answer_thread_question_handler)))
+        .route("/api/threads/{id}/stream", scoped(AuthScope::Read, &s, get(stream_thread_handler)))
+        .route(
+            "/api/threads/{id}/runs",
+            scoped(AuthScope::Read, &s, get(list_thread_runs_handler))
+                .merge(scoped(AuthScope::Operate, &s, post(start_thread_run_handler))),
+        )
+        .route("/api/providers", scoped(AuthScope::Read, &s, get(list_providers_handler)))
+        .route("/api/providers/{id}/probe", scoped(AuthScope::Operate, &s, post(probe_provider_handler)))
+        .route("/api/providers/{id}/models", scoped(AuthScope::Read, &s, get(provider_models_handler)))
+        .route("/api/models/sync-status", scoped(AuthScope::Read, &s, get(model_sync_status_handler)))
+        .route("/api/models/sync", scoped(AuthScope::Operate, &s, post(model_sync_handler)))
+        .route("/api/models/custom", scoped(AuthScope::Exec, &s, post(model_custom_handler)))
+        .route("/api/models/settings", scoped(AuthScope::Exec, &s, put(model_settings_handler)))
+        .route("/api/runs/{id}", scoped(AuthScope::Read, &s, get(get_run_handler)))
+        .route("/api/runs/{id}/ancestry", scoped(AuthScope::Read, &s, get(run_ancestry_handler)))
+        .route("/api/runs/{id}/link", scoped(AuthScope::Maintain, &s, post(link_run_handler)))
+        .route("/api/runs/{id}/verify", scoped(AuthScope::Maintain, &s, post(verify_run_handler)))
+        .route(
+            "/api/contributions",
+            scoped(AuthScope::Read, &s, get(contributions_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_contribution_handler))),
+        )
+        .route("/api/contributions/analyze", scoped(AuthScope::Read, &s, get(contributions_handler)))
+        .route("/api/contributions/duplicates", scoped(AuthScope::Read, &s, get(contribution_duplicates_handler)))
+        .route("/api/runs/{id}/diff", scoped(AuthScope::Read, &s, get(run_diff_handler)))
+        .route(
+            "/api/runs/{id}/gate",
+            scoped(AuthScope::Read, &s, get(run_gate_handler))
+                .merge(scoped(AuthScope::Exec, &s, post(check_run_handler))),
+        )
+        .route("/api/runs/{id}/context", scoped(AuthScope::Read, &s, get(run_context_handler)))
+        .route("/api/runs/{id}/stop", scoped(AuthScope::Operate, &s, post(stop_run_handler)))
+        .route("/api/runs/{id}/steer", scoped(AuthScope::Operate, &s, post(steer_run_handler)))
+        .route("/api/runs/{id}/merge", scoped(AuthScope::Maintain, &s, post(merge_run_handler)))
+        .route("/api/context/preview", scoped(AuthScope::Operate, &s, post(context_preview_handler)))
+        .route("/api/sessions/{id}/transcript", scoped(AuthScope::Read, &s, get(session_transcript_handler)))
+        .route("/api/sessions/{id}/stop", scoped(AuthScope::Operate, &s, post(session_stop_handler)))
+        .route("/api/sessions/{id}/steer", scoped(AuthScope::Operate, &s, post(session_steer_handler)))
+        .route("/api/sessions/{id}/fork", scoped(AuthScope::Operate, &s, post(session_fork_handler)))
+        .route("/api/sessions/{id}/eval", scoped(AuthScope::Read, &s, get(session_eval_handler)))
+        .route("/api/tasks/{id}/race", scoped(AuthScope::Operate, &s, post(task_race_handler)))
+        .route("/api/tasks/{id}/diff", scoped(AuthScope::Read, &s, get(task_diff_handler)))
+        .route(
+            "/api/sprints",
+            scoped(AuthScope::Read, &s, get(sprints_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(start_sprint_handler))),
+        )
+        .route("/api/sprints/end", scoped(AuthScope::Maintain, &s, post(end_sprint_handler)))
+        .route(
+            "/api/milestones",
+            scoped(AuthScope::Read, &s, get(milestones_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_milestone_handler))),
+        )
+        .route(
+            "/api/milestones/{id}",
+            scoped(AuthScope::Maintain, &s, patch(update_milestone_handler))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_milestone_handler))),
+        )
+        .route("/api/milestones/{id}/assign", scoped(AuthScope::Maintain, &s, post(assign_milestone_card_handler)))
+        .route("/api/milestones/{id}/ship", scoped(AuthScope::Maintain, &s, post(ship_milestone_handler)))
+        .route("/api/roadmap", scoped(AuthScope::Read, &s, get(roadmap_handler)))
+        .route(
+            "/api/merge-trains",
+            scoped(AuthScope::Read, &s, get(list_trains_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(plan_train_handler))),
+        )
+        .route("/api/merge-trains/{id}", scoped(AuthScope::Read, &s, get(get_train_handler)))
+        .route("/api/merge-trains/{id}/run", scoped(AuthScope::Maintain, &s, post(run_train_handler)))
+        .route("/api/gate/check", scoped(AuthScope::Exec, &s, post(gate_check_handler)))
+        .route("/api/worktrees", scoped(AuthScope::Read, &s, get(worktrees_handler)))
+        .route("/api/worktrees/inventory", scoped(AuthScope::Read, &s, get(worktree_inventory_handler)))
+        .route("/api/worktrees/cleanup", scoped(AuthScope::Maintain, &s, post(worktree_cleanup_handler)))
+        .route("/api/worktrees/{slug}/checkpoint", scoped(AuthScope::Maintain, &s, post(worktree_checkpoint_handler)))
+        .route("/api/health", scoped(AuthScope::Read, &s, get(health_handler)))
+        .route("/api/proxy", scoped(AuthScope::Read, &s, get(browser_proxy_handler)))
+        .route("/api/dev-servers", scoped(AuthScope::Read, &s, get(dev_servers_handler)))
+        .route("/api/voice/status", scoped(AuthScope::Read, &s, get(voice_status_handler)))
+        .route("/api/voice/start", scoped(AuthScope::Exec, &s, post(voice_start_handler)))
+        .route("/api/voice/stop", scoped(AuthScope::Operate, &s, post(voice_stop_handler)))
+        .route("/api/voice/cancel", scoped(AuthScope::Operate, &s, post(voice_cancel_handler)))
+        .route("/api/voice/transcribe", scoped(AuthScope::Exec, &s, post(voice_transcribe_handler)))
+        .route("/api/agent-loop/tools", scoped(AuthScope::Read, &s, get(agent_loop_tools_handler)))
+        .route("/api/history", scoped(AuthScope::Read, &s, get(history_handler)))
+        .route("/api/sessions", scoped(AuthScope::Read, &s, get(sessions_handler)))
+        .route("/api/sessions/stats", scoped(AuthScope::Read, &s, get(session_stats_handler)))
+        .route("/api/agenda", scoped(AuthScope::Read, &s, get(agenda_handler)))
+        .route("/api/reports", scoped(AuthScope::Read, &s, get(reports_handler)))
+        .route("/api/usage", scoped(AuthScope::Read, &s, get(usage_handler)))
+        .route("/api/run/live", scoped(AuthScope::Read, &s, get(run_live_handler)))
+        .route("/api/context", scoped(AuthScope::Read, &s, get(context_handler)))
+        .route("/api/context/sync", scoped(AuthScope::Maintain, &s, post(sync_context_handler)))
+        .route("/api/context/clear", scoped(AuthScope::Maintain, &s, post(clear_context_handler)))
+        .route("/api/context/file", scoped(AuthScope::Read, &s, get(context_file_handler)))
+        .route("/api/context/file/digest", scoped(AuthScope::Maintain, &s, post(context_file_digest_handler)))
+        .route("/api/context/wire", scoped(AuthScope::Maintain, &s, post(context_wire_handler)))
+        .route("/api/code", scoped(AuthScope::Read, &s, get(code_handler)))
+        .route("/api/config", scoped(AuthScope::Read, &s, get(config_handler)))
+        // Review, repository, editor, and ship actions (M4)
+        .route("/api/reviews/{id}", scoped(AuthScope::Read, &s, get(review_state_handler)))
+        .route("/api/reviews/{id}/viewed", scoped(AuthScope::Operate, &s, post(review_viewed_handler)))
+        .route(
+            "/api/reviews/{id}/comments",
+            scoped(AuthScope::Operate, &s, post(review_add_comment_handler)),
+        )
+        .route(
+            "/api/reviews/{id}/comments/{comment_id}",
+            scoped(AuthScope::Maintain, &s, delete(review_delete_comment_handler)),
+        )
+        .route(
+            "/api/reviews/{id}/comments/{comment_id}/resolve",
+            scoped(AuthScope::Operate, &s, post(review_resolve_comment_handler)),
+        )
+        .route("/api/runs/{id}/request-changes", scoped(AuthScope::Maintain, &s, post(request_changes_handler)))
+        .route("/api/runs/{id}/ask", scoped(AuthScope::Operate, &s, post(ask_about_run_handler)))
+        // Trust layer: receipts, guard, review queue (SPEC-007)
+        .route("/api/receipts", scoped(AuthScope::Read, &s, get(list_receipts_handler)))
+        .route("/api/receipts/{id}", scoped(AuthScope::Read, &s, get(get_receipt_handler)))
+        .route("/api/receipts/{id}/verify", scoped(AuthScope::Exec, &s, post(verify_receipt_handler)))
+        .route("/api/guard/scan", scoped(AuthScope::Operate, &s, post(guard_scan_handler)))
+        .route("/api/review/queue", scoped(AuthScope::Read, &s, get(review_queue_handler)))
+        .route("/api/review/count", scoped(AuthScope::Read, &s, get(review_count_handler)))
+        .route("/api/editor/detect", scoped(AuthScope::Read, &s, get(editor_detect_handler)))
+        .route("/api/open", scoped(AuthScope::Exec, &s, post(open_file_handler)))
+        .route("/api/repo/tree", scoped(AuthScope::Read, &s, get(repo_tree_handler)))
+        .route("/api/repo/file", scoped(AuthScope::Read, &s, get(repo_file_handler)))
+        .route("/api/exec", scoped(AuthScope::Exec, &s, post(exec_handler)))
+        .route("/api/exec/stream", scoped(AuthScope::Exec, &s, post(exec_stream_handler)))
+        .route(
+            "/api/rules",
+            scoped(AuthScope::Read, &s, get(list_rules_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(add_rule_handler))),
+        )
+        .route("/api/rules/{title}", scoped(AuthScope::Maintain, &s, delete(delete_rule_handler)))
+        .route(
+            "/api/schedules",
+            scoped(AuthScope::Read, &s, get(list_schedules_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(add_schedule_handler))),
+        )
+        .route("/api/schedules/{id}", scoped(AuthScope::Maintain, &s, delete(delete_schedule_handler)))
+        .route("/api/schedules-run-due", scoped(AuthScope::Exec, &s, post(run_schedules_handler)))
+        .route("/api/git/status", scoped(AuthScope::Read, &s, get(git_status_handler)))
+        .route("/api/git/diff", scoped(AuthScope::Read, &s, get(git_working_diff_handler)))
+        .route("/api/git/worktrees", scoped(AuthScope::Read, &s, get(git_worktrees_handler)))
+        .route("/api/git/commit", scoped(AuthScope::Exec, &s, post(git_commit_handler)))
+        .route("/api/git/push", scoped(AuthScope::Exec, &s, post(git_push_handler)))
+        .route("/api/git/merge", scoped(AuthScope::Exec, &s, post(git_merge_handler)))
+        .route("/api/git/pr", scoped(AuthScope::Exec, &s, post(git_pr_handler)))
+        .route("/api/git/pull-requests", scoped(AuthScope::Read, &s, get(git_list_prs_handler)))
+        .route("/api/git/pull-requests/{number}", scoped(AuthScope::Read, &s, get(git_get_pr_handler)))
+        // Liveness probe (public — see `auth_layer`); no disk access.
+        .route("/api/ping", scoped(AuthScope::Public, &s, get(ping_handler)))
+        .route("/api/auth/session", scoped(AuthScope::Read, &s, get(auth_session_handler)))
+        // Management layer endpoints
+        .route(
+            "/api/tasks",
+            scoped(AuthScope::Read, &s, get(list_tasks_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_task_handler))),
+        )
+        .route(
+            "/api/tasks/{task_id}",
+            scoped(AuthScope::Read, &s, get(get_task_handler))
+                .merge(scoped(AuthScope::Maintain, &s, put(update_task_handler)))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_task_handler))),
+        )
+        .route("/api/tasks/{task_id}/claim", scoped(AuthScope::Operate, &s, post(claim_task_handler)))
+        .route("/api/tasks/{task_id}/complete", scoped(AuthScope::Exec, &s, post(complete_task_handler)))
+        .route("/api/tasks/{task_id}/fail", scoped(AuthScope::Operate, &s, post(fail_task_handler)))
+        .route("/api/tasks/create-and-run", scoped(AuthScope::Operate, &s, post(create_and_run_task_handler)))
+        .route("/api/board/cards/{card_id}/plan-and-run", scoped(AuthScope::Operate, &s, post(card_plan_and_run_handler)))
+        .route(
+            "/api/agents",
+            scoped(AuthScope::Read, &s, get(list_agents_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(register_agent_handler))),
+        )
+        .route(
+            "/api/agents/{agent_id}",
+            scoped(AuthScope::Read, &s, get(get_agent_handler))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_agent_handler))),
+        )
+        .route("/api/agents/{agent_id}/status", scoped(AuthScope::Read, &s, get(agent_status_handler)))
+        .route("/api/roles", scoped(AuthScope::Read, &s, get(list_roles_handler)))
+        .route(
+            "/api/agents/profiles",
+            scoped(AuthScope::Read, &s, get(list_profiles_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(save_profile_handler))),
+        )
+        .route("/api/agents/profiles/default", scoped(AuthScope::Maintain, &s, post(default_team_handler)))
+        .route(
+            "/api/agents/profiles/{profile_id}/status",
+            scoped(AuthScope::Maintain, &s, post(profile_status_handler)),
+        )
+        .route("/api/agents/assign", scoped(AuthScope::Maintain, &s, post(assign_agent_handler)))
+        .route("/api/orchestra", scoped(AuthScope::Read, &s, get(orchestra_snapshot_handler)))
+        .route("/api/orchestra/tick", scoped(AuthScope::Operate, &s, post(orchestra_tick_handler)))
+        .route("/api/orchestra/plans", scoped(AuthScope::Maintain, &s, post(create_orchestra_plan_handler)))
+        .route(
+            "/api/orchestra/plans/{plan_id}",
+            scoped(AuthScope::Read, &s, get(get_orchestra_plan_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/approve",
+            scoped(AuthScope::Maintain, &s, post(approve_orchestra_plan_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/dispatch",
+            scoped(AuthScope::Operate, &s, post(dispatch_orchestra_plan_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/cancel",
+            scoped(AuthScope::Operate, &s, post(cancel_orchestra_plan_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/assign",
+            scoped(AuthScope::Maintain, &s, post(assign_orchestra_task_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/assignments",
+            scoped(AuthScope::Read, &s, get(orchestra_task_assignments_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/tasks/{task_id}/retry",
+            scoped(AuthScope::Operate, &s, post(retry_orchestra_task_handler)),
+        )
+        .route(
+            "/api/orchestra/plans/{plan_id}/questions/{question_id}/answer",
+            scoped(AuthScope::Operate, &s, post(answer_orchestra_question_handler)),
+        )
+        .route("/api/runs/{id}/approve", scoped(AuthScope::Maintain, &s, post(approve_run_handler)))
+        .route("/api/runs/{id}/answer", scoped(AuthScope::Operate, &s, post(answer_run_handler)))
+        .route("/api/orchestrate/next", scoped(AuthScope::Operate, &s, post(orchestrate_next_handler)))
+        .route("/api/orchestrate/cycle", scoped(AuthScope::Operate, &s, post(orchestrate_cycle_handler)))
+        .route("/api/orchestrate/status", scoped(AuthScope::Read, &s, get(orchestrate_status_handler)))
+        // Memory endpoints
+        .route(
+            "/api/memory",
+            scoped(AuthScope::Read, &s, get(list_memory_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(add_memory_handler))),
+        )
+        .route("/api/memory/{id}", scoped(AuthScope::Maintain, &s, delete(delete_memory_handler)))
+        .route("/api/memory/stats", scoped(AuthScope::Read, &s, get(memory_stats_handler)))
+        .route("/api/memory/fact", scoped(AuthScope::Maintain, &s, post(add_fact_handler)))
+        .route("/api/memory/facts", scoped(AuthScope::Read, &s, get(list_facts_handler)))
+        .route("/api/memory/ingest", scoped(AuthScope::Maintain, &s, post(ingest_memory_handler)))
+        .route("/api/memory/consolidate", scoped(AuthScope::Maintain, &s, post(consolidate_memory_handler)))
+        // Brain graph endpoints
+        .route("/api/brain", scoped(AuthScope::Read, &s, get(brain_graph_handler)))
+        .route("/api/brain/node/{id}", scoped(AuthScope::Read, &s, get(brain_node_handler)))
+        // Specs endpoints
+        .route(
+            "/api/specs",
+            scoped(AuthScope::Read, &s, get(list_specs_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_spec_handler))),
+        )
+        .route("/api/specs/coverage", scoped(AuthScope::Read, &s, get(specs_coverage_handler)))
+        .route(
+            "/api/specs/{spec_id}",
+            scoped(AuthScope::Read, &s, get(get_spec_handler))
+                .merge(scoped(AuthScope::Maintain, &s, put(update_spec_handler)))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_spec_handler))),
+        )
+        .route("/api/specs/{spec_id}/requirements", scoped(AuthScope::Maintain, &s, post(add_requirement_handler)))
+        .route(
+            "/api/specs/{spec_id}/requirements/{req_id}",
+            scoped(AuthScope::Maintain, &s, put(update_requirement_handler)),
+        )
+        .route("/api/specs/{spec_id}/trace", scoped(AuthScope::Read, &s, get(trace_spec_handler)))
+        .route("/api/specs/scan-stale", scoped(AuthScope::Maintain, &s, post(scan_stale_handler)))
+        // Checkpoint endpoints
+        .route(
+            "/api/checkpoints",
+            scoped(AuthScope::Read, &s, get(list_checkpoints_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(save_checkpoint_handler))),
+        )
+        .route("/api/checkpoints/{id}/restore", scoped(AuthScope::Maintain, &s, post(restore_checkpoint_handler)))
+        // Undo/Diff/Blame endpoints
+        .route("/api/undo", scoped(AuthScope::Maintain, &s, post(undo_handler)))
+        .route("/api/diff", scoped(AuthScope::Read, &s, get(diff_handler)))
+        .route("/api/blame/{card_id}", scoped(AuthScope::Read, &s, get(blame_handler)))
+        .route("/api/snapshot", scoped(AuthScope::Maintain, &s, post(snapshot_handler)))
+        // Import/Export endpoints
+        .route("/api/export", scoped(AuthScope::Read, &s, get(export_handler)))
+        .route("/api/import", scoped(AuthScope::Maintain, &s, post(import_handler)))
+        // Validate/Doctor endpoints
+        .route("/api/validate", scoped(AuthScope::Read, &s, get(validate_handler)))
+        .route("/api/doctor", scoped(AuthScope::Maintain, &s, post(doctor_handler)))
+        // Board CRUD
+        .route("/api/boards/create", scoped(AuthScope::Maintain, &s, post(create_board_handler)))
+        .route("/api/boards/{name}", scoped(AuthScope::Maintain, &s, delete(delete_board_handler)))
+        // Card comments
+        .route("/api/board/cards/{card_id}/comments", scoped(AuthScope::Operate, &s, post(add_comment_handler)))
+        // Mind endpoints (SPEC-004 R2)
+        .route("/api/mind", scoped(AuthScope::Read, &s, get(mind_snapshot_handler)))
+        .route("/api/mind/digest", scoped(AuthScope::Read, &s, get(mind_digest_handler)))
+        // Autopilot endpoints (agent-driven loop with human gates)
+        .route("/api/autopilot/status", scoped(AuthScope::Read, &s, get(autopilot_status_handler)))
+        .route("/api/intake", scoped(AuthScope::Operate, &s, post(intake_handler)))
+        .route("/api/autopilot/propose", scoped(AuthScope::Operate, &s, post(autopilot_propose_handler)))
+        .route("/api/autopilot/approve", scoped(AuthScope::Maintain, &s, post(autopilot_approve_handler)))
+        .route("/api/autopilot/reject", scoped(AuthScope::Maintain, &s, post(autopilot_reject_handler)))
+        .route("/api/review", scoped(AuthScope::Operate, &s, post(review_handler)))
+        // Smart History Bundles
+        .route("/api/bundles", scoped(AuthScope::Read, &s, get(list_bundles_handler)))
+        .route("/api/bundles/scan", scoped(AuthScope::Operate, &s, post(scan_bundles_handler)))
+        .route("/api/bundles/tree", scoped(AuthScope::Read, &s, get(bundle_tree_handler)))
+        .route("/api/bundles/export", scoped(AuthScope::Read, &s, get(export_bundles_handler)))
+        .route("/api/bundles/export-branch", scoped(AuthScope::Exec, &s, post(export_branch_handler)))
+        .route(
+            "/api/bundles/{id}",
+            scoped(AuthScope::Read, &s, get(get_bundle_handler))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_bundle_handler))),
+        )
+        .route("/api/bundles/{id}/approve", scoped(AuthScope::Maintain, &s, post(approve_bundle_handler)))
+        .route("/api/bundles/{id}/reject", scoped(AuthScope::Maintain, &s, post(reject_bundle_handler)))
+        .route("/api/bundles/{id}/seal", scoped(AuthScope::Maintain, &s, post(seal_bundle_handler)))
+        .route("/api/bundles/{id}/rename", scoped(AuthScope::Maintain, &s, put(rename_bundle_handler)))
+        .route("/api/bundles/merge", scoped(AuthScope::Maintain, &s, post(merge_bundles_handler)))
+        .route("/api/bundles/split", scoped(AuthScope::Maintain, &s, post(split_bundle_handler)))
+        .route("/api/bundles/move", scoped(AuthScope::Maintain, &s, post(move_commit_handler)))
+        // Git history & visualizer
+        .route("/api/git/commits", scoped(AuthScope::Read, &s, get(git_commits_handler)))
+        .route("/api/git/diff/{sha}", scoped(AuthScope::Read, &s, get(git_diff_handler)))
+        .route("/api/git/assign", scoped(AuthScope::Exec, &s, post(git_assign_handler)))
+        // Skills endpoints (SPEC-004 R2)
+        .route(
+            "/api/skills",
+            scoped(AuthScope::Read, &s, get(list_skills_handler))
+                .merge(scoped(AuthScope::Maintain, &s, post(create_skill_handler))),
+        )
+        .route("/api/skills/remote", scoped(AuthScope::Read, &s, get(remote_skills_handler)))
+        .route("/api/skills/remote/{id}/preview", scoped(AuthScope::Read, &s, get(remote_skill_preview_handler)))
+        .route("/api/skills/remote/import", scoped(AuthScope::Exec, &s, post(import_remote_skill_handler)))
+        .route("/api/skills/install", scoped(AuthScope::Exec, &s, post(install_skills_handler)))
+        .route("/api/skills/discover", scoped(AuthScope::Read, &s, get(discover_skills_handler)))
+        .route("/api/skills/discover/import", scoped(AuthScope::Maintain, &s, post(import_discovered_skill_handler)))
+        .route("/api/toolchain", scoped(AuthScope::Read, &s, get(toolchain_handler)))
+        .route(
+            "/api/skills/{id}",
+            scoped(AuthScope::Read, &s, get(get_skill_handler))
+                .merge(scoped(AuthScope::Maintain, &s, patch(update_skill_handler)))
+                .merge(scoped(AuthScope::Maintain, &s, delete(delete_skill_handler))),
+        )
+        // Documentation endpoints
+        .route("/api/docs", scoped(AuthScope::Read, &s, get(list_docs_handler)))
+        .route("/api/docs/{file}", scoped(AuthScope::Read, &s, get(get_doc_handler)))
+        .route("/ws", scoped(AuthScope::Read, &s, get(ws_handler)))
+        .fallback_service(ServeDir::new(static_dir("web/dist")).fallback(
+            // Fallback to old VS Code extension assets.
+            ServeDir::new(static_dir("vscode-extension/dist")),
+        ))
+        .layer(middleware::from_fn_with_state(state.clone(), bootstrap_layer))
+        .with_state(state)
 }
 
 /// Path of the 0600 session-token file persisted beside `.board` metadata.
