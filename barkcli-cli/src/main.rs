@@ -26,79 +26,189 @@ fn run_tui(args: &[String]) {
 const DEFAULT_SERVE_PORT: u16 = 4321;
 
 #[cfg(feature = "serve")]
-fn run_serve(args: &[String]) {
-    let mut port = DEFAULT_SERVE_PORT;
-    let mut port_explicit: Option<u16> = None;
-    let mut board_name: Option<String> = None;
-    let mut open_browser = false;
-    let mut host = "127.0.0.1".to_string();
-    let mut token: Option<String> = None;
-    let mut daemon = false;
-    let mut app = false;
-    let mut want_stop = false;
-    let mut want_kill = false;
-    let mut want_status = false;
-    let mut force = false;
+const SERVE_TOKEN_ENV: &str = "BARKCLI_TOKEN";
+
+#[cfg(feature = "serve")]
+#[derive(Debug, PartialEq, Eq)]
+struct ServeArgs {
+    port: u16,
+    port_explicit: Option<u16>,
+    board_name: Option<String>,
+    open_browser: bool,
+    host: String,
+    token: Option<String>,
+    token_stdin: bool,
+    daemon: bool,
+    app: bool,
+    want_stop: bool,
+    want_kill: bool,
+    want_status: bool,
+    force: bool,
+    want_help: bool,
+}
+
+#[cfg(feature = "serve")]
+fn parse_serve_args(args: &[String]) -> ServeArgs {
+    let mut parsed = ServeArgs {
+        port: DEFAULT_SERVE_PORT,
+        port_explicit: None,
+        board_name: None,
+        open_browser: false,
+        host: "127.0.0.1".to_string(),
+        token: None,
+        token_stdin: false,
+        daemon: false,
+        app: false,
+        want_stop: false,
+        want_kill: false,
+        want_status: false,
+        force: false,
+        want_help: false,
+    };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--port" | "-p" => {
                 i += 1;
                 if let Some(v) = args.get(i).and_then(|s| s.parse::<u16>().ok()) {
-                    port = v;
-                    port_explicit = Some(v);
+                    parsed.port = v;
+                    parsed.port_explicit = Some(v);
                 } else {
                     eprintln!("warning: invalid --port value, using {}", DEFAULT_SERVE_PORT);
                 }
             }
-            "--board" | "-b" => { i += 1; board_name = args.get(i).map(|s| s.to_string()); }
-            "--host" => { i += 1; host = args.get(i).cloned().unwrap_or_else(|| "127.0.0.1".to_string()); }
-            "--token" => { i += 1; token = args.get(i).map(|s| s.to_string()); }
-            "--open" | "-o" => open_browser = true,
-            "--daemon" | "-d" => daemon = true,
+            "--board" | "-b" => { i += 1; parsed.board_name = args.get(i).map(|s| s.to_string()); }
+            "--host" => { i += 1; parsed.host = args.get(i).cloned().unwrap_or_else(|| "127.0.0.1".to_string()); }
+            "--token" => { i += 1; parsed.token = args.get(i).map(|s| s.to_string()); }
+            "--token-stdin" => parsed.token_stdin = true,
+            "--open" | "-o" => parsed.open_browser = true,
+            "--daemon" | "-d" => parsed.daemon = true,
             // Desktop shell: foreground server that dies with its parent.
-            "--app" => app = true,
-            "--stop" => want_stop = true,
-            "--kill" => want_kill = true,
-            "--force" => force = true,
-            "--status" => want_status = true,
-            "--help" | "-h" => { print_serve_help(); return; }
+            "--app" => parsed.app = true,
+            "--stop" => parsed.want_stop = true,
+            "--kill" => parsed.want_kill = true,
+            "--force" => parsed.force = true,
+            "--status" => parsed.want_status = true,
+            "--help" | "-h" => { parsed.want_help = true; return parsed; }
             s if s.starts_with('-') => {}
-            s => { if board_name.is_none() { board_name = Some(s.to_string()); } }
+            s => { if parsed.board_name.is_none() { parsed.board_name = Some(s.to_string()); } }
         }
         i += 1;
     }
+    parsed
+}
+
+/// Read `BARKCLI_TOKEN` from the process environment and immediately remove it
+/// so child processes spawned by agents or `/api/exec` cannot inherit the secret.
+#[cfg(feature = "serve")]
+fn take_env_token() -> Option<String> {
+    let value = std::env::var(SERVE_TOKEN_ENV).ok();
+    std::env::remove_var(SERVE_TOKEN_ENV);
+    value
+}
+
+#[cfg(feature = "serve")]
+fn resolve_serve_token<R: std::io::BufRead>(
+    cli_token: Option<String>,
+    token_stdin: bool,
+    env_token: Option<String>,
+    mut stdin: R,
+) -> Result<Option<String>, String> {
+    if token_stdin {
+        if cli_token.is_some() {
+            return Err("cannot specify both --token and --token-stdin".to_string());
+        }
+        let mut line = String::new();
+        stdin
+            .read_line(&mut line)
+            .map_err(|e| format!("failed to read token from stdin: {}", e))?;
+        let trimmed = line.trim_end_matches(&['\r', '\n'][..]).trim();
+        if trimmed.is_empty() {
+            return Err("--token-stdin received an empty token".to_string());
+        }
+        return Ok(Some(trimmed.to_string()));
+    }
+
+    if let Some(token) = cli_token {
+        return Ok(Some(token));
+    }
+
+    if let Some(token) = env_token {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() {
+            return Ok(Some(trimmed.to_string()));
+        }
+    }
+
+    Ok(None)
+}
+
+#[cfg(feature = "serve")]
+fn run_serve(args: &[String]) {
+    let parsed = parse_serve_args(args);
+    if parsed.want_help {
+        print_serve_help();
+        return;
+    }
 
     // `--kill` implies force-kill; `--stop --force` also force-kills.
-    if want_kill {
-        stop_daemon_with_opts(port_explicit, true, true);
+    if parsed.want_kill {
+        stop_daemon_with_opts(parsed.port_explicit, true, true);
         return;
     }
-    if want_stop {
-        stop_daemon_with_opts(port_explicit, force, force);
+    if parsed.want_stop {
+        stop_daemon_with_opts(parsed.port_explicit, parsed.force, parsed.force);
         return;
     }
-    if want_status {
+    if parsed.want_status {
         check_daemon_status();
         return;
     }
 
-    if app {
-        run_app(port, board_name.as_deref(), &host, token);
+    // Always consume and clear BARKCLI_TOKEN before starting any runtime threads
+    // or subprocesses so user/agent commands cannot read the server token.
+    let env_token = take_env_token();
+    let token = match resolve_serve_token(
+        parsed.token,
+        parsed.token_stdin,
+        env_token,
+        std::io::stdin().lock(),
+    ) {
+        Ok(token) => token,
+        Err(err) => {
+            eprintln!("error: {}", err);
+            std::process::exit(1);
+        }
+    };
+
+    if parsed.app {
+        run_app(parsed.port, parsed.board_name.as_deref(), &parsed.host, token);
         return;
     }
 
-    if daemon {
-        run_daemon(port, board_name.as_deref(), open_browser, &host, token);
+    if parsed.daemon {
+        run_daemon(
+            parsed.port,
+            parsed.board_name.as_deref(),
+            parsed.open_browser,
+            &parsed.host,
+            token,
+        );
         return;
     }
 
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    if let Err(e) = rt.block_on(barkcli_server::run(port, board_name.as_deref(), open_browser, &host, token)) {
+    if let Err(e) = rt.block_on(barkcli_server::run(
+        parsed.port,
+        parsed.board_name.as_deref(),
+        parsed.open_browser,
+        &parsed.host,
+        token,
+    )) {
         eprintln!("error: {}", e);
         eprintln!("hint: if the port is in use, stop the old server first:");
         eprintln!("      barkcli serve --status");
-        eprintln!("      barkcli serve --stop --port {}", port);
+        eprintln!("      barkcli serve --stop --port {}", parsed.port);
         std::process::exit(1);
     }
 }
@@ -114,7 +224,9 @@ fn print_serve_help() {
     println!("  -p, --port <PORT>   Server port (default: {})", DEFAULT_SERVE_PORT);
     println!("  -b, --board <NAME>  Board name");
     println!("      --host <HOST>   Bind address (default: 127.0.0.1)");
-    println!("      --token <TOKEN> Require auth token");
+    println!("      --token-stdin   Read auth token from a single line on stdin (recommended)");
+    println!("      --token <TOKEN> Require auth token (deprecated: exposes secret in process args;");
+    println!("                      prefer --token-stdin or {} env var)", SERVE_TOKEN_ENV);
     println!("  -o, --open          Open browser after starting");
     println!("  -d, --daemon        Run in background");
     println!("      --app           Desktop mode: foreground, no orphan, exits with parent");
@@ -1225,5 +1337,105 @@ fn parse_ai_args(args: &[String]) -> (AiArgs, Vec<String>) {
     if let Err(e) = barkcli_core::cli::run() {
         eprintln!("error: {}", e);
         std::process::exit(1);
+    }
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod serve_token_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn parse_serve_args_recognizes_token_stdin_flag() {
+        let args: Vec<String> = ["--app", "--port", "4444", "--token-stdin"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let parsed = parse_serve_args(&args);
+        assert!(parsed.app);
+        assert_eq!(parsed.port, 4444);
+        assert!(parsed.token_stdin);
+        assert_eq!(parsed.token, None);
+    }
+
+    #[test]
+    fn resolve_serve_token_reads_and_trims_stdin_line() {
+        let token = resolve_serve_token(
+            None,
+            true,
+            Some("ignored-env-token".to_string()),
+            Cursor::new("0123456789abcdef\r\nsecond-line\n"),
+        )
+        .expect("stdin token should succeed");
+        assert_eq!(token.as_deref(), Some("0123456789abcdef"));
+    }
+
+    #[test]
+    fn resolve_serve_token_rejects_empty_stdin() {
+        for input in ["", "\n", "\r\n", "   \n"] {
+            let err = resolve_serve_token(None, true, None, Cursor::new(input))
+                .expect_err("empty stdin token must fail");
+            assert!(err.contains("empty token"), "unexpected error: {err}");
+        }
+    }
+
+    #[test]
+    fn resolve_serve_token_rejects_conflicting_cli_and_stdin_flags() {
+        let err = resolve_serve_token(
+            Some("cli-secret".to_string()),
+            true,
+            None,
+            Cursor::new("stdin-secret\n"),
+        )
+        .expect_err("conflicting token sources must fail");
+        assert!(err.contains("--token-stdin"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn resolve_serve_token_falls_back_to_env_and_preserves_cli_compat() {
+        let from_env = resolve_serve_token(
+            None,
+            false,
+            Some("env-secret\n".to_string()),
+            Cursor::new(""),
+        )
+        .expect("env token should succeed");
+        assert_eq!(from_env.as_deref(), Some("env-secret"));
+
+        let from_cli = resolve_serve_token(
+            Some("cli-secret".to_string()),
+            false,
+            Some("env-secret".to_string()),
+            Cursor::new(""),
+        )
+        .expect("cli token should succeed");
+        assert_eq!(from_cli.as_deref(), Some("cli-secret"));
+
+        let empty_env = resolve_serve_token(None, false, Some("   ".to_string()), Cursor::new(""))
+            .expect("blank env token should yield None");
+        assert_eq!(empty_env, None);
+    }
+
+    #[test]
+    fn take_env_token_clears_process_env_before_spawning_children() {
+        std::env::set_var(SERVE_TOKEN_ENV, "super-secret-token");
+        let captured = take_env_token();
+        assert_eq!(captured.as_deref(), Some("super-secret-token"));
+        assert!(std::env::var_os(SERVE_TOKEN_ENV).is_none());
+
+        // Verify a spawned child process does not inherit BARKCLI_TOKEN.
+        #[cfg(unix)]
+        {
+            let output = std::process::Command::new("sh")
+                .args(["-c", "printf '%s' \"${BARKCLI_TOKEN:-}\""])
+                .output()
+                .expect("spawn child shell");
+            assert!(output.status.success());
+            assert!(
+                output.stdout.is_empty(),
+                "child process inherited BARKCLI_TOKEN: {:?}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
     }
 }
