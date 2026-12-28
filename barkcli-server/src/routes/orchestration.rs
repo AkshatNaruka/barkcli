@@ -19,17 +19,28 @@ pub(crate) async fn plan_train_handler(
     Json(req): Json<PlanTrainRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let _ = &state;
-    let store = barkcli_core::runtime::RuntimeStore::from_project().map_err(|e| ServerError::internal(e.to_string()))?;
-    let mut runs = store.list_runs(None).map_err(|e| ServerError::internal(e.to_string()))?;
-    if let Some(ids) = req.run_ids {
-        runs.retain(|r| ids.contains(&r.id));
-    } else {
-        runs.retain(|r| r.gate.as_ref().map(|g| g.verified()).unwrap_or(false));
-    }
-    let root = barkcli_core::runtime::merge_train::project_root().map_err(|e| ServerError::internal(e.to_string()))?;
-    let train = barkcli_core::runtime::merge_train::plan_train(&runs, None, &root).map_err(|e| ServerError::internal(e.to_string()))?;
-    barkcli_core::runtime::merge_train::save_train(&train).map_err(|e| ServerError::internal(e.to_string()))?;
-    Ok(Json(serde_json::to_value(&train).unwrap_or(serde_json::json!({}))))
+    let train = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let store = barkcli_core::runtime::RuntimeStore::from_project()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let mut runs = store
+            .list_runs(None)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        if let Some(ids) = req.run_ids {
+            runs.retain(|r| ids.contains(&r.id));
+        } else {
+            runs.retain(|r| r.gate.as_ref().map(|g| g.verified()).unwrap_or(false));
+        }
+        let root = barkcli_core::runtime::merge_train::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let train = barkcli_core::runtime::merge_train::plan_train(&runs, None, &root)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        barkcli_core::runtime::merge_train::save_train(&train)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        Ok(serde_json::to_value(&train).unwrap_or(serde_json::json!({})))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("plan train task failed: {e}")))??;
+    Ok(Json(train))
 }
 
 pub(crate) async fn get_train_handler(
@@ -45,14 +56,22 @@ pub(crate) async fn run_train_handler(
     Query(query): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, query.name)?;
-    let train = barkcli_core::runtime::merge_train::load_train(&id).map_err(|e| ServerError::internal(e.to_string()))?;
-    let service = barkcli_core::runtime::RunService::from_project(&board_name).map_err(|e| ServerError::internal(e.to_string()))?;
-    let result = barkcli_core::runtime::merge_train::execute_train(train, |item| {
-        service.merge(&item.run_id, true)?;
-        Ok(())
-    }).map_err(|e| ServerError::internal(e.to_string()))?;
+    let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let train = barkcli_core::runtime::merge_train::load_train(&id)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let service = barkcli_core::runtime::RunService::from_project(&board_name)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let result = barkcli_core::runtime::merge_train::execute_train(train, |item| {
+            service.merge(&item.run_id, true)?;
+            Ok(())
+        })
+        .map_err(|e| ServerError::internal(e.to_string()))?;
+        Ok(serde_json::to_value(&result).unwrap_or(serde_json::json!({})))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("run train task failed: {e}")))??;
     let _ = state.tx.send("reload".to_string());
-    Ok(Json(serde_json::to_value(&result).unwrap_or(serde_json::json!({}))))
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]
@@ -64,19 +83,27 @@ pub(crate) struct GateCheckRequest {
 pub(crate) async fn gate_check_handler(
     Json(req): Json<GateCheckRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let root = project_root_or_cwd();
-    let path = match req.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(candidate) => barkcli_core::repo::validate_workspace_dir(&root, candidate)
-            .map_err(|e| ServerError::bad(e.to_string()))?,
-        None => std::fs::canonicalize(&root).unwrap_or(root),
-    };
-    let verdict = barkcli_core::agent::gate::check_worktree(&path, req.command.as_deref())
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    Ok(Json(serde_json::to_value(&verdict).unwrap_or(serde_json::json!({}))))
+    let verdict = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let root = project_root_or_cwd();
+        let path = match req.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(candidate) => barkcli_core::repo::validate_workspace_dir(&root, candidate)
+                .map_err(|e| ServerError::bad(e.to_string()))?,
+            None => std::fs::canonicalize(&root).unwrap_or(root),
+        };
+        let verdict = barkcli_core::agent::gate::check_worktree(&path, req.command.as_deref())
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        Ok(serde_json::to_value(&verdict).unwrap_or(serde_json::json!({})))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("gate check task failed: {e}")))??;
+    Ok(Json(verdict))
 }
 
 pub(crate) async fn worktrees_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let rows = barkcli_core::agent::worktree::lifecycle::list_with_health().map_err(|e| ServerError::internal(e.to_string()))?;
+    let rows = tokio::task::spawn_blocking(barkcli_core::agent::worktree::lifecycle::list_with_health)
+        .await
+        .map_err(|e| ServerError::internal(format!("worktrees task failed: {e}")))?
+        .map_err(|e| ServerError::internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "worktrees": rows })))
 }
 
@@ -353,36 +380,40 @@ pub(crate) async fn guard_scan_handler(
         ));
     }
 
-    let root = barkcli_core::storage::board_dir::find_project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let settings = barkcli_core::storage::board_dir::find_board_dir_opt()
-        .ok()
-        .flatten()
-        .and_then(|dir| barkcli_core::storage::config_store::read_config(&dir).ok())
-        .map(|config| config.guard)
-        .unwrap_or_default();
-    if !settings.enabled {
-        return Err(ServerError::bad(
-            "guard is disabled (`guard.enabled = false` in .board/config.json)",
-        ));
-    }
+    let report = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let root = barkcli_core::storage::board_dir::find_project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let settings = barkcli_core::storage::board_dir::find_board_dir_opt()
+            .ok()
+            .flatten()
+            .and_then(|dir| barkcli_core::storage::config_store::read_config(&dir).ok())
+            .map(|config| config.guard)
+            .unwrap_or_default();
+        if !settings.enabled {
+            return Err(ServerError::bad(
+                "guard is disabled (`guard.enabled = false` in .board/config.json)",
+            ));
+        }
 
-    let scope = if let Some(branch) = req.branch.as_deref() {
-        barkcli_core::guard::branch_scope(&root, branch)
-            .map_err(|e| ServerError::bad(e.to_string()))?
-    } else if let Some(range) = req.range {
-        barkcli_core::guard::diff::DiffScope::Range(range)
-    } else if req.staged {
-        barkcli_core::guard::diff::DiffScope::Staged
-    } else {
-        barkcli_core::guard::diff::DiffScope::Worktree
-    };
-    let options = barkcli_core::guard::GuardOptions::from_settings(scope, &settings);
-    let report = barkcli_core::guard::scan(&root, &options)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
-    Ok(Json(
-        serde_json::to_value(report).map_err(|e| ServerError::internal(e.to_string()))?,
-    ))
+        let scope = if let Some(branch) = req.branch.as_deref() {
+            barkcli_core::guard::branch_scope(&root, branch)
+                .map_err(|e| ServerError::bad(e.to_string()))?
+        } else if let Some(range) = req.range {
+            barkcli_core::guard::diff::DiffScope::Range(range)
+        } else if req.staged {
+            barkcli_core::guard::diff::DiffScope::Staged
+        } else {
+            barkcli_core::guard::diff::DiffScope::Worktree
+        };
+        let options = barkcli_core::guard::GuardOptions::from_settings(scope, &settings);
+        let report = barkcli_core::guard::scan(&root, &options)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        serde_json::to_value(report).map_err(|e| ServerError::internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("guard scan task failed: {e}")))??;
+
+    Ok(Json(report))
 }
 
 #[derive(Deserialize)]
