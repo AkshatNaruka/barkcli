@@ -310,3 +310,31 @@ describe("connectWs shared WebSocket manager", () => {
     clean2();
   });
 });
+
+describe("fetchOrchestra AbortSignal support", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    delete (window as any).acquireVsCodeApi;
+  });
+
+  it("forwards AbortSignal to fetch and rethrows AbortError while returning null for other errors", async () => {
+    const { fetchOrchestra } = await import("./api");
+    const controller = new AbortController();
+    const abortErr = new DOMException("Aborted", "AbortError");
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockImplementationOnce(async (_url, init) => {
+        expect(init?.signal).toBe(controller.signal);
+        throw abortErr;
+      })
+      .mockImplementationOnce(async () => {
+        throw new TypeError("network down");
+      });
+
+    await expect(fetchOrchestra(true, controller.signal)).rejects.toBe(abortErr);
+    await expect(fetchOrchestra(false)).resolves.toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    fetchSpy.mockRestore();
+  });
+});
+

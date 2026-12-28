@@ -8,6 +8,7 @@ import { OrchestrateView } from "./OrchestrateView";
 import { HistoryView } from "./HistoryView";
 
 const apiMocks = vi.hoisted(() => ({
+  connectWs: vi.fn(() => () => {}),
   fetchProviders: vi.fn(async () => []),
   fetchRoles: vi.fn(async () => []),
   startSprint: vi.fn(),
