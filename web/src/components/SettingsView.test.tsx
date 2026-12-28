@@ -42,13 +42,15 @@ vi.mock("../lib/api", () => ({
   validateBoards: vi.fn(async () => ({ all_valid: true })),
 }));
 
-vi.mock("../lib/desktop", () => ({
-  isDesktop: () => false,
+const desktopMock = vi.hoisted(() => ({
+  isDesktop: vi.fn(() => false),
   openExternalUrl: vi.fn(async () => true),
   openLogs: vi.fn(async () => true),
-  openProviderLogin: vi.fn(async () => true),
+  openProviderLogin: vi.fn(async (_provider: string) => true),
   openTerminal: vi.fn(async () => true),
 }));
+
+vi.mock("../lib/desktop", () => desktopMock);
 
 const themeMock = vi.hoisted(() => ({
   railOrder: ["chat", "review", "projects", "hub", "board"],
@@ -112,6 +114,8 @@ function provider(overrides: Partial<ProviderStatus> = {}): ProviderStatus {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  desktopMock.isDesktop.mockReturnValue(false);
+  desktopMock.openProviderLogin.mockResolvedValue(true);
 });
 
 describe("SettingsView", () => {
@@ -194,6 +198,22 @@ describe("SettingsView", () => {
     expect(probeProvider).toHaveBeenCalledWith("claude-code");
     expect(await screen.findByText(/is connected/i)).toBeInTheDocument();
     expect(screen.getByText("In thread pickers")).toBeInTheDocument();
+  });
+
+  it("passes only provider.id to openProviderLogin when connecting in desktop mode", async () => {
+    desktopMock.isDesktop.mockReturnValue(true);
+    const { fetchProviders } = await import("../lib/api");
+    vi.mocked(fetchProviders).mockResolvedValue([
+      provider({ id: "claude-code", name: "Claude Code", authenticated: false, auth_command: "claude auth login" }),
+    ]);
+    const user = userEvent.setup();
+    render(<SettingsView board={board} onSaveBoard={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /Agents/ }));
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+
+    expect(desktopMock.openProviderLogin).toHaveBeenCalledTimes(1);
+    expect(desktopMock.openProviderLogin).toHaveBeenCalledWith("claude-code");
   });
 
   it("renders the MCP section with Bark MCP server and client snippet generator", async () => {

@@ -182,7 +182,7 @@ export function useProviderAuth(): ProviderAuth {
       setBusyId(provider.id);
       try {
         if (isDesktop()) {
-          const opened = await openProviderLogin(provider.id, provider.auth_command);
+          const opened = await openProviderLogin(provider.id);
           if (!opened) {
             setBusyId(null);
             setNote(

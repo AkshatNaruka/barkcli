@@ -192,7 +192,13 @@ fn main() {
         })
         .setup(move |app| {
             let parsed = url.parse().expect("valid local url");
+            let nav_app = app.handle().clone();
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(parsed))
+                .on_navigation(move |url| {
+                    let state = nav_app.state::<ServerState>();
+                    let expected_port = state.runtime.lock().ok().map(|runtime| runtime.port);
+                    expected_port.is_some_and(|port| is_allowed_sidecar_url(url, port))
+                })
                 .initialization_script(format!(
                     "if (location.protocol === 'http:' && location.hostname === '127.0.0.1') {{ window.__BARK_THREAD_PREFERENCES__ = {}; try {{ for (const [key, value] of Object.entries(window.__BARK_THREAD_PREFERENCES__)) {{ if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); }} }} catch {{}} }}",
                     serde_json::to_string(&load_thread_preferences()).unwrap_or_else(|_| "{}".into())
@@ -1280,26 +1286,35 @@ fn notify(title: String, body: String) -> bool {
         .unwrap_or(false)
 }
 
-#[tauri::command]
-fn open_provider_login(provider: String, command: Option<String>) -> bool {
-    let command = command
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| match provider.as_str() {
-            "opencode" => Some("opencode auth login".to_string()),
-            "claude-code" | "claude" => Some("claude auth login".to_string()),
-            "codex" => Some("codex login".to_string()),
-            _ => None,
-        });
-    let Some(command) = command else { return false };
-    // AppleScript cannot represent multi-line commands safely.
-    if command.contains('\n') || command.contains('\r') {
-        return false;
+fn is_allowed_sidecar_url(url: &tauri::Url, expected_port: u16) -> bool {
+    url.scheme() == "http"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str() == Some("127.0.0.1")
+        && url.port_or_known_default() == Some(expected_port)
+}
+
+fn provider_login_command(provider: &str) -> Option<&'static str> {
+    // Keep synchronized with `auth_metadata` in `barkcli-core/src/runtime/providers.rs`.
+    match provider {
+        "opencode" => Some("opencode auth login"),
+        "claude-code" | "claude" => Some("claude auth login"),
+        "codex" => Some("codex login"),
+        "cursor" => Some("cursor-agent login"),
+        "grok-build" => Some("grok auth login"),
+        "antigravity" => Some("antigravity auth login"),
+        "kimi" => Some("kimi auth login"),
+        "muse-code" => Some("muse auth login"),
+        _ => None,
     }
-    let script = format!(
-        "tell application \"Terminal\" to do script \"{}\"",
-        command.replace('\\', "\\\\").replace('"', "\\\"")
-    );
+}
+
+#[tauri::command]
+fn open_provider_login(provider: String) -> bool {
+    let Some(command) = provider_login_command(&provider) else {
+        return false;
+    };
+    let script = format!("tell application \"Terminal\" to do script \"{command}\"");
     Command::new("osascript")
         .args(["-e", script.as_str()])
         .status()
@@ -2189,5 +2204,82 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn provider_login_command_allows_only_known_providers() {
+        let supported = [
+            ("opencode", "opencode auth login"),
+            ("claude-code", "claude auth login"),
+            ("claude", "claude auth login"),
+            ("codex", "codex login"),
+            ("cursor", "cursor-agent login"),
+            ("grok-build", "grok auth login"),
+            ("antigravity", "antigravity auth login"),
+            ("kimi", "kimi auth login"),
+            ("muse-code", "muse auth login"),
+        ];
+        for (provider, expected) in supported {
+            assert_eq!(
+                provider_login_command(provider),
+                Some(expected),
+                "unexpected login command for {provider}"
+            );
+        }
+
+        let rejected = [
+            "",
+            "unknown",
+            "human",
+            "opencode; touch /tmp/pwn",
+            "claude-code && id",
+            "codex\nid",
+            "cursor$(whoami)",
+            "`id`",
+            "\"opencode\"",
+            " opencode ",
+        ];
+        for provider in rejected {
+            assert_eq!(
+                provider_login_command(provider),
+                None,
+                "provider {provider:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn is_allowed_sidecar_url_pins_exact_loopback_origin() {
+        let allowed = [
+            "http://127.0.0.1:4321/?token=secret#/chat",
+            "http://127.0.0.1:4321/#/settings",
+            "http://127.0.0.1:4321/",
+        ];
+        for raw in allowed {
+            let url = tauri::Url::parse(raw).unwrap();
+            assert!(
+                is_allowed_sidecar_url(&url, 4321),
+                "expected sidecar url {raw} to be allowed"
+            );
+        }
+
+        let rejected = [
+            "http://127.0.0.1:4322/?token=secret#/chat",
+            "http://127.0.0.1/?token=secret",
+            "http://localhost:4321/?token=secret#/chat",
+            "https://127.0.0.1:4321/?token=secret#/chat",
+            "https://example.com/",
+            "http://user@127.0.0.1:4321/",
+            "http://user:pass@127.0.0.1:4321/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+        ];
+        for raw in rejected {
+            let url = tauri::Url::parse(raw).unwrap();
+            assert!(
+                !is_allowed_sidecar_url(&url, 4321),
+                "expected url {raw} to be rejected"
+            );
+        }
     }
 }
