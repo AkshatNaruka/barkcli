@@ -378,13 +378,12 @@ pub(crate) async fn git_working_diff_handler() -> Result<Json<serde_json::Value>
     ))
 }
 
-pub(crate) async fn git_worktrees_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let worktrees = barkcli_core::repo::git_worktrees(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
+pub(crate) async fn git_worktrees_handler(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    let worktrees = state.worktree_cache.get_or_rebuild_current_project().await?;
     Ok(Json(
-        serde_json::to_value(worktrees).unwrap_or_else(|_| serde_json::json!([])),
+        serde_json::to_value(worktrees.as_ref()).unwrap_or_else(|_| serde_json::json!([])),
     ))
 }
 

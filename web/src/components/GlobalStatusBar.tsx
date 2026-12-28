@@ -8,6 +8,10 @@ interface GlobalStatusBarProps {
   boardName?: string | null;
 }
 
+const POLL_INTERVAL_MS = 20_000;
+const EVENT_DEBOUNCE_MS = 400;
+const WORKTREE_COOLDOWN_MS = 2_000;
+
 export function GlobalStatusBar({ project }: GlobalStatusBarProps) {
   const [latency, setLatency] = useState<number | null>(null);
   const [worktreesCount, setWorktreesCount] = useState<number>(0);
@@ -17,8 +21,23 @@ export function GlobalStatusBar({ project }: GlobalStatusBarProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let pingInFlight = false;
+    let worktreesInFlight = false;
+    let lastWorktreeFetchAt = 0;
+    let eventTimer: number | null = null;
 
-    const refresh = async () => {
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+
+    const clearEventTimer = () => {
+      if (eventTimer != null) {
+        window.clearTimeout(eventTimer);
+        eventTimer = null;
+      }
+    };
+
+    const refreshPing = async () => {
+      if (cancelled || isHidden() || pingInFlight) return;
+      pingInFlight = true;
       const start = performance.now();
       try {
         await ping();
@@ -28,8 +47,15 @@ export function GlobalStatusBar({ project }: GlobalStatusBarProps) {
         }
       } catch {
         if (!cancelled) setLatency(null);
+      } finally {
+        pingInFlight = false;
       }
+    };
 
+    const refreshWorktrees = async () => {
+      if (cancelled || isHidden() || worktreesInFlight) return;
+      worktreesInFlight = true;
+      lastWorktreeFetchAt = Date.now();
       try {
         const wts = await fetchWorktrees();
         if (!cancelled && Array.isArray(wts)) {
@@ -37,25 +63,51 @@ export function GlobalStatusBar({ project }: GlobalStatusBarProps) {
         }
       } catch {
         // preserve current
+      } finally {
+        worktreesInFlight = false;
       }
     };
 
-    void refresh();
-    const interval = setInterval(refresh, 20000);
-    let timer: number | null = null;
-    const cleanupWs = connectWs(() => {
-      if (timer != null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => { timer = null; void refresh(); }, 200);
-    });
-    const onUpdated = () => void refresh();
-    window.addEventListener("bark-threads-changed", onUpdated);
+    const refreshAll = () => {
+      if (cancelled || isHidden()) return;
+      void refreshPing();
+      void refreshWorktrees();
+    };
+
+    const scheduleEventWorktreeRefresh = () => {
+      if (cancelled || isHidden()) return;
+      clearEventTimer();
+      const elapsed = Date.now() - lastWorktreeFetchAt;
+      const cooldownRemaining = Math.max(0, WORKTREE_COOLDOWN_MS - elapsed);
+      const delay = Math.max(EVENT_DEBOUNCE_MS, cooldownRemaining);
+      eventTimer = window.setTimeout(() => {
+        eventTimer = null;
+        void refreshWorktrees();
+      }, delay);
+    };
+
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        clearEventTimer();
+        return;
+      }
+      clearEventTimer();
+      refreshAll();
+    };
+
+    refreshAll();
+    const interval = window.setInterval(refreshAll, POLL_INTERVAL_MS);
+    const cleanupWs = connectWs(scheduleEventWorktreeRefresh);
+    window.addEventListener("bark-threads-changed", scheduleEventWorktreeRefresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       cancelled = true;
-      clearInterval(interval);
-      if (timer != null) window.clearTimeout(timer);
+      window.clearInterval(interval);
+      clearEventTimer();
       cleanupWs();
-      window.removeEventListener("bark-threads-changed", onUpdated);
+      window.removeEventListener("bark-threads-changed", scheduleEventWorktreeRefresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
 

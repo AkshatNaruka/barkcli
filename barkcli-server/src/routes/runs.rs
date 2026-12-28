@@ -299,6 +299,7 @@ pub(crate) async fn merge_run_handler(
     let outcome = service
         .merge(&run_id, req.approved)
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.invalidate_worktrees_current_project();
     state.invalidate_review_queue_current_project();
     broadcast_contribution(&state.tx, "contribution_merged", &run_id);
     let _ = state.tx.send("reload".to_string());
@@ -377,6 +378,7 @@ pub(crate) async fn request_changes_handler(
             Some(sink),
         )
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.invalidate_worktrees_current_project();
     state.invalidate_review_queue_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "run": run, "comments": review.open_comments().len() })))
@@ -445,6 +447,7 @@ pub(crate) async fn ask_about_run_handler(
             Some(sink),
         )
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.invalidate_worktrees_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({ "run": run })))
 }
@@ -578,6 +581,7 @@ pub(crate) async fn approve_run_handler(
                 .merge(&run_id, true)
                 .map_err(|e| ServerError::bad(e.to_string()))?,
         );
+        state.worktree_cache.invalidate_project(&root);
     }
     state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());

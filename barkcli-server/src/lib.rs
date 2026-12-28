@@ -152,6 +152,7 @@ where
         tx: tx.clone(),
         thread_tx: thread_tx.clone(),
         code_cache: Arc::new(CodeCacheState::new()),
+        worktree_cache: Arc::new(WorktreeCacheState::new()),
         review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),

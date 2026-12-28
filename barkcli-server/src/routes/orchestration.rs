@@ -51,6 +51,7 @@ pub(crate) async fn run_train_handler(
         service.merge(&item.run_id, true)?;
         Ok(())
     }).map_err(|e| ServerError::internal(e.to_string()))?;
+    state.invalidate_worktrees_current_project();
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::to_value(&result).unwrap_or(serde_json::json!({}))))
 }
@@ -107,17 +108,22 @@ pub(crate) struct WorktreeCleanupRequest {
 /// Remove selected worktrees after re-checking each one is still safe.
 /// Active runs, uncommitted changes, and unmerged work are refused per slug.
 pub(crate) async fn worktree_cleanup_handler(
+    State(state): State<Arc<AppState>>,
     Json(req): Json<WorktreeCleanupRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     if req.slugs.is_empty() {
         return Err(ServerError::bad("select at least one worktree to clean up"));
     }
+    let dry_run = req.dry_run;
     let result = tokio::task::spawn_blocking(move || {
-        barkcli_core::agent::worktree::cleanup::cleanup(&req.slugs, req.dry_run)
+        barkcli_core::agent::worktree::cleanup::cleanup(&req.slugs, dry_run)
     })
     .await
     .map_err(|error| ServerError::internal(error.to_string()))?
     .map_err(|error| ServerError::internal(error.to_string()))?;
+    if !dry_run {
+        state.invalidate_worktrees_current_project();
+    }
     Ok(Json(
         serde_json::to_value(result).unwrap_or_else(|_| serde_json::json!({})),
     ))
