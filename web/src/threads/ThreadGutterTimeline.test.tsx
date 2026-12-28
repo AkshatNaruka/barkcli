@@ -170,4 +170,115 @@ describe("ThreadGutterTimeline", () => {
     fireEvent.mouseMove(screen.getByLabelText("Thread history timeline"), { clientY: 50 });
     expect(await screen.findByText("passed")).toBeInTheDocument();
   });
+
+  it("does not re-attach the container scroll listener when assistant_delta events are appended", () => {
+    const container = document.createElement("div");
+    const addSpy = vi.spyOn(container, "addEventListener");
+    const removeSpy = vi.spyOn(container, "removeEventListener");
+    const containerRef = { current: container };
+
+    const { rerender } = render(
+      <ThreadGutterTimeline events={events} runs={runs} containerRef={containerRef} />
+    );
+
+    const scrollAdds = () => addSpy.mock.calls.filter(([type]) => type === "scroll").length;
+    const scrollRemoves = () => removeSpy.mock.calls.filter(([type]) => type === "scroll").length;
+
+    expect(scrollAdds()).toBe(1);
+    expect(scrollRemoves()).toBe(0);
+
+    // Append 25 consecutive assistant_delta events (including ones with author="assistant")
+    let currentEvents = [...events];
+    for (let i = 1; i <= 25; i++) {
+      currentEvents = [
+        ...currentEvents,
+        {
+          id: `delta-${i}`,
+          card_id: "card-1",
+          seq: i + 2,
+          kind: "assistant_delta",
+          author: "assistant",
+          text: `**token** \`${i}\` `,
+          created_at: "2026-11-09T10:02:00Z",
+        },
+      ];
+      rerender(
+        <ThreadGutterTimeline events={currentEvents} runs={runs} containerRef={containerRef} />
+      );
+    }
+
+    expect(scrollAdds()).toBe(1);
+    expect(scrollRemoves()).toBe(0);
+  });
+
+  it("coalesces rapid scroll events into one layout read pass per animation frame", () => {
+    const multiEvents: ThreadEvent[] = [
+      { id: "ev-1", card_id: "card-1", kind: "user", author: "user", text: "prompt 1", created_at: "2026-11-09T10:00:00Z" },
+      { id: "ev-2", card_id: "card-1", kind: "assistant", author: "assistant", text: "answer 1", created_at: "2026-11-09T10:01:00Z" },
+      { id: "ev-3", card_id: "card-1", kind: "user", author: "user", text: "prompt 2", created_at: "2026-11-09T10:02:00Z" },
+      { id: "ev-4", card_id: "card-1", kind: "assistant", author: "assistant", text: "answer 2", created_at: "2026-11-09T10:03:00Z" },
+    ];
+
+    const el1 = document.createElement("div");
+    el1.id = "thread-event-ev-1";
+    const offsetTop1 = vi.fn(() => 0);
+    Object.defineProperty(el1, "offsetTop", { get: offsetTop1, configurable: true });
+
+    const el2 = document.createElement("div");
+    el2.id = "thread-event-ev-3";
+    const offsetTop2 = vi.fn(() => 600);
+    Object.defineProperty(el2, "offsetTop", { get: offsetTop2, configurable: true });
+
+    document.body.appendChild(el1);
+    document.body.appendChild(el2);
+
+    const queuedFrames: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      queuedFrames.push(cb);
+      return queuedFrames.length;
+    });
+    const cancelRafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    try {
+      const container = document.createElement("div");
+      const containerRef = { current: container };
+      const { container: rendered } = render(
+        <ThreadGutterTimeline events={multiEvents} containerRef={containerRef} />
+      );
+
+      // Fire 10 rapid scroll events before the next animation frame
+      for (let i = 1; i <= 10; i++) {
+        container.scrollTop = i * 55;
+        fireEvent.scroll(container);
+      }
+
+      // Only one rAF should be scheduled and zero synchronous layout reads performed yet
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+      expect(offsetTop1).toHaveBeenCalledTimes(0);
+      expect(offsetTop2).toHaveBeenCalledTimes(0);
+
+      // Flush the single animation frame
+      fireEvent.scroll(container); // still coalesced into the pending frame
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      const frame = queuedFrames.shift()!;
+      React.act(() => {
+        frame(16);
+      });
+
+      // Exactly one layout read pass across the turns for the entire burst
+      expect(offsetTop1).toHaveBeenCalledTimes(1);
+      expect(offsetTop2).toHaveBeenCalledTimes(1);
+
+      // Active turn indicator moved to the second turn (offsetTop=600 vs scrollTop=550)
+      const strips = rendered.querySelectorAll("[data-minimap-strip]");
+      expect(strips[0]).toHaveAttribute("data-in-view", "false");
+      expect(strips[1]).toHaveAttribute("data-in-view", "true");
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      document.body.removeChild(el1);
+      document.body.removeChild(el2);
+    }
+  });
 });

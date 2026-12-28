@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import type { ThreadDetail, Card, ProjectSnapshot } from "../lib/types";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { ThreadDetail, ThreadEvent, Card, ProjectSnapshot } from "../lib/types";
 import { navigate, updateRouteState, useRouteState } from "../lib/hashnav";
 import { readLocal, writeLocal, storageScope } from "../lib/drafts";
 import { takeHandoff } from "../lib/handoff";
@@ -39,6 +39,8 @@ interface ThreadsShellProps {
   } | null;
 }
 
+const EMPTY_EVENTS: ThreadEvent[] = [];
+
 export function ThreadsShell({ boardName, projectRoot = "current-project", projectName, project, projectReady = true, onOpenProject, seed, onConsumeSeed, surfacesOpen, onToggleSurfaces, listOpen = false, onCloseList, listCollapsed = false }: ThreadsShellProps) {
   const location = useRouteState();
   const selectedId = location.thread || null;
@@ -54,7 +56,7 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
   const [available, setAvailable] = useState(() => window.innerWidth - 340);
   const [terminalDrawerOpen, setTerminalDrawerOpen] = useState(false);
   const [switchingProject, setSwitchingProject] = useState<string | null>(null);
-  const toggleTerminalDrawer = () => setTerminalDrawerOpen((prev) => !prev);
+  const toggleTerminalDrawer = useCallback(() => setTerminalDrawerOpen((prev) => !prev), []);
 
   useEffect(() => {
     const onStart = (event: Event) =>
@@ -95,7 +97,7 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
     observer.observe(container.current);
     return () => observer.disconnect();
   }, []);
-  const openPanel = (panel: WorkbenchTab) => updateRouteState({ panel: TAB_TO_PANEL[panel] });
+  const openPanel = useCallback((panel: WorkbenchTab) => updateRouteState({ panel: TAB_TO_PANEL[panel] }), []);
   useEffect(() => {
     const handleOpenBrowser = () => {
       if (!surfacesOpen) {
@@ -210,9 +212,40 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
     })();
     return () => { cancelled = true; };
   }, [projectReady, boardName, location.pending]);
-  const created = (id: string) => {
+  const created = useCallback((id: string) => {
     onConsumeSeed?.(); navigate("chat", { thread: id, board: boardName || undefined });
-  };
+  }, [onConsumeSeed, boardName]);
+  const handleSidebarWidthChange = useCallback((next: number) => {
+    setSidebarWidth(next);
+    writeLocal("bark:sidebar-width", String(next));
+    writeLocal("bark:thread-list-width", String(next));
+  }, []);
+  const handleInspectorWidthChange = useCallback((next: number) => {
+    setWidth(next);
+    writeLocal("bark:inspector-width", String(next));
+  }, []);
+  const handleInspectorBack = useCallback(() => {
+    updateRouteState({ panel: undefined, file: undefined });
+  }, []);
+  const handleToggleFocus = useCallback(() => {
+    const nextWidth = focused ? 420 : Math.max(width, Math.min(available - 60, 800));
+    setWidth(nextWidth);
+    writeLocal("bark:inspector-width", String(nextWidth));
+  }, [focused, width, available]);
+  const handleReview = useCallback(() => {
+    if (!surfacesOpen) onToggleSurfaces();
+    updateRouteState({ panel: "changes" });
+  }, [surfacesOpen, onToggleSurfaces]);
+  const handleRefreshInbox = useCallback(() => {
+    window.dispatchEvent(new Event("bark-threads-changed"));
+  }, []);
+  const handleThreadMenu = useCallback((target: ThreadActionTarget, x: number, y: number) => {
+    setThreadMenu({ target, x, y });
+  }, []);
+  const handleCloseWorkingTree = useCallback(() => {
+    updateRouteState({ panel: undefined });
+    if (surfacesOpen) onToggleSurfaces();
+  }, [surfacesOpen, onToggleSurfaces]);
   return <div ref={container} className={`threads-shell ${focused ? "artifact-focused" : ""}`}>
     {listOpen && <button className="thread-list-scrim" aria-label="Close threads" onClick={onCloseList} />}
     <ThreadList
@@ -223,19 +256,15 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
       onClose={onCloseList}
       collapsed={listCollapsed}
       width={sidebarWidth}
-      onWidthChange={(next) => {
-        setSidebarWidth(next);
-        writeLocal("bark:sidebar-width", String(next));
-        writeLocal("bark:thread-list-width", String(next));
-      }}
+      onWidthChange={handleSidebarWidthChange}
     />
     <div className="thread-document" hidden={focused}>
       {selectedId ? <ThreadPane key={`${scope}:${selectedId}:${threadRevision}`} threadId={selectedId} boardName={boardName || undefined} scope={scope} project={project}
         inspectorOpen={surfacesOpen} onThreadChange={setActiveThread}
         terminalDrawerOpen={terminalDrawerOpen} onToggleTerminalDrawer={toggleTerminalDrawer}
-        onOpenInspector={onToggleSurfaces} onReview={() => { if (!surfacesOpen) onToggleSurfaces(); updateRouteState({ panel: "changes" }); }}
-        onRefreshInbox={() => window.dispatchEvent(new Event("bark-threads-changed"))}
-        onThreadMenu={(target, x, y) => setThreadMenu({ target, x, y })} /> : <UniversalComposer
+        onOpenInspector={onToggleSurfaces} onReview={handleReview}
+        onRefreshInbox={handleRefreshInbox}
+        onThreadMenu={handleThreadMenu} /> : <UniversalComposer
           key={`${scope}:${seed?.nonce || "new"}`} isOpen inline scope={scope} boardName={boardName || undefined}
           projectName={projectName || project?.name || null} projectRoot={project?.root || projectRoot}
           projectBranch={project?.git?.branch || null}
@@ -244,22 +273,19 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
           initialText={seed?.text} initialMode={seed?.mode} onClose={() => {}} onCreated={created} />}
     </div>
     {surfacesOpen && (selectedId || workingTreeOpen) && <div className={`surfaces-frame ${focused ? "is-focused" : ""}`} style={focused ? undefined : { width }}>
-      {!focused && <PaneResizeHandle label="Inspector width" width={width} min={320} max={620} reverse onChange={(next) => { setWidth(next); writeLocal("bark:inspector-width", String(next)); }} />}
+      {!focused && <PaneResizeHandle label="Inspector width" width={width} min={320} max={620} reverse onChange={handleInspectorWidthChange} />}
       {workingTreeOpen ? (
         <WorkingTreeDiffView
-          onClose={() => {
-            updateRouteState({ panel: undefined });
-            if (surfacesOpen) onToggleSurfaces();
-          }}
+          onClose={handleCloseWorkingTree}
         />
       ) : showWorkbench ? (
         <InspectorPane
           card={activeThread?.card}
-          events={activeThread?.events || []}
+          events={activeThread?.events ?? EMPTY_EVENTS}
           threadId={selectedId || undefined}
           project={project}
           boardName={boardName || project?.active_board || null}
-          onBack={() => updateRouteState({ panel: undefined, file: undefined })}
+          onBack={handleInspectorBack}
           onClose={onToggleSurfaces}
         />
       ) : (
@@ -273,11 +299,7 @@ export function ThreadsShell({ boardName, projectRoot = "current-project", proje
           terminalDrawerOpen={terminalDrawerOpen}
           onToggleTerminalDrawer={toggleTerminalDrawer}
           isFocused={focused}
-          onToggleFocus={() => {
-            const nextWidth = focused ? 420 : Math.max(width, Math.min(available - 60, 800));
-            setWidth(nextWidth);
-            writeLocal("bark:inspector-width", String(nextWidth));
-          }}
+          onToggleFocus={handleToggleFocus}
           onSelectThread={openPanel}
           onClose={onToggleSurfaces}
         />

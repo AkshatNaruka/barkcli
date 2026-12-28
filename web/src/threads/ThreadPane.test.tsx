@@ -1,8 +1,44 @@
+import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ThreadDetail, RunRecord } from "../lib/types";
+import * as threadsLib from "../lib/threads";
 import { ThreadPane, clearThreadDetailCache } from "./ThreadPane";
+
+const gutterStats = vi.hoisted(() => ({
+  renderCount: 0,
+  reset() {
+    this.renderCount = 0;
+  },
+}));
+
+vi.mock("./ThreadGutterTimeline", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ThreadGutterTimeline")>();
+  const Original = actual.ThreadGutterTimeline as unknown as {
+    $$typeof?: symbol;
+    type?: React.ComponentType<React.ComponentProps<typeof actual.ThreadGutterTimeline>>;
+    compare?: ((prev: Readonly<React.ComponentProps<typeof actual.ThreadGutterTimeline>>, next: Readonly<React.ComponentProps<typeof actual.ThreadGutterTimeline>>) => boolean) | null;
+  };
+  const Tracked =
+    Original && Original.$$typeof === Symbol.for("react.memo") && Original.type
+      ? React.memo(function TrackedGutter(
+          props: React.ComponentProps<typeof actual.ThreadGutterTimeline>
+        ) {
+          gutterStats.renderCount += 1;
+          return React.createElement(Original.type!, props);
+        }, Original.compare ?? undefined)
+      : function TrackedGutterPlain(
+          props: React.ComponentProps<typeof actual.ThreadGutterTimeline>
+        ) {
+          gutterStats.renderCount += 1;
+          return React.createElement(actual.ThreadGutterTimeline, props);
+        };
+  return {
+    ...actual,
+    ThreadGutterTimeline: Tracked,
+  };
+});
 
 const markdownStats = vi.hoisted(() => ({
   renderCount: 0,
@@ -114,6 +150,7 @@ describe("ThreadPane", () => {
   beforeEach(() => {
     clearThreadDetailCache();
     markdownStats.reset();
+    gutterStats.reset();
     vi.clearAllMocks();
   });
   it("loads the thread, renders prose, and sends a message", async () => {
@@ -562,6 +599,89 @@ describe("ThreadPane", () => {
       expect(markdownStats.renderCount).toBe(0);
       expect(markdownStats.totalParseMs).toBe(0);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not re-render existing UserMessageCard or ThreadGutterTimeline during composer typing and 5s timer ticks", async () => {
+    vi.useFakeTimers();
+    const userTimestamp = "2026-10-27T09:00:00.123Z";
+    const relativeTimeSpy = vi.spyOn(threadsLib, "relativeTime");
+    try {
+      const activeRun: RunRecord = {
+        ...run,
+        id: "run_active_timer",
+        thread_id: "timer-isolation",
+        card_id: "timer-isolation",
+        status: "running",
+        gate: undefined,
+      };
+      const fixture: ThreadDetail = {
+        ...detail,
+        id: "timer-isolation",
+        card: { ...detail.card!, id: "timer-isolation", title: "Timer & draft isolation" },
+        events: [
+          {
+            id: "ev-user-isolated",
+            card_id: "timer-isolation",
+            seq: 1,
+            kind: "user",
+            author: "you",
+            text: "Keep this user message card memoized.",
+            created_at: userTimestamp,
+          },
+          {
+            id: "ev-assistant-isolated",
+            card_id: "timer-isolation",
+            seq: 2,
+            kind: "assistant",
+            author: "opencode",
+            text: "Working on your request.",
+            created_at: "2026-10-27T09:00:05Z",
+          },
+        ],
+        runs: [activeRun],
+      };
+      api.fetchThread.mockResolvedValue(fixture);
+
+      render(<ThreadPane threadId="timer-isolation" boardName="dev" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+
+      expect(screen.getByText("Keep this user message card memoized.")).toBeInTheDocument();
+
+      const countUserCardRenders = () =>
+        relativeTimeSpy.mock.calls.filter(([iso]) => iso === userTimestamp).length;
+
+      // Confirm initial render was tracked.
+      expect(countUserCardRenders()).toBeGreaterThanOrEqual(1);
+      expect(gutterStats.renderCount).toBeGreaterThanOrEqual(1);
+
+      const initialUserRenders = countUserCardRenders();
+      const initialGutterRenders = gutterStats.renderCount;
+
+      // Type 10 keystrokes in the composer while the agent is working.
+      const composer = screen.getByTestId("thread-composer");
+      const draftText = "follow-up!";
+      for (let i = 1; i <= draftText.length; i++) {
+        fireEvent.change(composer, { target: { value: draftText.slice(0, i) } });
+      }
+      expect(composer).toHaveValue(draftText);
+
+      // Advance fake timers by 5 seconds (5 ticks of useElapsedSeconds).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      // Confirm the isolated timer actually ticked to 5s.
+      expect(screen.getByText(/Working for 0m 05s/)).toBeInTheDocument();
+
+      // Neither existing UserMessageCard nor ThreadGutterTimeline should have re-rendered.
+      expect(countUserCardRenders() - initialUserRenders).toBe(0);
+      expect(gutterStats.renderCount - initialGutterRenders).toBe(0);
+    } finally {
+      relativeTimeSpy.mockRestore();
       vi.useRealTimers();
     }
   });
