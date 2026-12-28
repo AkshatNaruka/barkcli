@@ -464,13 +464,15 @@ where
         // Documentation endpoints
         .route("/api/docs", get(list_docs_handler))
         .route("/api/docs/{file}", get(get_doc_handler))
-        .route("/ws", get(ws_handler))
-        .fallback_service(ServeDir::new(static_dir("web/dist")).fallback(
-            // Fallback to old VS Code extension assets.
-            ServeDir::new(static_dir("vscode-extension/dist")),
-        ))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
-        .with_state(state.clone());
+        .route("/ws", get(ws_handler));
+
+    let app = attach_static_fallback(
+        app,
+        static_dir("web/dist"),
+        static_dir("vscode-extension/dist"),
+    )
+    .layer(middleware::from_fn_with_state(state.clone(), auth_layer))
+    .with_state(state.clone());
 
     let watch_tx = tx.clone();
     let watch_board_name = board_name.map(|s| s.to_string());
@@ -600,45 +602,80 @@ fn remove_session_token(expected: &str) {
     }
 }
 
-/// Locate a static asset directory from the executable, not just the cwd.
+fn missing_static_assets_response() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        "BarkCLI web UI assets were not found next to the barkcli binary.\n\
+         Set BARKCLI_WEB_DIST to a trusted web/dist directory to serve the UI.\n",
+    )
+        .into_response()
+}
+
+fn attach_static_fallback(
+    router: Router<Arc<AppState>>,
+    web_dist: Option<std::path::PathBuf>,
+    vscode_dist: Option<std::path::PathBuf>,
+) -> Router<Arc<AppState>> {
+    match (web_dist, vscode_dist) {
+        (Some(web), Some(vscode)) => {
+            router.fallback_service(ServeDir::new(web).fallback(ServeDir::new(vscode)))
+        }
+        (Some(web), None) => router.fallback_service(ServeDir::new(web)),
+        (None, Some(vscode)) => router.fallback_service(ServeDir::new(vscode)),
+        (None, None) => router.fallback(|| async { missing_static_assets_response() }),
+    }
+}
+
+/// Locate a static asset directory from trusted sources only: an explicit
+/// `BARKCLI_WEB_DIST` override (for `web/dist`) or paths adjacent to the
+/// running executable (including macOS `Contents/Resources`).
 ///
-/// A double-clicked `.app` runs with cwd `/`, so the old `ServeDir::new("web/dist")`
-/// silently served nothing. Walk up from the binary (and check the macOS
-/// `Resources` folder) so web and desktop share the same bundle.
-fn static_dir(rel: &str) -> std::path::PathBuf {
+/// Never inspects `std::env::current_dir()`, so an untrusted project directory
+/// containing `web/dist` or `vscode-extension/dist` cannot inject HTML or
+/// JavaScript into the authenticated localhost origin.
+fn static_dir(rel: &str) -> Option<std::path::PathBuf> {
+    let web_dist_override = (rel == "web/dist")
+        .then(|| std::env::var_os("BARKCLI_WEB_DIST").map(std::path::PathBuf::from))
+        .flatten();
+    let exe = std::env::current_exe().ok();
+    static_dir_from(rel, web_dist_override.as_deref(), exe.as_deref())
+}
+
+fn static_dir_from(
+    rel: &str,
+    web_dist_override: Option<&std::path::Path>,
+    exe: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
     if rel == "web/dist" {
-        if let Some(dir) = std::env::var_os("BARKCLI_WEB_DIST") {
-            let path = std::path::PathBuf::from(dir);
+        if let Some(path) = web_dist_override {
             if path.is_dir() {
-                return path;
+                return Some(path.to_path_buf());
             }
         }
     }
 
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let from_cwd = cwd.join(rel);
-    if from_cwd.is_dir() {
-        return from_cwd;
-    }
-
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe {
         let mut dir = exe.parent().map(|p| p.to_path_buf());
         for _ in 0..5 {
             let Some(current) = dir else { break };
             let candidate = current.join(rel);
             if candidate.is_dir() {
-                return candidate;
+                return Some(candidate);
             }
             // macOS bundle: Contents/MacOS/barkcli → Contents/Resources/...
             let resources = current.join("..").join("Resources").join(rel);
             if resources.is_dir() {
-                return resources;
+                return Some(resources);
             }
             dir = current.parent().map(|p| p.to_path_buf());
         }
     }
 
-    from_cwd
+    None
 }
 
 /// Validate a board name supplied by the client. Blocks path traversal

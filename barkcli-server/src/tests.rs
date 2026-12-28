@@ -3121,3 +3121,206 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+// ── Static asset resolution security tests ──
+
+struct EnvVarGuard {
+    key: &'static str,
+    prev: Option<std::ffi::OsString>,
+}
+
+impl EnvVarGuard {
+    fn set(key: &'static str, val: Option<&std::ffi::OsStr>) -> Self {
+        let prev = std::env::var_os(key);
+        match val {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+        Self { key, prev }
+    }
+}
+
+impl Drop for EnvVarGuard {
+    fn drop(&mut self) {
+        match &self.prev {
+            Some(v) => std::env::set_var(self.key, v),
+            None => std::env::remove_var(self.key),
+        }
+    }
+}
+
+fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "{}_{}_{}_{}",
+        prefix,
+        std::process::id(),
+        TEMP_PROJECT_SEQ.fetch_add(1, Ordering::Relaxed),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn static_dir_ignores_untrusted_cwd_directories() {
+    let project = with_temp_project();
+    let _env = EnvVarGuard::set("BARKCLI_WEB_DIST", None);
+
+    let cwd_web = project.root().join("web/dist");
+    let cwd_vscode = project.root().join("vscode-extension/dist");
+    std::fs::create_dir_all(&cwd_web).unwrap();
+    std::fs::create_dir_all(&cwd_vscode).unwrap();
+    std::fs::write(cwd_web.join("index.html"), "UNTRUSTED_WEB").unwrap();
+    std::fs::write(cwd_vscode.join("index.html"), "UNTRUSTED_VSCODE").unwrap();
+
+    // Even when CWD has web/dist and vscode-extension/dist, static_dir must
+    // never resolve to the CWD directories.
+    let canon_cwd_web = std::fs::canonicalize(&cwd_web).unwrap();
+    let canon_cwd_vscode = std::fs::canonicalize(&cwd_vscode).unwrap();
+
+    if let Some(resolved) = static_dir("web/dist") {
+        assert_ne!(
+            std::fs::canonicalize(&resolved).unwrap_or(resolved),
+            canon_cwd_web,
+            "static_dir(\"web/dist\") must never return CWD web/dist"
+        );
+    }
+    if let Some(resolved) = static_dir("vscode-extension/dist") {
+        assert_ne!(
+            std::fs::canonicalize(&resolved).unwrap_or(resolved),
+            canon_cwd_vscode,
+            "static_dir(\"vscode-extension/dist\") must never return CWD vscode-extension/dist"
+        );
+    }
+
+    // With an isolated executable that has no bundled assets, static_dir_from
+    // returns None instead of falling back to CWD.
+    let isolated = make_temp_dir("bark_isolated_exe");
+    let fake_exe = isolated.join("bin/barkcli");
+    std::fs::create_dir_all(fake_exe.parent().unwrap()).unwrap();
+    assert_eq!(static_dir_from("web/dist", None, Some(&fake_exe)), None);
+    assert_eq!(
+        static_dir_from("vscode-extension/dist", None, Some(&fake_exe)),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&isolated);
+}
+
+#[test]
+fn static_dir_honors_barkcli_web_dist_and_bundled_exe_paths() {
+    let project = with_temp_project();
+    let cwd_web = project.root().join("web/dist");
+    std::fs::create_dir_all(&cwd_web).unwrap();
+
+    // 1. Explicit BARKCLI_WEB_DIST wins for web/dist, but not vscode-extension/dist.
+    let trusted_override = make_temp_dir("bark_trusted_web_dist");
+    {
+        let _env = EnvVarGuard::set("BARKCLI_WEB_DIST", Some(trusted_override.as_os_str()));
+        assert_eq!(static_dir("web/dist"), Some(trusted_override.clone()));
+        assert_ne!(
+            static_dir("vscode-extension/dist"),
+            Some(trusted_override.clone())
+        );
+    }
+
+    // 2. Bundled parent directory relative to current_exe() (e.g. target/debug/barkcli).
+    let bundle_root = make_temp_dir("bark_bundle_root");
+    let bundled_web = bundle_root.join("web/dist");
+    let bundled_vscode = bundle_root.join("vscode-extension/dist");
+    std::fs::create_dir_all(&bundled_web).unwrap();
+    std::fs::create_dir_all(&bundled_vscode).unwrap();
+    let fake_exe = bundle_root.join("target/debug/barkcli");
+    std::fs::create_dir_all(fake_exe.parent().unwrap()).unwrap();
+
+    assert_eq!(
+        static_dir_from("web/dist", None, Some(&fake_exe)),
+        Some(bundled_web)
+    );
+    assert_eq!(
+        static_dir_from("vscode-extension/dist", None, Some(&fake_exe)),
+        Some(bundled_vscode)
+    );
+
+    // 3. macOS app bundle: Contents/MacOS/barkcli -> Contents/Resources/web/dist.
+    let app_bundle = make_temp_dir("bark_macos_bundle");
+    let macos_exe = app_bundle.join("Contents/MacOS/barkcli");
+    let resources_web = app_bundle.join("Contents/Resources/web/dist");
+    std::fs::create_dir_all(macos_exe.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&resources_web).unwrap();
+
+    let resolved = static_dir_from("web/dist", None, Some(&macos_exe))
+        .expect("macOS Contents/Resources/web/dist should resolve");
+    assert_eq!(
+        std::fs::canonicalize(&resolved).unwrap(),
+        std::fs::canonicalize(&resources_web).unwrap()
+    );
+
+    let _ = std::fs::remove_dir_all(&trusted_override);
+    let _ = std::fs::remove_dir_all(&bundle_root);
+    let _ = std::fs::remove_dir_all(&app_bundle);
+}
+
+#[tokio::test]
+async fn static_fallback_returns_safe_404_when_assets_missing() {
+    let state = test_state(None);
+    let app = attach_static_fallback(Router::new(), None, None).with_state(state);
+
+    let res = app.oneshot(get_request("/")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let content_type = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.starts_with("text/plain"),
+        "expected plain-text fallback, got {content_type}"
+    );
+    assert_eq!(
+        res.headers()
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    let body = to_bytes(res.into_body(), 4096).await.unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(
+        text.contains("BARKCLI_WEB_DIST"),
+        "expected fallback message to mention BARKCLI_WEB_DIST, got: {text}"
+    );
+}
+
+#[tokio::test]
+async fn static_fallback_serves_trusted_web_and_vscode_dirs() {
+    let web_dir = make_temp_dir("bark_trusted_web");
+    let vscode_dir = make_temp_dir("bark_trusted_vscode");
+    std::fs::write(web_dir.join("index.html"), "TRUSTED_WEB_UI").unwrap();
+    std::fs::write(vscode_dir.join("legacy.txt"), "TRUSTED_VSCODE_ASSET").unwrap();
+
+    let app = attach_static_fallback(
+        Router::new(),
+        Some(web_dir.clone()),
+        Some(vscode_dir.clone()),
+    )
+    .with_state(test_state(None));
+
+    let web_res = app.clone().oneshot(get_request("/")).await.unwrap();
+    assert_eq!(web_res.status(), StatusCode::OK);
+    let web_body = to_bytes(web_res.into_body(), 4096).await.unwrap();
+    assert_eq!(String::from_utf8_lossy(&web_body), "TRUSTED_WEB_UI");
+
+    let legacy_res = app.oneshot(get_request("/legacy.txt")).await.unwrap();
+    assert_eq!(legacy_res.status(), StatusCode::OK);
+    let legacy_body = to_bytes(legacy_res.into_body(), 4096).await.unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&legacy_body),
+        "TRUSTED_VSCODE_ASSET"
+    );
+
+    let _ = std::fs::remove_dir_all(&web_dir);
+    let _ = std::fs::remove_dir_all(&vscode_dir);
+}
+
