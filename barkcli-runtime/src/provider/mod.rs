@@ -25,3 +25,13 @@ pub trait Provider: Send + Sync {
         on_delta: &'a mut (dyn FnMut(Delta) + Send),
     ) -> BoxFut<'a, Result<ModelResponse, LlmFailure>>;
 }
+
+/// Build a single-attempt HTTP client backed by `rustls`'s `ring` provider so
+/// the workspace links one TLS crypto backend instead of both `ring` and
+/// `aws-lc-rs`.
+pub(crate) fn http_client() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
