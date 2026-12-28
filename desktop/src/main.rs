@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
@@ -1521,8 +1521,7 @@ fn cleanup_stale_app_server(project: &Path) {
     let _ = fs::remove_file(&info_file);
 }
 
-fn spawn_server(bin: &Path, project: &Path, port: u16, token: &str) -> std::io::Result<Child> {
-    cleanup_stale_app_server(project);
+fn build_server_command(bin: &Path, project: &Path, port: u16) -> Command {
     let port_arg = port.to_string();
     let mut cmd = Command::new(bin);
     cmd.args([
@@ -1532,12 +1531,12 @@ fn spawn_server(bin: &Path, project: &Path, port: u16, token: &str) -> std::io::
         "127.0.0.1",
         "--port",
         port_arg.as_str(),
-        "--token",
-        token,
+        "--token-stdin",
     ])
     .current_dir(project)
     .env("BARKCLI_PROJECT", project)
     .env("PATH", augmented_path())
+    .stdin(Stdio::piped())
     // Keep the pipes drained; a full stdout buffer would stall the server.
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
@@ -1546,7 +1545,23 @@ fn spawn_server(bin: &Path, project: &Path, port: u16, token: &str) -> std::io::
         cmd.env("BARKCLI_WEB_DIST", dist);
     }
 
+    cmd
+}
+
+fn spawn_server(bin: &Path, project: &Path, port: u16, token: &str) -> std::io::Result<Child> {
+    cleanup_stale_app_server(project);
+    let mut cmd = build_server_command(bin, project, port);
+
     let mut child = cmd.spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(err) = writeln!(stdin, "{}", token) {
+            stop_child(&mut child);
+            return Err(err);
+        }
+        // Drop stdin immediately so the child sees EOF right after the token line.
+        drop(stdin);
+    }
 
     if let Some(stdout) = child.stdout.take() {
         pipe_logs(stdout, "stdout");
@@ -1590,11 +1605,14 @@ fn free_port() -> u16 {
 }
 
 fn random_token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:x}{:x}", std::process::id(), nanos)
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("OS CSPRNG unavailable");
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{:02x}", byte);
+    }
+    out
 }
 
 /// Find the barkcli binary: explicit env, next to the app (bundled sidecar),
@@ -2189,5 +2207,45 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn random_token_is_64_hex_chars_and_unique() {
+        let first = random_token();
+        let second = random_token();
+
+        assert_eq!(first.len(), 64);
+        assert_eq!(second.len(), 64);
+        assert!(first
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert!(second
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn server_command_uses_token_stdin_without_cli_token() {
+        let cmd = build_server_command(Path::new("/usr/local/bin/barkcli"), Path::new("/tmp"), 4321);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+
+        assert!(args.iter().any(|arg| arg == "--token-stdin"));
+        assert!(!args.iter().any(|arg| arg == "--token"));
+        assert_eq!(
+            args,
+            vec![
+                "serve",
+                "--app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "4321",
+                "--token-stdin",
+            ]
+        );
     }
 }
