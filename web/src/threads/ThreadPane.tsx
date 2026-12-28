@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { LazyMarkdown } from "../components/LazyMarkdown";
 import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, ProjectSnapshot } from "../lib/types";
@@ -221,7 +221,38 @@ function splitThinkingContent(text: string): { thinking: string | null; body: st
   return { thinking: thinking || null, body };
 }
 
-function UserMessageCard({
+const EMPTY_EVENTS: ThreadEvent[] = [];
+const EMPTY_RUNS: RunRecord[] = [];
+
+function nonDeltaEventsEqual(a: ThreadEvent[], b: ThreadEvent[]): boolean {
+  let i = 0;
+  let j = 0;
+  while (true) {
+    while (i < a.length && a[i].kind === "assistant_delta") i++;
+    while (j < b.length && b[j].kind === "assistant_delta") j++;
+    if (i === a.length && j === b.length) return true;
+    if (i === a.length || j === b.length) return false;
+    if (a[i].id !== b[j].id || a[i].kind !== b[j].kind || a[i].seq !== b[j].seq) {
+      return false;
+    }
+    i++;
+    j++;
+  }
+}
+
+function shouldNotifyThreadChange(
+  prev: ThreadDetail | null,
+  next: ThreadDetail | null
+): boolean {
+  if (prev === next) return false;
+  if (!prev || !next) return true;
+  if (prev.id !== next.id) return true;
+  if (prev.card !== next.card) return true;
+  if (prev.runs !== next.runs) return true;
+  return !nonDeltaEventsEqual(prev.events || EMPTY_EVENTS, next.events || EMPTY_EVENTS);
+}
+
+const UserMessageCard = React.memo(function UserMessageCard({
   event,
   copied,
   onCopy,
@@ -229,8 +260,8 @@ function UserMessageCard({
 }: {
   event: ThreadEvent;
   copied: boolean;
-  onCopy: () => void;
-  onReuse: () => void;
+  onCopy: (id: string, text: string) => void;
+  onReuse: (text: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<{ src: string; name: string } | null>(null);
@@ -267,7 +298,7 @@ function UserMessageCard({
         <div className="chat-user-actions">
           <button
             type="button"
-            onClick={onReuse}
+            onClick={() => onReuse(event.text)}
             className="chat-action-btn"
             aria-label="Reuse prompt"
             title="Reuse in composer"
@@ -277,7 +308,7 @@ function UserMessageCard({
           </button>
           <button
             type="button"
-            onClick={onCopy}
+            onClick={() => onCopy(event.id, event.text)}
             className="chat-action-btn"
             aria-label="Copy prompt"
             title="Copy prompt"
@@ -370,7 +401,7 @@ function UserMessageCard({
       )}
     </article>
   );
-}
+});
 
 /**
  * Providers stream assistant text as many small deltas. Render one bubble per
@@ -437,6 +468,127 @@ function RunSummaryCard({ run, busy, onVerify, onBuildOn }: {
   );
 }
 
+function ElapsedTimeLabel({ active }: { active: boolean }) {
+  const elapsedSeconds = useElapsedSeconds(active);
+  if (!active || elapsedSeconds <= 0) return null;
+  return <span className="font-mono text-[10px] text-muted">{formatElapsed(elapsedSeconds)}</span>;
+}
+
+function WorkingBubbleWithTimer({
+  active,
+  ...props
+}: Omit<React.ComponentProps<typeof LiveAgentWorkingBubble>, "elapsedSeconds"> & {
+  active: boolean;
+}) {
+  const elapsedSeconds = useElapsedSeconds(active);
+  return <LiveAgentWorkingBubble {...props} elapsedSeconds={elapsedSeconds} />;
+}
+
+interface ThreadComposerHandle {
+  setDraft: (value: string, options?: { focus?: boolean; onlyIfEmpty?: boolean }) => void;
+  focus: () => void;
+}
+
+interface ThreadComposerContainerProps {
+  scope: string;
+  threadKey: string;
+  mode: React.ComponentProps<typeof ThreadComposer>["mode"];
+  onModeChange: React.ComponentProps<typeof ThreadComposer>["onModeChange"];
+  agent: React.ComponentProps<typeof ThreadComposer>["agent"];
+  attachments: PromptAttachment[];
+  onAttachmentsChange: (attachments: PromptAttachment[]) => void;
+  onSubmitText: (rawText: string, setDraft: (next: string) => void) => Promise<void> | void;
+  showSuggestions?: boolean;
+  onQueueText: (text: string) => void;
+  onAction: (action: string) => void;
+  busy?: boolean;
+  error?: string | null;
+  active?: boolean;
+  onStop?: () => void;
+}
+
+const ThreadComposerContainer = React.memo(
+  React.forwardRef<ThreadComposerHandle, ThreadComposerContainerProps>(
+    function ThreadComposerContainer(
+      {
+        scope,
+        threadKey,
+        mode,
+        onModeChange,
+        agent,
+        attachments,
+        onAttachmentsChange,
+        onSubmitText,
+        showSuggestions,
+        onQueueText,
+        onAction,
+        busy,
+        error,
+        active,
+        onStop,
+      },
+      ref
+    ) {
+      const [input, setInput] = useDraft(scope, threadKey);
+      const inputRef = useRef(input);
+      inputRef.current = input;
+
+      useImperativeHandle(
+        ref,
+        () => ({
+          setDraft(value: string, options?: { focus?: boolean; onlyIfEmpty?: boolean }) {
+            if (options?.onlyIfEmpty && inputRef.current.trim()) {
+              if (options.focus) {
+                document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]')?.focus();
+              }
+              return;
+            }
+            setInput(value);
+            if (options?.focus) {
+              document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]')?.focus();
+            }
+          },
+          focus() {
+            document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]')?.focus();
+          },
+        }),
+        [setInput]
+      );
+
+      const handleSubmit = useCallback(() => {
+        void onSubmitText(inputRef.current, setInput);
+      }, [onSubmitText, setInput]);
+
+      const handleQueue = useCallback(() => {
+        const text = inputRef.current.trim();
+        if (!text) return;
+        onQueueText(text);
+        setInput("");
+      }, [onQueueText, setInput]);
+
+      return (
+        <ThreadComposer
+          value={input}
+          onChange={setInput}
+          mode={mode}
+          onModeChange={onModeChange}
+          agent={agent}
+          attachments={attachments}
+          onAttachmentsChange={onAttachmentsChange}
+          onSubmit={handleSubmit}
+          showSuggestions={showSuggestions}
+          onQueue={handleQueue}
+          onAction={onAction}
+          busy={busy}
+          error={error}
+          active={active}
+          onStop={onStop}
+        />
+      );
+    }
+  )
+);
+
 export function ThreadPane({
   scope = "current-project",
   project,
@@ -456,7 +608,7 @@ export function ThreadPane({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [input, setInput] = useDraft(scope, threadId || "new");
+  const composerRef = useRef<ThreadComposerHandle>(null);
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const agent = useAgentSelection(scope);
   const { backend, role, setRole, providers, model } = agent;
@@ -537,27 +689,29 @@ export function ThreadPane({
     }
   }, []);
 
+  const setComposerInput = useCallback((value: string) => {
+    composerRef.current?.setDraft(value);
+  }, []);
+
   const renderAssistantProse = useCallback(
-    (textToRender: string) => <Prose text={textToRender} onRunCommand={setInput} />,
-    [setInput]
+    (textToRender: string) => <Prose text={textToRender} onRunCommand={setComposerInput} />,
+    [setComposerInput]
   );
 
-  const handleReusePrompt = (text: string) => {
-    setInput(text);
-    const composer = document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]');
-    composer?.focus();
-  };
+  const handleReusePrompt = useCallback((text: string) => {
+    composerRef.current?.setDraft(text, { focus: true });
+  }, []);
 
   const handleRetryWith = (provider: string, targetModel: string) => {
     agent.selectChoice(provider, targetModel);
     const lastUserText = [...(thread?.events || [])]
       .reverse()
       .find((e) => e.kind === "user")?.text;
-    if (!input.trim() && lastUserText) {
-      setInput(lastUserText);
+    if (lastUserText) {
+      composerRef.current?.setDraft(lastUserText, { focus: true, onlyIfEmpty: true });
+    } else {
+      composerRef.current?.focus();
     }
-    const composer = document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]');
-    composer?.focus();
   };
 
   const handleRetryLastPrompt = () => {
@@ -565,10 +719,10 @@ export function ThreadPane({
       .reverse()
       .find((e) => e.kind === "user")?.text;
     if (lastUserText) {
-      setInput(lastUserText);
+      composerRef.current?.setDraft(lastUserText, { focus: true });
+    } else {
+      composerRef.current?.focus();
     }
-    const composer = document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]');
-    composer?.focus();
   };
 
   useEffect(() => {
@@ -576,7 +730,12 @@ export function ThreadPane({
     refreshInboxRef.current = onRefreshInbox;
   }, [onSelectCard, onRefreshInbox]);
 
-  useEffect(() => { onThreadChange?.(thread); }, [thread, onThreadChange]);
+  const lastNotifiedThreadRef = useRef<ThreadDetail | null>(null);
+  useEffect(() => {
+    if (!shouldNotifyThreadChange(lastNotifiedThreadRef.current, thread)) return;
+    lastNotifiedThreadRef.current = thread;
+    onThreadChange?.(thread);
+  }, [thread, onThreadChange]);
 
   useEffect(() => {
     if (threadId && thread) threadDetailCache.set(threadCacheKey(threadId, boardName, scope), thread);
@@ -832,8 +991,8 @@ export function ThreadPane({
     }
   };
 
-  const handleSendMessage = async () => {
-    let text = input.trim();
+  const handleSendMessage = async (rawInput: string, setInput: (next: string) => void) => {
+    let text = rawInput.trim();
     if ((!text && attachments.length === 0) || !threadId || submitting || chatBusy || activeRun || sendLock.current) return;
 
     let targetMode = chatMode;
@@ -1096,10 +1255,14 @@ export function ThreadPane({
 
   // Working bubble carries real-time status, active tool calls, command outputs, and steps
   const isWorking = chatBusy || Boolean(activeRun);
-  const elapsedSeconds = useElapsedSeconds(isWorking);
   const lastEvent = displayEvents.length > 0 ? displayEvents[displayEvents.length - 1] : null;
   const isStreamingDelta = Boolean(lastEvent && lastEvent.kind === "assistant_delta");
   const showWorkingBubble = isWorking && !isStreamingDelta;
+  const gutterEvents = thread?.events ?? EMPTY_EVENTS;
+  const gutterRuns = useMemo(
+    () => thread?.runs || (latestRun ? [latestRun] : EMPTY_RUNS),
+    [thread?.runs, latestRun]
+  );
 
   const latestActivity = activityEvents.length > 0 ? activityEvents[activityEvents.length - 1] : null;
   const latestParsedActivity = latestActivity ? parseStepEvent(latestActivity) : null;
@@ -1330,8 +1493,7 @@ export function ThreadPane({
 
   const handleRejectPlan = async () => {
     setChatMode("plan");
-    if (!input.trim()) setInput("Revise the plan: ");
-    document.querySelector<HTMLTextAreaElement>('[data-testid="thread-composer"]')?.focus();
+    composerRef.current?.setDraft("Revise the plan: ", { focus: true, onlyIfEmpty: true });
   };
 
   const handleApproval = async (event: ThreadEvent, approved: boolean) => {
@@ -1508,8 +1670,8 @@ export function ThreadPane({
 
       <div className="relative flex-1 min-h-0 flex flex-col">
         <ThreadGutterTimeline
-          events={thread?.events || []}
-          runs={thread?.runs || (latestRun ? [latestRun] : [])}
+          events={gutterEvents}
+          runs={gutterRuns}
           containerRef={scrollContainerRef}
         />
         <div
@@ -1587,8 +1749,8 @@ export function ThreadPane({
                       key={`${event.id}:${event.seq}`}
                       event={event}
                       copied={copiedId === event.id}
-                      onCopy={() => handleCopyText(event.id, event.text)}
-                      onReuse={() => handleReusePrompt(event.text)}
+                      onCopy={handleCopyText}
+                      onReuse={handleReusePrompt}
                     />
                   );
                 }
@@ -1604,7 +1766,7 @@ export function ThreadPane({
                       isLatest={isLatest}
                       copied={copiedId === event.id}
                       onCopy={handleCopyText}
-                      onRunCommand={setInput}
+                      onRunCommand={setComposerInput}
                       onScrollToBottom={handleScrollToBottom}
                     >
                       {renderAssistantProse}
@@ -2050,10 +2212,10 @@ export function ThreadPane({
             })()}
 
             {showWorkingBubble && (
-              <LiveAgentWorkingBubble
+              <WorkingBubbleWithTimer
+                active={isWorking}
                 backend={activeRun?.provider || backend}
                 statusText={workingStatusText}
-                elapsedSeconds={elapsedSeconds}
                 recentActivities={recentActivities}
                 latestCommand={latestOutputInfo?.command}
                 latestOutput={latestOutputInfo?.output}
@@ -2093,9 +2255,7 @@ export function ThreadPane({
                 <summary className="inline-flex items-center gap-2 px-1 py-0.5 rounded-md text-muted hover:text-text text-[11.5px] font-medium transition-colors cursor-pointer select-none">
                   <Icon name={isWorking ? "pulse" : "eye"} size={13} className={isWorking ? "text-accent-text" : "text-muted-strong"} />
                   <span>{isWorking ? "Working" : "Details"}</span>
-                  {isWorking && elapsedSeconds > 0 ? (
-                    <span className="font-mono text-[10px] text-muted">{formatElapsed(elapsedSeconds)}</span>
-                  ) : null}
+                  <ElapsedTimeLabel active={isWorking} />
                   {(stepCount > 0 || activityEvents.length > 0) && (
                     <span className="ml-1 rounded bg-card px-1.5 py-0.2 text-[10px] font-mono text-muted-strong">
                       {stepCount > 0 ? `${stepCount} ${stepCount === 1 ? "step" : "steps"}` : activityEvents.length}
@@ -2356,7 +2516,7 @@ export function ThreadPane({
             const target = queuedMessages.find((m) => m.id === id);
             if (!target) return;
             setQueuedMessages((prev) => prev.filter((m) => m.id !== id));
-            setInput(target.text);
+            composerRef.current?.setDraft(target.text);
           }}
           onDelete={(id) => {
             setQueuedMessages((prev) => prev.filter((m) => m.id !== id));
@@ -2371,23 +2531,23 @@ export function ThreadPane({
             onDismiss={() => setDismissedQuestionId(pendingAgentQuestion.eventId)}
           />
         )}
-        <ThreadComposer
-          value={input}
-          onChange={setInput}
+        <ThreadComposerContainer
+          key={`${scope}:${threadId || "new"}`}
+          ref={composerRef}
+          scope={scope}
+          threadKey={threadId || "new"}
           mode={chatMode}
           onModeChange={setChatMode}
           agent={agent}
           attachments={attachments}
           onAttachmentsChange={setAttachments}
-          onSubmit={handleSendMessage}
+          onSubmitText={handleSendMessage}
           showSuggestions={
             !latestRun?.error &&
             !sendError &&
             !displayEvents.some((event) => event.kind === "run_failed" && (!event.run_id || event.run_id.startsWith("chat_")))
           }
-          onQueue={() => {
-            const text = input.trim();
-            if (!text) return;
+          onQueueText={(text) => {
             setQueuedMessages((prev) => [
               ...prev,
               {
@@ -2397,7 +2557,6 @@ export function ThreadPane({
                 mode: chatMode,
               },
             ]);
-            setInput("");
           }}
           onAction={handleComposerAction}
           busy={submitting || startingRun || Boolean(runBusyId)}

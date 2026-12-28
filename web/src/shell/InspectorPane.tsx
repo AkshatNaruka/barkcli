@@ -223,7 +223,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function InspectorPane({
+export const InspectorPane = React.memo(function InspectorPane({
   card,
   events,
   threadId,
@@ -2169,5 +2169,5 @@ export function InspectorPane({
       </div>
     </aside>
   );
-}
+});
 

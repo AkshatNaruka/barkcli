@@ -165,7 +165,7 @@ function toneForRun(status: TaskItem["status"]): string {
   return "text-danger";
 }
 
-export function SurfacesPanel({
+export const SurfacesPanel = React.memo(function SurfacesPanel({
   boardName,
   activePanel,
   showThread,
@@ -1059,5 +1059,5 @@ export function SurfacesPanel({
       </footer>
     </aside>
   );
-}
+});
 

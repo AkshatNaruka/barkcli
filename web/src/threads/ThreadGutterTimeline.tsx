@@ -76,7 +76,7 @@ function cleanPreviewText(text?: string | null): string {
     .trim();
 }
 
-export function ThreadGutterTimeline({
+export const ThreadGutterTimeline = React.memo(function ThreadGutterTimeline({
   events,
   runs = [],
   containerRef,
@@ -85,19 +85,65 @@ export function ThreadGutterTimeline({
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [activeTurnIndex, setActiveTurnIndex] = useState<number>(0);
   const railRef = useRef<HTMLDivElement>(null);
+  const previewCacheRef = useRef<Map<string, { raw: string; cleaned: string }>>(new Map());
+  const turnsStateRef = useRef<{
+    nonDeltaEvents: ThreadEvent[];
+    runs: RunRecord[];
+    turns: ThreadTurnInfo[];
+  } | null>(null);
 
   // Group events into turns starting at each user event
   const turns: ThreadTurnInfo[] = useMemo(() => {
+    const prev = turnsStateRef.current;
+    if (prev && prev.runs === runs) {
+      let idx = 0;
+      let same = true;
+      for (let i = 0; i < events.length; i++) {
+        const ev = events[i];
+        if (ev.kind === "assistant_delta") continue;
+        const prevEv = prev.nonDeltaEvents[idx];
+        if (
+          !prevEv ||
+          prevEv.id !== ev.id ||
+          prevEv.kind !== ev.kind ||
+          prevEv.author !== ev.author ||
+          prevEv.text !== ev.text ||
+          prevEv.run_id !== ev.run_id
+        ) {
+          same = false;
+          break;
+        }
+        idx++;
+      }
+      if (same && idx === prev.nonDeltaEvents.length) {
+        return prev.turns;
+      }
+    }
+
+    const previewCache = previewCacheRef.current;
+    const getCleanPreview = (eventId: string, raw: string): string => {
+      const cached = previewCache.get(eventId);
+      if (cached && cached.raw === raw) {
+        return cached.cleaned;
+      }
+      const cleaned = cleanPreviewText(raw);
+      previewCache.set(eventId, { raw, cleaned });
+      return cleaned;
+    };
+
+    const nonDeltaEvents: ThreadEvent[] = [];
     const list: ThreadTurnInfo[] = [];
     let currentTurn: Partial<ThreadTurnInfo> | null = null;
 
     for (const event of events) {
+      if (event.kind === "assistant_delta") continue;
+      nonDeltaEvents.push(event);
       if (event.kind === "user" || event.author === "user") {
         if (currentTurn && currentTurn.id) {
           list.push(currentTurn as ThreadTurnInfo);
         }
         const text = (event.text || "").trim();
-        const cleaned = cleanPreviewText(text);
+        const cleaned = getCleanPreview(event.id, text);
         const firstLine = cleaned.split("\n")[0] || cleaned;
         const truncated = firstLine.length > 70 ? firstLine.slice(0, 68) + "…" : firstLine;
 
@@ -113,7 +159,8 @@ export function ThreadGutterTimeline({
       } else if (currentTurn) {
         if (event.run_id && !currentTurn.eventRunId) currentTurn.eventRunId = event.run_id;
         if ((event.kind === "assistant" || event.author === "assistant") && event.text?.trim()) {
-          const cleaned = cleanPreviewText(event.text.slice(0, 1500));
+          const slice = event.text.slice(0, 1500);
+          const cleaned = getCleanPreview(event.id, slice);
           if (cleaned) {
             currentTurn.assistantText = cleaned;
           }
@@ -150,20 +197,31 @@ export function ThreadGutterTimeline({
       }
     });
 
+    turnsStateRef.current = { nonDeltaEvents, runs, turns: list };
     return list;
   }, [events, runs]);
+
+  const turnsRef = useRef<ThreadTurnInfo[]>(turns);
+  turnsRef.current = turns;
 
   // Track active turn based on scroll position in container
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || turns.length === 0) return;
+    if (!container) return;
 
-    const handleScroll = () => {
+    let rafId: number | null = null;
+
+    const measureActiveTurn = () => {
+      rafId = null;
+      const currentTurns = turnsRef.current;
+      if (currentTurns.length === 0) return;
+
       const scrollTop = container.scrollTop;
       let closestIdx = 0;
       let minDistance = Infinity;
 
-      turns.forEach((turn, idx) => {
+      for (let idx = 0; idx < currentTurns.length; idx++) {
+        const turn = currentTurns[idx];
         const el = document.getElementById(turn.elementId);
         if (el) {
           const distance = Math.abs(el.offsetTop - scrollTop - 100);
@@ -172,14 +230,24 @@ export function ThreadGutterTimeline({
             closestIdx = idx;
           }
         }
-      });
+      }
 
       setActiveTurnIndex(closestIdx);
     };
 
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measureActiveTurn);
+    };
+
     container.addEventListener("scroll", handleScroll, { passive: true });
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [containerRef, turns]);
+    return () => {
+      container.removeEventListener("scroll", handleScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [containerRef]);
 
   if (turns.length < TIMELINE_MINIMAP_MIN_ITEMS) return null;
 
@@ -422,4 +490,4 @@ export function ThreadGutterTimeline({
       </div>
     </div>
   );
-}
+});

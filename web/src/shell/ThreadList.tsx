@@ -46,7 +46,7 @@ function threadProject(thread: ThreadSummary, fallbackName?: string | null): str
  * stream with the project badge on each row. Selecting a thread from another
  * project switches to that checkout, which is the only context a run can have.
  */
-export function ThreadList({
+export const ThreadList = React.memo(function ThreadList({
   boardName,
   projectRoot,
   projectName,
@@ -653,4 +653,4 @@ export function ThreadList({
       />
     </aside>
   );
-}
+});
