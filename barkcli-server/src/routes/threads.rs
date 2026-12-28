@@ -473,6 +473,7 @@ pub(crate) async fn start_thread_run_handler(
     let run = service
         .start_for_card(&card_id, run_request, Some(sink))
         .map_err(|e| ServerError::bad(e.to_string()))?;
+    state.worktree_cache.invalidate_project(&root);
     if let Some(plan_id) = req.plan_event_id {
         let event = barkcli_core::threads::ThreadEvent::new(&card_id,
             barkcli_core::threads::ThreadEventKind::PlanApproved, "you", "Plan approved; build started",
@@ -738,6 +739,7 @@ pub(crate) async fn create_thread_handler(
                     provider: Some(b_name.clone()), model: req.model.clone(), ..Default::default()
                 }, Some(sink)))
                 .map_err(|error| ServerError::bad(error.to_string()))?;
+            state.invalidate_worktrees_current_project();
         }
     } else {
         // Plan mode: research the project with a read-only agent, then present

@@ -69,6 +69,7 @@ fn test_state(token: Option<&str>) -> Arc<AppState> {
         tx,
         thread_tx,
         code_cache: Arc::new(CodeCacheState::new()),
+        worktree_cache: Arc::new(WorktreeCacheState::new()),
         review_queue_cache: Arc::new(ReviewQueueCache::new()),
         chat: Arc::new(StdMutex::new(HashMap::new())),
         voice_recording: Arc::new(StdMutex::new(None)),
@@ -3120,4 +3121,291 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         median_warm_ms < 10.0,
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn worktree_cache_concurrent_requests_coalesce_and_serve_warm_hits() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(WorktreeCacheState::new());
+    let root = std::path::PathBuf::from("/tmp/worktree-coalesce-project");
+    let builds = Arc::new(AtomicUsize::new(0));
+
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = cache.clone();
+        let root = root.clone();
+        let builds = builds.clone();
+        handles.push(tokio::spawn(async move {
+            cache
+                .get_or_rebuild_with(&root, move |p| {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(60));
+                    Ok(vec![barkcli_core::repo::WorktreeInfo {
+                        path: p.display().to_string(),
+                        head: "deadbeef".into(),
+                        branch: Some("main".into()),
+                        bare: false,
+                        detached: false,
+                        locked: false,
+                    }])
+                })
+                .await
+                .unwrap()
+        }));
+    }
+
+    let mut results = Vec::with_capacity(handles.len());
+    for h in handles {
+        results.push(h.await.unwrap());
+    }
+
+    assert_eq!(
+        builds.load(Ordering::SeqCst),
+        1,
+        "concurrent cold worktree requests must coalesce into one git subprocess"
+    );
+    for r in &results[1..] {
+        assert!(
+            Arc::ptr_eq(&results[0], r),
+            "all concurrent callers should receive the same cached Arc<Vec<WorktreeInfo>>"
+        );
+    }
+
+    // Hold rebuild_lock to prove warm hits serve directly from memory without
+    // touching the async rebuild mutex or invoking the builder.
+    let _held = cache.rebuild_lock.lock().await;
+    let warm = tokio::time::timeout(
+        Duration::from_millis(100),
+        cache.get_or_rebuild_with(&root, |_| panic!("warm hit must not rebuild")),
+    )
+    .await
+    .expect("warm worktree cache read must not wait on rebuild_lock")
+    .unwrap();
+    assert!(Arc::ptr_eq(&results[0], &warm));
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn worktree_cache_invalidation_and_ttl_rebuild_off_tokio_worker() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(WorktreeCacheState::with_ttl(Duration::from_millis(45)));
+    let root = std::path::PathBuf::from("/tmp/worktree-ttl-project");
+    let builds = Arc::new(AtomicUsize::new(0));
+
+    // Spawn a sibling Tokio task on this single-threaded runtime to confirm
+    // the rebuild runs on spawn_blocking and does not stall Tokio worker ticks.
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let ticks_bg = ticks.clone();
+    let ticker = tokio::spawn(async move {
+        for _ in 0..8 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            ticks_bg.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let b1 = builds.clone();
+    let first = cache
+        .get_or_rebuild_with(&root, move |_| {
+            let n = b1.fetch_add(1, Ordering::SeqCst) + 1;
+            std::thread::sleep(Duration::from_millis(90));
+            Ok(vec![barkcli_core::repo::WorktreeInfo {
+                path: format!("/wt/{n}"),
+                head: "aaa".into(),
+                branch: Some("main".into()),
+                bare: false,
+                detached: false,
+                locked: false,
+            }])
+        })
+        .await
+        .unwrap();
+    let _ = ticker.await;
+
+    assert!(
+        ticks.load(Ordering::SeqCst) >= 3,
+        "sibling Tokio task should advance while worktree rebuild runs on spawn_blocking (ticks={})",
+        ticks.load(Ordering::SeqCst)
+    );
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+    assert_eq!(first[0].path, "/wt/1");
+
+    // Invalidate immediately (within TTL) -> next request must trigger a rebuild.
+    cache.invalidate_project(&root);
+    let b2 = builds.clone();
+    let second = cache
+        .get_or_rebuild_with(&root, move |_| {
+            let n = b2.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(vec![barkcli_core::repo::WorktreeInfo {
+                path: format!("/wt/{n}"),
+                head: "bbb".into(),
+                branch: Some("feat".into()),
+                bare: false,
+                detached: false,
+                locked: false,
+            }])
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 2);
+    assert_eq!(second[0].path, "/wt/2");
+
+    // Wait past TTL -> next request must trigger a fresh rebuild.
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let b3 = builds.clone();
+    let third = cache
+        .get_or_rebuild_with(&root, move |_| {
+            let n = b3.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(vec![barkcli_core::repo::WorktreeInfo {
+                path: format!("/wt/{n}"),
+                head: "ccc".into(),
+                branch: Some("fix".into()),
+                bare: false,
+                detached: false,
+                locked: false,
+            }])
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+    assert_eq!(third[0].path, "/wt/3");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn git_worktrees_handler_serves_cached_response_and_preserves_schema() {
+    let _project = with_temp_project();
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/git/worktrees", get(git_worktrees_handler))
+        .with_state(state.clone());
+
+    let root = tokio::task::spawn_blocking(barkcli_core::repo::project_root)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Seed the worktree cache for the active project root with a known entry.
+    {
+        let mut guard = state.worktree_cache.cache.lock().unwrap();
+        guard.entries.insert(
+            root.clone(),
+            WorktreeCacheEntry {
+                built_at: Instant::now(),
+                worktrees: Arc::new(vec![barkcli_core::repo::WorktreeInfo {
+                    path: "/cached/worktree".into(),
+                    head: "1234567890".into(),
+                    branch: Some("cached-branch".into()),
+                    bare: false,
+                    detached: false,
+                    locked: false,
+                }]),
+            },
+        );
+    }
+
+    // Concurrent HTTP requests should hit the warm cache and return identical JSON.
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let app = app.clone();
+        handles.push(tokio::spawn(async move {
+            let res = app
+                .oneshot(get_request("/api/git/worktrees"))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        }));
+    }
+
+    for h in handles {
+        let json = h.await.unwrap();
+        let arr = json.as_array().expect("worktrees response must be a JSON array");
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["path"], "/cached/worktree");
+        assert_eq!(arr[0]["head"], "1234567890");
+        assert_eq!(arr[0]["branch"], "cached-branch");
+        assert_eq!(arr[0]["bare"], false);
+        assert_eq!(arr[0]["detached"], false);
+        assert_eq!(arr[0]["locked"], false);
+    }
+
+    // After invalidation, the handler rebuilds from real git via spawn_blocking.
+    state.invalidate_worktrees_current_project();
+    let res = app
+        .oneshot(get_request("/api/git/worktrees"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let arr = json.as_array().expect("rebuilt worktrees response must be a JSON array");
+    assert!(!arr.is_empty(), "git worktree list should return at least the main worktree");
+    assert_ne!(arr[0]["path"], "/cached/worktree");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn worktree_cache_handles_root_isolation_panic_and_poisoned_mutex() {
+    use std::sync::atomic::AtomicUsize;
+
+    let cache = Arc::new(WorktreeCacheState::new());
+    let builds = Arc::new(AtomicUsize::new(0));
+    let root_a = std::path::PathBuf::from("/tmp/wt-root-a");
+    let root_b = std::path::PathBuf::from("/tmp/wt-root-b");
+
+    let b1 = builds.clone();
+    let wt_a = cache
+        .get_or_rebuild_with(&root_a, move |_| {
+            b1.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        })
+        .await
+        .unwrap();
+    let b2 = builds.clone();
+    let wt_b = cache
+        .get_or_rebuild_with(&root_b, move |_| {
+            b2.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 2);
+    assert!(!Arc::ptr_eq(&wt_a, &wt_b));
+    assert!(cache.get_fresh(&root_a).is_some());
+    assert!(cache.get_fresh(&root_b).is_some());
+
+    // Panic inside spawn_blocking maps to 500 and does not wedge rebuild_lock.
+    let root_c = std::path::PathBuf::from("/tmp/wt-root-c");
+    let err = cache
+        .get_or_rebuild_with(&root_c, |_| -> anyhow::Result<Vec<barkcli_core::repo::WorktreeInfo>> {
+            panic!("simulated worktree panic");
+        })
+        .await
+        .expect_err("panicking builder must return ServerError");
+    assert_eq!(err.into_response().status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let b3 = builds.clone();
+    cache
+        .get_or_rebuild_with(&root_c, move |_| {
+            b3.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        })
+        .await
+        .unwrap();
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    // Poison StdMutex intentionally and verify recovery.
+    let cache_for_poison = cache.clone();
+    let _ = std::thread::spawn(move || {
+        let _guard = cache_for_poison.cache.lock().unwrap();
+        panic!("poison worktree_cache StdMutex");
+    })
+    .join();
+    assert!(cache.cache.is_poisoned());
+    assert!(cache.get_fresh(&root_c).is_some());
 }

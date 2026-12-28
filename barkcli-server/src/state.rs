@@ -24,6 +24,7 @@ pub(crate) struct AppState {
     pub(crate) tx: broadcast::Sender<String>,
     pub(crate) thread_tx: broadcast::Sender<barkcli_core::threads::ThreadEvent>,
     pub(crate) code_cache: Arc<CodeCacheState>,
+    pub(crate) worktree_cache: Arc<WorktreeCacheState>,
     pub(crate) review_queue_cache: Arc<ReviewQueueCache>,
     /// One live read-only chat turn per thread. Chat turns run in the project
     /// root, not a worktree, so they must be stopped explicitly.
@@ -40,6 +41,138 @@ impl AppState {
     pub(crate) fn invalidate_review_queue_current_project(&self) {
         let root = project_root_or_cwd();
         self.review_queue_cache.invalidate_project(&root);
+    }
+
+    /// Evict cached git worktree listings for the active project.
+    pub(crate) fn invalidate_worktrees_current_project(&self) {
+        let root = project_root_or_cwd();
+        self.worktree_cache.invalidate_project(&root);
+    }
+}
+
+pub(crate) const WORKTREE_CACHE_TTL_SECS: u64 = 5;
+
+pub(crate) struct WorktreeCacheState {
+    pub(crate) cache: StdMutex<WorktreeCacheInner>,
+    pub(crate) rebuild_lock: Mutex<()>,
+    pub(crate) ttl: std::time::Duration,
+}
+
+#[derive(Default)]
+pub(crate) struct WorktreeCacheInner {
+    pub(crate) entries: HashMap<std::path::PathBuf, WorktreeCacheEntry>,
+    pub(crate) generation: u64,
+}
+
+pub(crate) struct WorktreeCacheEntry {
+    pub(crate) built_at: Instant,
+    pub(crate) worktrees: Arc<Vec<barkcli_core::repo::WorktreeInfo>>,
+}
+
+impl WorktreeCacheState {
+    pub(crate) fn new() -> Self {
+        Self::with_ttl(std::time::Duration::from_secs(WORKTREE_CACHE_TTL_SECS))
+    }
+
+    pub(crate) fn with_ttl(ttl: std::time::Duration) -> Self {
+        Self {
+            cache: StdMutex::new(WorktreeCacheInner::default()),
+            rebuild_lock: Mutex::new(()),
+            ttl,
+        }
+    }
+
+    pub(crate) fn get_fresh(
+        &self,
+        root: &std::path::Path,
+    ) -> Option<Arc<Vec<barkcli_core::repo::WorktreeInfo>>> {
+        let guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .entries
+            .get(root)
+            .filter(|entry| entry.built_at.elapsed() < self.ttl)
+            .map(|entry| entry.worktrees.clone())
+    }
+
+    pub(crate) fn invalidate_project(&self, root: &std::path::Path) {
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.entries.remove(root);
+        guard.generation = guard.generation.wrapping_add(1);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn invalidate_all(&self) {
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.entries.clear();
+        guard.generation = guard.generation.wrapping_add(1);
+    }
+
+    pub(crate) async fn get_or_rebuild_current_project(
+        &self,
+    ) -> Result<Arc<Vec<barkcli_core::repo::WorktreeInfo>>, ServerError> {
+        let root = tokio::task::spawn_blocking(barkcli_core::repo::project_root)
+            .await
+            .map_err(|e| ServerError::internal(e.to_string()))?
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        self.get_or_rebuild(&root).await
+    }
+
+    pub(crate) async fn get_or_rebuild(
+        &self,
+        root: &std::path::Path,
+    ) -> Result<Arc<Vec<barkcli_core::repo::WorktreeInfo>>, ServerError> {
+        self.get_or_rebuild_with(root, |path| barkcli_core::repo::git_worktrees(&path))
+            .await
+    }
+
+    pub(crate) async fn get_or_rebuild_with<F>(
+        &self,
+        root: &std::path::Path,
+        build: F,
+    ) -> Result<Arc<Vec<barkcli_core::repo::WorktreeInfo>>, ServerError>
+    where
+        F: FnOnce(std::path::PathBuf) -> anyhow::Result<Vec<barkcli_core::repo::WorktreeInfo>>
+            + Send
+            + 'static,
+    {
+        if let Some(worktrees) = self.get_fresh(root) {
+            return Ok(worktrees);
+        }
+
+        let _rebuild_guard = self.rebuild_lock.lock().await;
+
+        // Re-check under the short StdMutex lock in case another task rebuilt
+        // the worktree snapshot for this root while we waited for `rebuild_lock`.
+        if let Some(worktrees) = self.get_fresh(root) {
+            return Ok(worktrees);
+        }
+
+        let generation_before = {
+            let guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard.generation
+        };
+
+        let root_path = root.to_path_buf();
+        let worktrees = tokio::task::spawn_blocking(move || build(root_path))
+            .await
+            .map_err(|e| ServerError::internal(e.to_string()))?
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let worktrees = Arc::new(worktrees);
+
+        {
+            let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.generation == generation_before {
+                guard.entries.insert(
+                    root.to_path_buf(),
+                    WorktreeCacheEntry {
+                        built_at: Instant::now(),
+                        worktrees: worktrees.clone(),
+                    },
+                );
+            }
+        }
+
+        Ok(worktrees)
     }
 }
 
