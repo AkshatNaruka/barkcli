@@ -704,48 +704,58 @@ pub(crate) async fn session_transcript_handler(
 pub(crate) async fn task_diff_handler(
     Path(task_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let slug = barkcli_core::util::slug::to_slug(&task_id);
-    let branch = format!("bark/{}", slug);
-    let root = barkcli_core::storage::board_dir::find_project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
+    let payload = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let slug = barkcli_core::util::slug::to_slug(&task_id);
+        let branch = format!("bark/{}", slug);
+        let root = barkcli_core::storage::board_dir::find_project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
 
-    let revision = format!("HEAD...{}", branch);
-    let output = barkcli_core::util::git::git_command()
-        .args(&["diff", &revision])
-        .current_dir(&root)
-        .output();
+        let revision = format!("HEAD...{}", branch);
+        let output = barkcli_core::util::git::git_command()
+            .args(&["diff", &revision])
+            .current_dir(&root)
+            .output();
 
-    let diff_str = match output {
-        Ok(out) if out.status.success() && !out.stdout.is_empty() => {
-            String::from_utf8_lossy(&out.stdout).to_string()
-        }
-        _ => {
-            let wt_path = root.join(".board").join("worktrees").join(&slug);
-            if wt_path.exists() {
-                barkcli_core::util::git::git_command()
-                    .args(&["diff", "HEAD"])
-                    .current_dir(&wt_path)
-                    .output()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                    .unwrap_or_default()
-            } else {
-                String::new()
+        let diff_str = match output {
+            Ok(out) if out.status.success() && !out.stdout.is_empty() => {
+                String::from_utf8_lossy(&out.stdout).to_string()
             }
-        }
-    };
+            _ => {
+                let wt_path = root.join(".board").join("worktrees").join(&slug);
+                if wt_path.exists() {
+                    barkcli_core::util::git::git_command()
+                        .args(&["diff", "HEAD"])
+                        .current_dir(&wt_path)
+                        .output()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                }
+            }
+        };
 
-    let files: Vec<String> = diff_str
-        .lines()
-        .filter(|l| l.starts_with("diff --git"))
-        .filter_map(|l| l.split_whitespace().last().map(|s| s.trim_start_matches("b/").to_string()))
-        .collect();
+        let files: Vec<String> = diff_str
+            .lines()
+            .filter(|l| l.starts_with("diff --git"))
+            .filter_map(|l| {
+                l.split_whitespace()
+                    .last()
+                    .map(|s| s.trim_start_matches("b/").to_string())
+            })
+            .collect();
 
-    Ok(Json(serde_json::json!({
-        "task_id": task_id,
-        "branch": branch,
-        "diff": diff_str,
-        "files": files,
-    })))
+        Ok(serde_json::json!({
+            "task_id": task_id,
+            "branch": branch,
+            "diff": diff_str,
+            "files": files,
+        }))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("task diff task failed: {e}")))??;
+
+    Ok(Json(payload))
 }
 
 pub(crate) async fn session_stop_handler(

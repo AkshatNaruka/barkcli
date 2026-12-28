@@ -3121,3 +3121,52 @@ async fn review_queue_warm_all_projects_latency_under_10ms() {
         "expected sub-10ms warm all_projects response, got median {median_warm_ms:.2}ms (cold: {cold_ms:.2}ms)"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn ping_does_not_stall_on_single_worker_while_blocking_handler_runs() {
+    let proj = with_temp_project();
+    let _root = proj.root();
+
+    let state = test_state(None);
+    let app = Router::new()
+        .route("/api/ping", get(ping_handler))
+        .route("/api/gate/check", post(gate_check_handler))
+        .route("/api/git/status", get(git_status_handler))
+        .with_state(state);
+
+    let blocking_app = app.clone();
+    let blocking_handle = tokio::spawn(async move {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/gate/check")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(r#"{"command":"sleep 0.35"}"#))
+            .unwrap();
+        blocking_app.oneshot(req).await.unwrap()
+    });
+
+    // Yield briefly so the blocking gate subprocess has been spawned on the
+    // blocking pool before issuing /api/ping on the single async worker.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    let ping_start = Instant::now();
+    let ping_res = app.clone().oneshot(get_request("/api/ping")).await.unwrap();
+    let ping_elapsed = ping_start.elapsed();
+    assert_eq!(ping_res.status(), StatusCode::OK);
+    assert!(
+        ping_elapsed < Duration::from_millis(150),
+        "expected /api/ping to respond promptly while blocking handler ran, took {:?}",
+        ping_elapsed
+    );
+
+    // Also verify git_status_handler executes cleanly alongside /api/ping.
+    let (status_res, ping2_res) = tokio::join!(
+        app.clone().oneshot(get_request("/api/git/status")),
+        app.clone().oneshot(get_request("/api/ping")),
+    );
+    assert_eq!(status_res.unwrap().status(), StatusCode::OK);
+    assert_eq!(ping2_res.unwrap().status(), StatusCode::OK);
+
+    let gate_res = blocking_handle.await.unwrap();
+    assert_eq!(gate_res.status(), StatusCode::OK);
+}

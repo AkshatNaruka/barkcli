@@ -137,13 +137,18 @@ pub(crate) async fn run_diff_handler(
     Query(params): Query<BoardQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let board_name = resolve_board_name(&state, params.name)?;
-    let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
-    let service = barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let diff = service
-        .diff(&run_id)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
-    Ok(Json(serde_json::to_value(diff).unwrap_or(serde_json::json!(null))))
+    let diff = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ServerError> {
+        let root = resolve_run_root(&run_id).unwrap_or_else(project_root_or_cwd);
+        let service = barkcli_core::runtime::RunService::from_project_root(&board_name, &root)
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        let diff = service
+            .diff(&run_id)
+            .map_err(|e| ServerError::bad(e.to_string()))?;
+        Ok(serde_json::to_value(diff).unwrap_or(serde_json::json!(null)))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("run diff task failed: {e}")))??;
+    Ok(Json(diff))
 }
 
 pub(crate) async fn run_gate_handler(

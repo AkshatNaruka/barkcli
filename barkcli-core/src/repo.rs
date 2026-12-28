@@ -512,38 +512,116 @@ pub fn read_file(root: &Path, relative: &str, max_bytes: usize) -> Result<RepoFi
 }
 
 pub fn git_status(root: &Path) -> Result<GitStatus> {
-    let branch = run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .unwrap_or_else(|_| "HEAD".to_string());
-    let head = run_git(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
-    let upstream = run_git(
-        root,
-        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-    )
-    .ok();
-    let (ahead, behind) = run_git(
-        root,
-        &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
-    )
-    .ok()
-    .and_then(|text| {
-        let mut parts = text.split_whitespace();
-        Some((
-            parts.next()?.parse::<u32>().ok()?,
-            parts.next()?.parse::<u32>().ok()?,
-        ))
-    })
-    .unwrap_or((0, 0));
-    let changes = run_git_raw(root, &["status", "--porcelain"])?
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let status = line.get(0..2).unwrap_or("??").trim().to_string();
-            let path = line.get(3..).unwrap_or("").trim().to_string();
-            GitChange { status, path }
-        })
-        .filter(|change| !is_generated_path(&change.path))
-        .collect::<Vec<_>>();
-    Ok(GitStatus {
+    let output = run_git_raw(root, &["status", "--porcelain=v2", "--branch"])?;
+    Ok(parse_porcelain_v2_status(&output))
+}
+
+fn parse_porcelain_v2_status(output: &str) -> GitStatus {
+    let mut branch = "HEAD".to_string();
+    let mut head = String::new();
+    let mut upstream = None;
+    let mut ahead = 0u32;
+    let mut behind = 0u32;
+    let mut changes = Vec::new();
+
+    for line in output.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("# branch.oid ") {
+            let oid = rest.trim();
+            if oid != "(initial)" && !oid.is_empty() {
+                head = oid.chars().take(7).collect();
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("# branch.head ") {
+            let name = rest.trim();
+            if name == "(detached)" || name.is_empty() {
+                branch = "HEAD".to_string();
+            } else {
+                branch = name.to_string();
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("# branch.upstream ") {
+            let up = rest.trim();
+            if !up.is_empty() {
+                upstream = Some(up.to_string());
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("# branch.ab ") {
+            let mut parts = rest.split_whitespace();
+            if let (Some(a), Some(b)) = (parts.next(), parts.next()) {
+                ahead = a.strip_prefix('+').and_then(|s| s.parse().ok()).unwrap_or(0);
+                behind = b.strip_prefix('-').and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
+            continue;
+        }
+        if line.starts_with("# ") || line.starts_with("! ") {
+            continue;
+        }
+
+        if let Some(rest) = line.strip_prefix("? ") {
+            let path = unquote_git_path(rest.trim());
+            if !path.is_empty() && !is_generated_path(&path) {
+                changes.push(GitChange {
+                    status: "??".to_string(),
+                    path,
+                });
+            }
+        } else if line.starts_with("1 ") {
+            if let (Some(xy), Some(raw_path)) =
+                (nth_space_field(line, 1), after_n_spaces(line, 8))
+            {
+                let path = unquote_git_path(raw_path);
+                if !path.is_empty() && !is_generated_path(&path) {
+                    changes.push(GitChange {
+                        status: normalize_v2_xy(xy),
+                        path,
+                    });
+                }
+            }
+        } else if line.starts_with("2 ") {
+            if let (Some(xy), Some(raw_paths)) =
+                (nth_space_field(line, 1), after_n_spaces(line, 9))
+            {
+                let (new_path, orig_path) = match raw_paths.split_once('\t') {
+                    Some((new_p, orig_p)) => {
+                        (unquote_git_path(new_p), Some(unquote_git_path(orig_p)))
+                    }
+                    None => (unquote_git_path(raw_paths), None),
+                };
+                let generated = is_generated_path(&new_path)
+                    || orig_path.as_deref().is_some_and(is_generated_path);
+                if !new_path.is_empty() && !generated {
+                    let path = match orig_path {
+                        Some(orig) if !orig.is_empty() => format!("{orig} -> {new_path}"),
+                        _ => new_path,
+                    };
+                    changes.push(GitChange {
+                        status: normalize_v2_xy(xy),
+                        path,
+                    });
+                }
+            }
+        } else if line.starts_with("u ") {
+            if let (Some(xy), Some(raw_path)) =
+                (nth_space_field(line, 1), after_n_spaces(line, 10))
+            {
+                let path = unquote_git_path(raw_path);
+                if !path.is_empty() && !is_generated_path(&path) {
+                    changes.push(GitChange {
+                        status: normalize_v2_xy(xy),
+                        path,
+                    });
+                }
+            }
+        }
+    }
+
+    GitStatus {
         branch,
         head,
         upstream,
@@ -551,7 +629,108 @@ pub fn git_status(root: &Path) -> Result<GitStatus> {
         behind,
         clean: changes.is_empty(),
         changes,
-    })
+    }
+}
+
+fn nth_space_field(line: &str, index: usize) -> Option<&str> {
+    line.split(' ').nth(index)
+}
+
+fn after_n_spaces(line: &str, n: usize) -> Option<&str> {
+    let mut count = 0usize;
+    for (idx, byte) in line.bytes().enumerate() {
+        if byte == b' ' {
+            count += 1;
+            if count == n {
+                return line.get(idx + 1..);
+            }
+        }
+    }
+    None
+}
+
+fn normalize_v2_xy(xy: &str) -> String {
+    let normalized = xy.replace('.', " ");
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        "??".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn unquote_git_path(raw: &str) -> String {
+    if !(raw.starts_with('"') && raw.ends_with('"') && raw.len() >= 2) {
+        return raw.to_string();
+    }
+    let inner = &raw[1..raw.len() - 1];
+    let bytes = inner.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            i += 1;
+            match bytes[i] {
+                b'a' => {
+                    out.push(0x07);
+                    i += 1;
+                }
+                b'b' => {
+                    out.push(0x08);
+                    i += 1;
+                }
+                b'f' => {
+                    out.push(0x0c);
+                    i += 1;
+                }
+                b'n' => {
+                    out.push(b'\n');
+                    i += 1;
+                }
+                b'r' => {
+                    out.push(b'\r');
+                    i += 1;
+                }
+                b't' => {
+                    out.push(b'\t');
+                    i += 1;
+                }
+                b'v' => {
+                    out.push(0x0b);
+                    i += 1;
+                }
+                b'\\' => {
+                    out.push(b'\\');
+                    i += 1;
+                }
+                b'"' => {
+                    out.push(b'"');
+                    i += 1;
+                }
+                b'0'..=b'7' => {
+                    let mut val = (bytes[i] - b'0') as u32;
+                    i += 1;
+                    for _ in 0..2 {
+                        if i < bytes.len() && (b'0'..=b'7').contains(&bytes[i]) {
+                            val = (val << 3) | ((bytes[i] - b'0') as u32);
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    out.push((val & 0xff) as u8);
+                }
+                other => {
+                    out.push(other);
+                    i += 1;
+                }
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Files barkcli maintains and rewrites for its own context. They should stay
@@ -560,6 +739,78 @@ pub fn git_status(root: &Path) -> Result<GitStatus> {
 fn is_generated_path(path: &str) -> bool {
     let path = path.trim();
     path == "project_context.md" || path.ends_with(".board.lock")
+}
+
+/// Format an untracked file as a unified new-file diff in process, avoiding
+/// per-file `git diff --no-index` subprocesses. Binary detection matches
+/// [`read_file`].
+fn append_untracked_file_diff(root: &Path, path: &str, diff: &mut String) {
+    use std::io::Read;
+
+    let Ok(full_path) = safe_join(root, path, true) else {
+        return;
+    };
+    let Ok(metadata) = fs::metadata(&full_path) else {
+        return;
+    };
+    if !metadata.is_file() {
+        return;
+    }
+
+    // Cap the read so a single oversized untracked file cannot exhaust memory
+    // before truncation at MAX_WORKING_DIFF_BYTES.
+    let remaining_budget = MAX_WORKING_DIFF_BYTES.saturating_sub(diff.len());
+    let read_cap = (remaining_budget + 4096).max(8192) as u64;
+    let Ok(file) = fs::File::open(&full_path) else {
+        return;
+    };
+    let mut bytes = Vec::new();
+    if file.take(read_cap).read_to_end(&mut bytes).is_err() {
+        return;
+    }
+
+    if !diff.is_empty() && !diff.ends_with('\n') {
+        diff.push('\n');
+    }
+
+    let binary = bytes.iter().take(8192).any(|byte| *byte == 0);
+    if binary {
+        diff.push_str(&format!(
+            "diff --git a/{path} b/{path}\nnew file mode 100644\nBinary files /dev/null and b/{path} differ\n"
+        ));
+        return;
+    }
+
+    if bytes.is_empty() {
+        return;
+    }
+
+    let text = String::from_utf8_lossy(&bytes);
+    let has_trailing_newline = text.ends_with('\n');
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return;
+    }
+
+    let hunk_header = if lines.len() == 1 {
+        "@@ -0,0 +1 @@\n".to_string()
+    } else {
+        format!("@@ -0,0 +1,{} @@\n", lines.len())
+    };
+    diff.push_str(&format!(
+        "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n{hunk_header}"
+    ));
+    for line in lines {
+        diff.push('+');
+        diff.push_str(line);
+        diff.push('\n');
+        if diff.len() > MAX_WORKING_DIFF_BYTES {
+            return;
+        }
+    }
+    if !has_trailing_newline {
+        diff.push_str("\\ No newline at end of file\n");
+    }
 }
 
 /// Unified diff of the working tree against HEAD. Untracked (not ignored)
@@ -572,29 +823,18 @@ pub fn git_working_diff(root: &Path) -> Result<GitWorkingDiff> {
     // commits yet, which is fine: untracked files still get rendered below.
     let mut diff = run_git_raw(root, &["diff", "--no-color", "HEAD"]).unwrap_or_default();
 
-    let untracked =
-        run_git_raw(root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default();
+    let untracked = run_git_raw(root, &["ls-files", "--others", "--exclude-standard", "-z"])
+        .unwrap_or_default();
     let mut included = 0usize;
     for path in untracked
-        .lines()
-        .map(str::trim)
+        .split('\0')
         .filter(|path| !path.is_empty() && !is_generated_path(path))
     {
-        if included >= MAX_UNTRACKED_FILES {
+        if diff.len() > MAX_WORKING_DIFF_BYTES || included >= MAX_UNTRACKED_FILES {
             break;
         }
         included += 1;
-        // Exits with 1 when the files differ; the patch on stdout is still valid.
-        let output = crate::util::git::git_command()
-            .args(["diff", "--no-color", "--no-index", "--", "/dev/null", path])
-            .current_dir(root)
-            .output();
-        if let Ok(output) = output {
-            let text = String::from_utf8_lossy(&output.stdout);
-            if !text.trim().is_empty() {
-                diff.push_str(&text);
-            }
-        }
+        append_untracked_file_diff(root, path, &mut diff);
     }
 
     let mut files: Vec<String> = Vec::new();
@@ -850,17 +1090,41 @@ pub fn git_list_prs(
 
 pub fn git_pr_detail(root: &Path, number: u64) -> Result<PullRequestDetail> {
     let num_str = number.to_string();
-    let view_output = Command::new("gh")
-        .args([
-            "pr",
-            "view",
-            &num_str,
-            "--json",
-            "number,title,body,state,isDraft,url,headRefName,baseRefName,author,createdAt,updatedAt,comments,files,commits,additions,deletions,mergeable,reviewDecision",
-        ])
-        .current_dir(root)
-        .output()
-        .map_err(|e| anyhow!("gh is not available: {e}"))?;
+    let (view_res, diff_res) = std::thread::scope(|s| {
+        let view_handle = s.spawn(|| {
+            Command::new("gh")
+                .args([
+                    "pr",
+                    "view",
+                    &num_str,
+                    "--json",
+                    "number,title,body,state,isDraft,url,headRefName,baseRefName,author,createdAt,updatedAt,comments,files,commits,additions,deletions,mergeable,reviewDecision",
+                ])
+                .current_dir(root)
+                .output()
+        });
+        let diff_handle = s.spawn(|| {
+            Command::new("gh")
+                .args(["pr", "diff", &num_str])
+                .current_dir(root)
+                .output()
+        });
+        let view = view_handle.join().unwrap_or_else(|_| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                "gh pr view thread panicked",
+            ))
+        });
+        let diff = diff_handle.join().unwrap_or_else(|_| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                "gh pr diff thread panicked",
+            ))
+        });
+        (view, diff)
+    });
+
+    let view_output = view_res.map_err(|e| anyhow!("gh is not available: {e}"))?;
 
     if !view_output.status.success() {
         return Err(anyhow!(
@@ -935,10 +1199,7 @@ pub fn git_pr_detail(root: &Path, number: u64) -> Result<PullRequestDetail> {
     let parsed: RawDetail = serde_json::from_slice(&view_output.stdout)
         .map_err(|e| anyhow!("failed to parse pull request detail JSON: {e}"))?;
 
-    let diff = Command::new("gh")
-        .args(["pr", "diff", &num_str])
-        .current_dir(root)
-        .output()
+    let diff = diff_res
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
@@ -1368,5 +1629,197 @@ mod tests {
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(registered);
         let _ = fs::remove_dir_all(outside);
+    }
+
+    #[test]
+    fn git_status_porcelain_v2_parses_all_edge_cases() {
+        // Normal branch with upstream, ahead/behind, ordinary edit, rename, quoted UTF-8, untracked, and generated paths
+        let sample = "\
+# branch.oid 0123456789abcdef0123456789abcdef01234567
+# branch.head feature/perf
+# branch.upstream origin/feature/perf
+# branch.ab +3 -2
+1 .M N... 100644 100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa src/lib.rs
+1 M. N... 100644 100644 100644 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb project_context.md
+2 R. N... 100644 100644 100644 cccccccccccccccccccccccccccccccccccccccc cccccccccccccccccccccccccccccccccccccccc R100 new name.txt\told name.txt
+? \"caf\\303\\251.txt\"
+? dev.board.lock
+";
+        let status = parse_porcelain_v2_status(sample);
+        assert_eq!(status.branch, "feature/perf");
+        assert_eq!(status.head, "0123456");
+        assert_eq!(status.upstream.as_deref(), Some("origin/feature/perf"));
+        assert_eq!(status.ahead, 3);
+        assert_eq!(status.behind, 2);
+        assert!(!status.clean);
+        assert_eq!(status.changes.len(), 3);
+        assert_eq!(status.changes[0].status, "M");
+        assert_eq!(status.changes[0].path, "src/lib.rs");
+        assert_eq!(status.changes[1].status, "R");
+        assert_eq!(status.changes[1].path, "old name.txt -> new name.txt");
+        assert_eq!(status.changes[2].status, "??");
+        assert_eq!(status.changes[2].path, "café.txt");
+
+        // Detached HEAD without upstream
+        let detached = "\
+# branch.oid deadbeefcafebabe000000000000000000000000
+# branch.head (detached)
+";
+        let status = parse_porcelain_v2_status(detached);
+        assert_eq!(status.branch, "HEAD");
+        assert_eq!(status.head, "deadbee");
+        assert_eq!(status.upstream, None);
+        assert_eq!(status.ahead, 0);
+        assert_eq!(status.behind, 0);
+        assert!(status.clean);
+
+        // Unborn repo with no commits yet
+        let unborn = "\
+# branch.oid (initial)
+# branch.head main
+? hello.txt
+";
+        let status = parse_porcelain_v2_status(unborn);
+        assert_eq!(status.branch, "main");
+        assert_eq!(status.head, "");
+        assert_eq!(status.upstream, None);
+        assert_eq!(status.ahead, 0);
+        assert_eq!(status.behind, 0);
+        assert!(!status.clean);
+        assert_eq!(status.changes.len(), 1);
+        assert_eq!(status.changes[0].status, "??");
+        assert_eq!(status.changes[0].path, "hello.txt");
+    }
+
+    #[test]
+    fn git_status_runs_single_subprocess_and_handles_real_repo_states() {
+        let root = temp_root();
+        let git = |args: &[&str]| {
+            let output = crate::util::git::git_command()
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {:?}: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+
+        // 1. Unborn repo
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        crate::util::git::reset_git_spawn_count();
+        let unborn = git_status(&root).unwrap();
+        assert_eq!(crate::util::git::git_spawn_count(), 1);
+        assert_eq!(unborn.branch, "main");
+        assert_eq!(unborn.head, "");
+        assert!(unborn.upstream.is_none());
+        assert!(!unborn.clean);
+
+        // 2. Normal commit + renamed file + generated files ignored
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "initial"]);
+        git(&["mv", "README.md", "DOCS.md"]);
+        fs::write(root.join("project_context.md"), "auto\n").unwrap();
+        fs::write(root.join("dev.board.lock"), "lock\n").unwrap();
+
+        crate::util::git::reset_git_spawn_count();
+        let renamed = git_status(&root).unwrap();
+        assert_eq!(crate::util::git::git_spawn_count(), 1);
+        assert_eq!(renamed.branch, "main");
+        assert_eq!(renamed.head.len(), 7);
+        assert!(renamed
+            .changes
+            .iter()
+            .any(|c| c.status == "R" && c.path == "README.md -> DOCS.md"));
+        assert!(!renamed
+            .changes
+            .iter()
+            .any(|c| c.path.contains("project_context.md") || c.path.ends_with(".board.lock")));
+
+        // 3. Detached HEAD
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "rename"]);
+        git(&["checkout", "--detach", "HEAD"]);
+        crate::util::git::reset_git_spawn_count();
+        let detached = git_status(&root).unwrap();
+        assert_eq!(crate::util::git::git_spawn_count(), 1);
+        assert_eq!(detached.branch, "HEAD");
+        assert_eq!(detached.head.len(), 7);
+        assert!(detached.clean);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn working_diff_handles_binary_truncation_and_avoids_per_file_git_spawns() {
+        let root = temp_root();
+        let git = |args: &[&str]| {
+            let output = crate::util::git::git_command()
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {:?}: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "base"]);
+
+        // Tracked edit + multiple untracked text files + untracked binary file
+        fs::write(root.join("README.md"), "hello\nedited\n").unwrap();
+        for i in 0..5 {
+            fs::write(
+                root.join(format!("note_{i}.txt")),
+                format!("line {i}a\nline {i}b"),
+            )
+            .unwrap();
+        }
+        fs::write(root.join("image.bin"), [0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]).unwrap();
+
+        crate::util::git::reset_git_spawn_count();
+        let diff = git_working_diff(&root).unwrap();
+        // Exactly 3 git calls: git_status (1) + git diff HEAD (1) + git ls-files (1).
+        // Zero per-file `git diff --no-index` spawns!
+        assert_eq!(crate::util::git::git_spawn_count(), 3);
+        assert!(diff.diff.contains("+edited"));
+        assert!(diff.diff.contains("+line 0a"));
+        assert!(diff.diff.contains("\\ No newline at end of file"));
+        assert!(diff
+            .diff
+            .contains("Binary files /dev/null and b/image.bin differ"));
+        assert!(diff.files.contains(&"README.md".to_string()));
+        assert!(diff.files.contains(&"note_0.txt".to_string()));
+        assert!(diff.files.contains(&"image.bin".to_string()));
+        assert!(!diff.truncated);
+
+        // Truncation at MAX_WORKING_DIFF_BYTES
+        let big_line = "x".repeat(1024);
+        let mut big_content = String::with_capacity(MAX_WORKING_DIFF_BYTES + 8192);
+        while big_content.len() < MAX_WORKING_DIFF_BYTES + 4096 {
+            big_content.push_str(&big_line);
+            big_content.push('\n');
+        }
+        fs::write(root.join("huge.txt"), &big_content).unwrap();
+
+        crate::util::git::reset_git_spawn_count();
+        let truncated_diff = git_working_diff(&root).unwrap();
+        assert_eq!(crate::util::git::git_spawn_count(), 3);
+        assert!(truncated_diff.truncated);
+        assert!(truncated_diff.diff.len() <= MAX_WORKING_DIFF_BYTES);
+
+        let _ = fs::remove_dir_all(root);
     }
 }

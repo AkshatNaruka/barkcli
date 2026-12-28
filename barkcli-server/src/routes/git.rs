@@ -359,30 +359,40 @@ pub(crate) async fn git_assign_handler(
 }
 
 pub(crate) async fn git_status_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let status = barkcli_core::repo::git_status(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
+    let status = tokio::task::spawn_blocking(|| -> Result<barkcli_core::repo::GitStatus, ServerError> {
+        let root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        barkcli_core::repo::git_status(&root).map_err(|e| ServerError::internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git status task failed: {e}")))??;
     Ok(Json(
         serde_json::to_value(status).unwrap_or_else(|_| serde_json::json!(null)),
     ))
 }
 
 pub(crate) async fn git_working_diff_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let diff = barkcli_core::repo::git_working_diff(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
+    let diff = tokio::task::spawn_blocking(|| -> Result<barkcli_core::repo::GitWorkingDiff, ServerError> {
+        let root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        barkcli_core::repo::git_working_diff(&root)
+            .map_err(|e| ServerError::internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git working diff task failed: {e}")))??;
     Ok(Json(
         serde_json::to_value(diff).unwrap_or_else(|_| serde_json::json!(null)),
     ))
 }
 
 pub(crate) async fn git_worktrees_handler() -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let worktrees = barkcli_core::repo::git_worktrees(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
+    let worktrees = tokio::task::spawn_blocking(|| -> Result<Vec<barkcli_core::repo::WorktreeInfo>, ServerError> {
+        let root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        barkcli_core::repo::git_worktrees(&root).map_err(|e| ServerError::internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git worktrees task failed: {e}")))??;
     Ok(Json(
         serde_json::to_value(worktrees).unwrap_or_else(|_| serde_json::json!([])),
     ))
@@ -402,20 +412,28 @@ pub(crate) async fn git_commit_handler(
     Query(params): Query<BoardQuery>,
     Json(req): Json<GitCommitRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let commit = barkcli_core::repo::git_commit(&root, &req.message, &req.paths)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
-    if let Some(card_id) = req.card_id.filter(|id| !id.trim().is_empty()) {
-        let board_name = resolve_board_name(&state, params.name)?;
-        let _ = barkcli_core::storage::board_file::update_board(&board_name, |board| {
-            if let Some(card) = board.cards.iter_mut().find(|card| card.id == card_id) {
-                card.labels.push(format!("commit:{}", commit.sha));
-                card.updated_at = Utc::now();
+    let state_for_task = state.clone();
+    let (root, commit) = tokio::task::spawn_blocking(
+        move || -> Result<(std::path::PathBuf, barkcli_core::repo::GitCommitResult), ServerError> {
+            let root = barkcli_core::repo::project_root()
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            let commit = barkcli_core::repo::git_commit(&root, &req.message, &req.paths)
+                .map_err(|e| ServerError::bad(e.to_string()))?;
+            if let Some(card_id) = req.card_id.filter(|id| !id.trim().is_empty()) {
+                let board_name = resolve_board_name(&state_for_task, params.name)?;
+                let _ = barkcli_core::storage::board_file::update_board(&board_name, |board| {
+                    if let Some(card) = board.cards.iter_mut().find(|card| card.id == card_id) {
+                        card.labels.push(format!("commit:{}", commit.sha));
+                        card.updated_at = Utc::now();
+                    }
+                    Ok(())
+                });
             }
-            Ok(())
-        });
-    }
+            Ok((root, commit))
+        },
+    )
+    .await
+    .map_err(|e| ServerError::internal(format!("git commit task failed: {e}")))??;
     state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
@@ -444,19 +462,27 @@ pub(crate) async fn git_push_handler(
     if !req.dry_run && !req.confirm {
         return Err(ServerError::bad("push requires confirm=true"));
     }
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let status = barkcli_core::repo::git_status(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let remote = req.remote.unwrap_or_else(|| "origin".into());
-    let branch = req.branch.unwrap_or(status.branch);
-    let output = barkcli_core::repo::git_push(&root, &remote, &branch, req.dry_run)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
+    let dry_run = req.dry_run;
+    let (remote, branch, output) = tokio::task::spawn_blocking(
+        move || -> Result<(String, String, String), ServerError> {
+            let root = barkcli_core::repo::project_root()
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            let status = barkcli_core::repo::git_status(&root)
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            let remote = req.remote.unwrap_or_else(|| "origin".into());
+            let branch = req.branch.unwrap_or(status.branch);
+            let output = barkcli_core::repo::git_push(&root, &remote, &branch, dry_run)
+                .map_err(|e| ServerError::bad(e.to_string()))?;
+            Ok((remote, branch, output))
+        },
+    )
+    .await
+    .map_err(|e| ServerError::internal(format!("git push task failed: {e}")))??;
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
         "remote": remote,
         "branch": branch,
-        "dry_run": req.dry_run,
+        "dry_run": dry_run,
         "output": output,
     })))
 }
@@ -477,23 +503,31 @@ pub(crate) async fn git_merge_handler(
     if !req.confirm {
         return Err(ServerError::bad("merge requires confirm=true"));
     }
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let status = barkcli_core::repo::git_status(&root)
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    if !status.clean {
-        return Err(ServerError::bad(
-            "commit or stash working tree changes before merging",
-        ));
-    }
-    let output = barkcli_core::repo::git_merge(&root, &req.branch, req.message.as_deref())
-        .map_err(|e| ServerError::bad(e.to_string()))?;
+    let (root, branch, output, head) = tokio::task::spawn_blocking(
+        move || -> Result<(std::path::PathBuf, String, String, Option<String>), ServerError> {
+            let root = barkcli_core::repo::project_root()
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            let status = barkcli_core::repo::git_status(&root)
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            if !status.clean {
+                return Err(ServerError::bad(
+                    "commit or stash working tree changes before merging",
+                ));
+            }
+            let output = barkcli_core::repo::git_merge(&root, &req.branch, req.message.as_deref())
+                .map_err(|e| ServerError::bad(e.to_string()))?;
+            let head = barkcli_core::util::git::current_commit(&root);
+            Ok((root, req.branch, output, head))
+        },
+    )
+    .await
+    .map_err(|e| ServerError::internal(format!("git merge task failed: {e}")))??;
     state.review_queue_cache.invalidate_project(&root);
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
-        "branch": req.branch,
+        "branch": branch,
         "output": output,
-        "head": barkcli_core::repo::git_status(&root).ok().map(|status| status.head),
+        "head": head,
     })))
 }
 
@@ -519,20 +553,25 @@ pub(crate) async fn git_pr_handler(
     if !req.dry_run && !req.confirm {
         return Err(ServerError::bad("creating a pull request requires confirm=true"));
     }
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let output = barkcli_core::repo::git_pr(
-        &root,
-        &req.title,
-        req.body.as_deref().unwrap_or(""),
-        req.base.as_deref(),
-        req.draft,
-        req.dry_run,
-    )
-    .map_err(|e| ServerError::bad(e.to_string()))?;
+    let dry_run = req.dry_run;
+    let output = tokio::task::spawn_blocking(move || -> Result<String, ServerError> {
+        let root = barkcli_core::repo::project_root()
+            .map_err(|e| ServerError::internal(e.to_string()))?;
+        barkcli_core::repo::git_pr(
+            &root,
+            &req.title,
+            req.body.as_deref().unwrap_or(""),
+            req.base.as_deref(),
+            req.draft,
+            dry_run,
+        )
+        .map_err(|e| ServerError::bad(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::internal(format!("git pr task failed: {e}")))??;
     let _ = state.tx.send("reload".to_string());
     Ok(Json(serde_json::json!({
-        "dry_run": req.dry_run,
+        "dry_run": dry_run,
         "output": output,
     })))
 }
@@ -548,10 +587,18 @@ pub(crate) struct GitListPrsQuery {
 pub(crate) async fn git_list_prs_handler(
     Query(query): Query<GitListPrsQuery>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let prs = barkcli_core::repo::git_list_prs(&root, query.state.as_deref(), query.limit)
-        .unwrap_or_default();
+    let prs = tokio::task::spawn_blocking(
+        move || -> Result<Vec<barkcli_core::repo::PullRequestInfo>, ServerError> {
+            let root = barkcli_core::repo::project_root()
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            Ok(
+                barkcli_core::repo::git_list_prs(&root, query.state.as_deref(), query.limit)
+                    .unwrap_or_default(),
+            )
+        },
+    )
+    .await
+    .map_err(|e| ServerError::internal(format!("git list prs task failed: {e}")))??;
     Ok(Json(serde_json::json!({
         "pull_requests": prs,
     })))
@@ -560,10 +607,16 @@ pub(crate) async fn git_list_prs_handler(
 pub(crate) async fn git_get_pr_handler(
     Path(number): Path<u64>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let root = barkcli_core::repo::project_root()
-        .map_err(|e| ServerError::internal(e.to_string()))?;
-    let detail = barkcli_core::repo::git_pr_detail(&root, number)
-        .map_err(|e| ServerError::bad(e.to_string()))?;
+    let detail = tokio::task::spawn_blocking(
+        move || -> Result<barkcli_core::repo::PullRequestDetail, ServerError> {
+            let root = barkcli_core::repo::project_root()
+                .map_err(|e| ServerError::internal(e.to_string()))?;
+            barkcli_core::repo::git_pr_detail(&root, number)
+                .map_err(|e| ServerError::bad(e.to_string()))
+        },
+    )
+    .await
+    .map_err(|e| ServerError::internal(format!("git get pr task failed: {e}")))??;
     Ok(Json(serde_json::json!({
         "pull_request": detail,
     })))
