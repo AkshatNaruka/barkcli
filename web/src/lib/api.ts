@@ -639,39 +639,59 @@ export async function codeSearch(query: string): Promise<
 
 // ── Reload callback (for external file changes) ──
 
-let reloadCallback: ((version: number) => void) | null = null;
+const reloadListeners = new Set<(version: number) => void>();
+let reconnectTimer: number | undefined;
 
-export function connectWs(onReload: (version: number) => void): () => void {
-  if (isVscode) {
-    // VS Code: callback is invoked by the global message listener
-    // only for *subsequent* loads (external file changes, not initial)
-    reloadCallback = onReload;
-    return () => { reloadCallback = null; };
+function notifyReload(version: number) {
+  for (const listener of [...reloadListeners]) {
+    try { listener(version); } catch (error) { console.warn("Reload listener failed", error); }
   }
-  if (isDemoMode()) {
-    // Demo mode (GitHub Pages / static hosting): no server to watch;
-    // reloads come from the in-browser demo store instead.
-    return onDemoChange(onReload);
-  }
-  // Browser mode: WebSocket-based reload
+}
+
+function startWatch() {
+  if (ws || reconnectTimer !== undefined || !reloadListeners.size) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
+  const retry = () => {
+    if (!reloadListeners.size || reconnectTimer !== undefined) return;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = undefined;
+      startWatch();
+    }, 3000);
+  };
   try {
-    ws = new WebSocket(withToken(`${proto}://${location.host}/ws`));
-    ws.onmessage = (e) => {
+    const socket = new WebSocket(withToken(`${proto}://${location.host}/ws`));
+    ws = socket;
+    socket.onmessage = (e) => {
+      if (ws !== socket) return;
       try {
         const msg = JSON.parse(e.data);
-        if (msg?.type === "reload") onReload(Number(msg.version) || 0);
-        else if (
-          typeof msg?.type === "string" &&
-          msg.type.startsWith("contribution_")
-        ) {
+        if (msg?.type === "reload") notifyReload(Number(msg.version) || 0);
+        else if (typeof msg?.type === "string" && msg.type.startsWith("contribution_")) {
           window.dispatchEvent(new CustomEvent("bark-contribution", { detail: msg }));
         }
-      } catch {}
+      } catch { /* Ignore malformed messages. */ }
     };
-    ws.onclose = () => setTimeout(() => connectWs(onReload), 3000);
-  } catch {}
-  return () => { ws?.close(); ws = null; };
+    socket.onclose = () => {
+      if (ws !== socket) return;
+      ws = null;
+      retry();
+    };
+  } catch { retry(); }
+}
+
+export function connectWs(onReload: (version: number) => void): () => void {
+  if (!isVscode && isDemoMode()) return onDemoChange(onReload);
+  const listener = (version: number) => onReload(version);
+  reloadListeners.add(listener);
+  if (!isVscode) startWatch();
+  return () => {
+    if (!reloadListeners.delete(listener) || reloadListeners.size) return;
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
+    const socket = ws;
+    ws = null;
+    socket?.close();
+  };
 }
 
 // ── HTTP-based API (browser mode) ──
@@ -714,8 +734,8 @@ window.addEventListener("message", (event) => {
   const msg = event.data;
   if (msg?.type === "load") {
     try { pendingBoardVsCode = parseBoardYaml(msg.yaml); } catch {}
-    if (reloadCallback && initialLoadDone) {
-      reloadCallback(Date.now());
+    if (isVscode && reloadListeners.size && initialLoadDone) {
+      notifyReload(Date.now());
     }
     initialLoadDone = true;
   }
@@ -1575,11 +1595,11 @@ export async function runReview(name?: string): Promise<any | null> {
   return postJson("/api/review", { board: name, all: true, auto: true });
 }
 
-export async function fetchThreads(name?: string): Promise<ThreadSummary[]> {
+export async function fetchThreads(name?: string, signal?: AbortSignal): Promise<ThreadSummary[]> {
   if (isVscode) return [];
   try {
     const qs = name ? `?name=${encodeURIComponent(name)}` : "";
-    const res = await fetch(withToken(`/api/threads${qs}`));
+    const res = await fetch(withToken(`/api/threads${qs}`), { signal });
     if (!res.ok) return [];
     return await res.json();
   } catch {

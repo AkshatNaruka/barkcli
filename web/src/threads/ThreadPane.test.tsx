@@ -419,3 +419,67 @@ describe("ThreadPane", () => {
   });
 
 });
+
+describe("workspace snapshot isolation", () => {
+  beforeEach(() => clearThreadDetailCache());
+
+  it("never shows a cached conversation from a different workspace while loading", async () => {
+    api.fetchThread.mockResolvedValueOnce(detail);
+    const pane = render(<ThreadPane threadId={detail.id} boardName="dev" scope="one:two" />);
+    await screen.findByText(detail.card!.title);
+    pane.unmount();
+    api.fetchThread.mockImplementationOnce(() => new Promise(() => {}));
+    render(<ThreadPane threadId={detail.id} boardName="two:dev" scope="one" />);
+    expect(screen.queryByText(detail.card!.title)).not.toBeInTheDocument();
+  });
+
+  it("shows retry after a warm load fails and clears the stale snapshot", async () => {
+    api.fetchThread.mockResolvedValueOnce(detail);
+    const pane = render(<ThreadPane threadId={detail.id} scope="one" />);
+    await screen.findByText(detail.card!.title);
+    pane.unmount();
+    api.fetchThread.mockResolvedValueOnce(null);
+    const second = render(<ThreadPane threadId={detail.id} scope="one" />);
+    expect(await screen.findByText("Could not load this thread")).toBeInTheDocument();
+    second.unmount();
+    api.fetchThread.mockImplementationOnce(() => new Promise(() => {}));
+    render(<ThreadPane threadId={detail.id} scope="one" />);
+    expect(screen.queryByText(detail.card!.title)).not.toBeInTheDocument();
+  });
+
+  it("renders a long history without retaining it after leaving", async () => {
+    const events = Array.from({ length: 2100 }, (_, i) => ({
+      ...detail.events[0], id: "history-" + i, kind: "log" as const, text: "context loaded",
+    }));
+    api.fetchThread.mockResolvedValueOnce({ ...detail, events: [...events, ...detail.events] });
+    const pane = render(<ThreadPane threadId={detail.id} scope="long" />);
+    expect(await screen.findByText("Implemented it.")).toBeInTheDocument();
+    pane.unmount();
+    api.fetchThread.mockImplementationOnce(() => new Promise(() => {}));
+    render(<ThreadPane threadId={detail.id} scope="long" />);
+    expect(screen.queryByText(detail.card!.title)).not.toBeInTheDocument();
+  });
+});
+
+it("does not cache the previous workspace on an in-place scope change", async () => {
+  clearThreadDetailCache();
+  api.fetchThread.mockResolvedValueOnce(detail).mockImplementationOnce(() => new Promise(() => {}));
+  const pane = render(<ThreadPane threadId={detail.id} scope="alpha" />);
+  await screen.findByText(detail.card!.title);
+  pane.rerender(<ThreadPane threadId={detail.id} scope="beta" />);
+  expect(screen.queryByText(detail.card!.title)).not.toBeInTheDocument();
+});
+
+it("evicts the oldest thread after opening 13 separate conversations", async () => {
+  clearThreadDetailCache();
+  for (let i = 0; i < 13; i++) {
+    const id = "thread-" + i;
+    api.fetchThread.mockResolvedValueOnce({ ...detail, id, card: { ...detail.card!, id, title: "Title " + id } });
+    const pane = render(<ThreadPane threadId={id} scope="alpha" />);
+    await screen.findByText("Title " + id);
+    pane.unmount();
+  }
+  api.fetchThread.mockImplementationOnce(() => new Promise(() => {}));
+  render(<ThreadPane threadId="thread-0" scope="alpha" />);
+  expect(screen.queryByText("Title thread-0")).not.toBeInTheDocument();
+});

@@ -7,7 +7,20 @@ import type { Card, ThreadEvent, ThreadDetail, RunRecord, ProviderStatus, Projec
 const threadDetailCache = new Map<string, ThreadDetail>();
 
 function threadCacheKey(threadId: string, boardName?: string, scope?: string): string {
-  return `${scope || ""}:${boardName || ""}:${threadId}`;
+  return JSON.stringify([scope ?? "", boardName ?? "", threadId]);
+}
+
+// Keep a small working set. Oversized histories still render in full when open.
+const MAX_CACHED_THREADS = 12;
+const MAX_CACHED_EVENTS = 2000;
+function cacheThread(key: string, detail: ThreadDetail) {
+  threadDetailCache.delete(key);
+  if (detail.events.length > MAX_CACHED_EVENTS) return;
+  threadDetailCache.set(key, detail);
+  if (threadDetailCache.size > MAX_CACHED_THREADS) {
+    const oldest = threadDetailCache.keys().next().value;
+    if (oldest !== undefined) threadDetailCache.delete(oldest);
+  }
 }
 
 /** @internal test-only: clears the module thread detail cache. */
@@ -531,8 +544,12 @@ export function ThreadPane({
 
   useEffect(() => { onThreadChange?.(thread); }, [thread, onThreadChange]);
 
+  const snapshotOwner = useRef<string | null>(null);
   useEffect(() => {
-    if (threadId && thread) threadDetailCache.set(threadCacheKey(threadId, boardName, scope), thread);
+    const key = threadId ? threadCacheKey(threadId, boardName, scope) : null;
+    // Changing scope renders once with the previous state before loading the new snapshot.
+    if (key && snapshotOwner.current === key && thread?.id === threadId) cacheThread(key, thread);
+    snapshotOwner.current = key;
   }, [threadId, thread, boardName, scope]);
 
   useEffect(() => {
@@ -575,7 +592,7 @@ export function ThreadPane({
     fetchThread(threadId, boardName)
       .then((data) => {
         if (cancelled) return;
-        if (data) threadDetailCache.set(key, data);
+        if (!data) threadDetailCache.delete(key);
         setThread(data);
         if (!selectionRestored.current && data) {
           const choice = [...data.events].reverse().find((event) => event.kind === "user" && event.data?.backend && event.data.backend !== "board");
@@ -591,10 +608,14 @@ export function ThreadPane({
             ?.slice(5);
           if (cardRole) setRole(cardRole);
         }
-        if (!data) setLoadError(!cached);
+        setLoadError(!data);
       })
       .catch(() => {
-        if (!cancelled && !threadDetailCache.has(key)) setLoadError(true);
+        if (!cancelled) {
+          threadDetailCache.delete(key);
+          setThread(null);
+          setLoadError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -602,7 +623,7 @@ export function ThreadPane({
     return () => {
       cancelled = true;
     };
-  }, [threadId, boardName, reloadKey]);
+  }, [threadId, boardName, scope, reloadKey]);
 
   useEffect(() => {
     const turn = activeChatTurn(thread?.events || []);
@@ -685,7 +706,7 @@ export function ThreadPane({
       // EventSource is an enhancement; the REST snapshot still works.
     }
     return () => { disposed = true; eventSource?.close(); };
-  }, [threadId, boardName]);
+  }, [threadId, boardName, scope]);
 
   const handleComposerAction = (action: string) => {
     if (action === "gate") {

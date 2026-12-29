@@ -25,11 +25,11 @@ const threads: ThreadSummary[] = [
   } as ThreadSummary,
 ];
 
-const fetchThreads = vi.fn(async () => threads);
+const fetchThreads = vi.fn(async (_signal?: AbortSignal) => threads);
 const navigate = vi.fn();
 
 vi.mock("../lib/api", () => ({
-  fetchThreads: () => fetchThreads(),
+  fetchThreads: (_name?: string, signal?: AbortSignal) => fetchThreads(signal),
   connectWs: () => () => {},
   deleteThread: vi.fn(async () => ({ ok: true })),
   updateThread: vi.fn(async () => ({ ok: true })),
@@ -138,4 +138,84 @@ describe("ThreadList", () => {
     });
     expect(onWidthChange).toHaveBeenCalledWith(340);
   });
+});
+
+it("coalesces a burst and navigates to the refreshed thread", async () => {
+  fetchThreads.mockClear();
+  let release!: (items: ThreadSummary[]) => void;
+  fetchThreads.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  render(<ThreadList boardName="dev" />);
+  act(() => {
+    for (let i = 0; i < 30; i++) window.dispatchEvent(new Event("bark-threads-changed"));
+  });
+  await act(async () => release([{ ...threads[0], title: "Outdated" }]));
+  expect(fetchThreads).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Outdated")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByText("History logging"));
+  expect(navigate).toHaveBeenLastCalledWith("chat", { board: "dev", thread: "thread-2" });
+});
+
+it("aborts a hung fetch and runs the queued refresh", async () => {
+  vi.useFakeTimers();
+  try {
+    fetchThreads.mockClear();
+    fetchThreads.mockImplementationOnce(signal => new Promise(resolve => {
+      signal!.addEventListener("abort", () => resolve([]));
+    }));
+    render(<ThreadList boardName="dev" />);
+    await act(async () => {
+      window.dispatchEvent(new Event("bark-threads-changed"));
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(fetchThreads).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("History logging")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps showing progress when every fetch overlaps another change", async () => {
+  const releases: Array<(items: ThreadSummary[]) => void> = [];
+  fetchThreads.mockImplementation(() => new Promise(resolve => releases.push(resolve)));
+  try {
+    render(<ThreadList boardName="dev" />);
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        window.dispatchEvent(new Event("bark-threads-changed"));
+        releases[i]([{ ...threads[0], title: "Version " + i }]);
+      });
+    }
+    expect(screen.getByText("Version 3")).toBeInTheDocument();
+    await act(async () => releases[4](threads));
+    expect(screen.getByText("History logging")).toBeInTheDocument();
+  } finally {
+    fetchThreads.mockImplementation(async () => threads);
+  }
+});
+
+it("protects the first queued thread while switching across same-name workspaces", async () => {
+  const switches: Array<(result: null) => void> = [];
+  const invoke = vi.fn((command: string) => command === "switch_project"
+    ? new Promise(resolve => switches.push(resolve))
+    : Promise.resolve(null));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    fetchThreads.mockResolvedValueOnce(threads.map((t, i) => ({
+      ...t, project_root: "/root" + i + "/web", project_name: "web"
+    })));
+    render(<ThreadList boardName="dev" projectRoot="/here" />);
+    fireEvent.click(await screen.findByText("Integration tests"));
+    fireEvent.click(screen.getByText("History logging"));
+    expect(switches).toHaveLength(1);
+    expect(window.sessionStorage.getItem("bark:thread")).toBe("thread-1");
+    await act(async () => switches[0](null));
+    expect(window.sessionStorage.getItem("bark:thread")).toBeNull();
+    fireEvent.click(screen.getByText("History logging"));
+    expect(switches).toHaveLength(2);
+    expect(window.sessionStorage.getItem("bark:thread")).toBe("thread-2");
+    await act(async () => switches[1](null));
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "project_favicon")).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

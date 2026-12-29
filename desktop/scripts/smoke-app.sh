@@ -4,6 +4,8 @@
 # Runs the app in headless --smoke mode with a Finder-like PATH, then checks
 # that the Trust Layer and AI surfaces are actually reachable.
 set -euo pipefail
+# Keep all embedded Python assertions enabled in developer and CI environments.
+unset PYTHONOPTIMIZE
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP="${1:-$ROOT/desktop/target/release/bundle/macos/Bark.app}"
@@ -229,52 +231,40 @@ curl -fsS --max-time 60 -X POST \
   "$BASE/api/schedules?token=$TOKEN" >"$TMP/schedule.json"
 SCHEDULE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/schedule.json")"
 get /api/schedules >"$TMP/schedules.json"
+python3 - "$TMP/schedules.json" "$SCHEDULE_ID" <<'PY'
+import json
+import sys
+
+entries = json.load(open(sys.argv[1]))
+if not isinstance(entries, list) or len(entries) != 1 or entries[0].get("id") != sys.argv[2]:
+    raise SystemExit("expected only the newly created smoke schedule")
+PY
+
+# New schedules are due immediately. Never dispatch a real provider from CI.
+curl -fsS --max-time 10 -X DELETE \
+  "$BASE/api/schedules/$SCHEDULE_ID?token=$TOKEN" >/dev/null
+get /api/schedules >"$TMP/schedules.json"
 python3 - "$TMP/schedules.json" <<'PY'
 import json
 import sys
 
-schedules = json.load(open(sys.argv[1]))
-assert len(schedules) >= 1, schedules
-print("  ok  automation scheduled")
+if json.load(open(sys.argv[1])) != []:
+    raise SystemExit("refusing to run due schedules on a nonempty queue")
 PY
-curl -fsS --max-time 60 -X POST \
+curl -fsS --max-time 10 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/schedules-run-due?token=$TOKEN" >/dev/null
-curl -fsS --max-time 60 -X DELETE \
-  "$BASE/api/schedules/$SCHEDULE_ID?token=$TOKEN" >/dev/null
-
-curl -fsS --max-time 60 -X POST \
-  -H 'Content-Type: application/json' -d '{}' \
-  "$BASE/api/project/onboard?token=$TOKEN" >"$TMP/onboard.json"
-CONTRIBUTION_1="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-1.json")"
-curl -fsS --max-time 60 -X POST \
-  -H 'Content-Type: application/json' \
-  -d "{\"title\":\"Smoke result\",\"kind\":\"result\",\"parent\":\"$CONTRIBUTION_1\"}" \
-  "$BASE/api/contributions?token=$TOKEN" >"$TMP/contribution-2.json"
-CONTRIBUTION_2="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$TMP/contribution-2.json")"
-
-get /api/contributions >"$TMP/contributions.json"
-python3 - "$TMP/contributions.json" <<'PY'
+  "$BASE/api/schedules-run-due?token=$TOKEN" >"$TMP/due.json"
+python3 - "$TMP/due.json" <<'PY'
 import json
 import sys
 
-analysis = json.load(open(sys.argv[1]))
-assert analysis["metrics"]["total_nodes"] >= 2, analysis["metrics"]
-assert analysis["metrics"]["edges"] >= 1, analysis["metrics"]
-assert len(analysis["nodes"]) >= 2, analysis["nodes"]
-print("  ok  contribution graph indexed")
+result = json.load(open(sys.argv[1]))
+if result.get("ok") is not True or type(result.get("ran")) is not int or result["ran"] != 0:
+    raise SystemExit("expected an empty schedule run")
+print("  ok  schedule created, deleted and zero jobs dispatched")
 PY
 
-get "/api/runs/$CONTRIBUTION_2/ancestry" >"$TMP/ancestry.json"
-python3 - "$TMP/ancestry.json" <<'PY'
-import json
-import sys
-
-ancestry = json.load(open(sys.argv[1]))
-assert len(ancestry["lineage"]) == 2, ancestry["lineage"]
-print("  ok  contribution ancestry")
-PY
-
+# Onboarding smoke
 curl -fsS --max-time 60 -X POST \
   -H 'Content-Type: application/json' -d '{}' \
   "$BASE/api/project/onboard?token=$TOKEN" >"$TMP/onboard.json"

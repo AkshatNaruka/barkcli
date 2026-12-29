@@ -14,8 +14,7 @@ if [[ ! -d "$ROOT/web/node_modules" ]]; then
   npm --prefix "$ROOT/web" ci
 fi
 
-echo "==> web/dist"
-bash "$ROOT/desktop/scripts/build-web.sh"
+# Tauri's beforeBuildCommand builds web/dist and stops packaging on failure.
 
 echo "==> sidecar staging"
 bash "$ROOT/desktop/scripts/prepare-sidecar.sh" release

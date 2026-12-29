@@ -90,13 +90,35 @@ export function ThreadList({
 
   useEffect(() => {
     let cancelled = false;
+    let inFlight: AbortController | undefined;
+    let pending = false;
     const load = async () => {
+      if (cancelled) return;
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      const controller = new AbortController();
+      inFlight = controller;
+      const timer = window.setTimeout(() => controller.abort(), 15000);
       try {
-        // No board scope: the navigator is global by design.
-        const next = await fetchThreads();
-        if (!cancelled) setThreads(next);
+        // The navigator is global. Serialize refreshes so old responses cannot win.
+        const next = await fetchThreads(undefined, controller.signal);
+        // A continuous stream of changes may never leave a quiet interval.
+        // Each completed snapshot is newer than the last because loads are serial.
+        if (!cancelled && !controller.signal.aborted) setThreads(next);
+      } catch (error) {
+        if (!cancelled) console.warn("Thread refresh failed", error);
       } finally {
-        if (!cancelled) setLoading(false);
+        window.clearTimeout(timer);
+        inFlight = undefined;
+        if (!cancelled) {
+          setLoading(false);
+          if (pending) {
+            pending = false;
+            void load();
+          }
+        }
       }
     };
     void load();
@@ -105,6 +127,7 @@ export function ThreadList({
     const cleanup = connectWs(() => void load());
     return () => {
       cancelled = true;
+      inFlight?.abort();
       cleanup();
       window.removeEventListener("bark-threads-changed", changed);
     };
@@ -139,17 +162,17 @@ export function ThreadList({
   useEffect(() => {
     if (!isDesktop()) return;
     let cancelled = false;
-    const roots = new Map<string, string>();
+    const roots = new Set<string>();
     for (const thread of threads) {
-      const name = threadProject(thread);
-      if (name && thread.project_root && !roots.has(name)) roots.set(name, thread.project_root);
+      if (thread.project_root) roots.add(thread.project_root);
     }
     void (async () => {
       const { projectFavicon } = await import("../lib/desktop");
-      for (const [name, root] of roots) {
-        if (favicons[name] !== undefined) continue;
+      for (const root of roots) {
+        if (cancelled) break;
+        if (favicons[root] !== undefined) continue;
         const favicon = await projectFavicon(root);
-        if (!cancelled) setFavicons((previous) => ({ ...previous, [name]: favicon }));
+        if (!cancelled) setFavicons((previous) => ({ ...previous, [root]: favicon }));
       }
     })();
     return () => { cancelled = true; };
@@ -169,6 +192,7 @@ export function ThreadList({
   };
 
   const openThread = async (thread: ThreadSummary) => {
+    if (switching) return;
     const targetRoot = thread.project_root;
     const elsewhere = Boolean(
       targetRoot && projectRoot && targetRoot !== projectRoot
@@ -240,8 +264,8 @@ export function ThreadList({
 
   const renderThreadRow = (thread: ThreadSummary) => {
     const status = threadStatus(thread);
-    const current = thread.id === location.thread;
-    const isSelected = selectedIds.has(thread.id);
+    const current = thread.id === location.thread && belongsHere(thread);
+    const isSelected = belongsHere(thread) && selectedIds.has(thread.id);
     const name = threadProject(thread);
     const elsewhere = Boolean(
       thread.project_root && projectRoot && thread.project_root !== projectRoot
@@ -265,7 +289,7 @@ export function ThreadList({
               className="accent-accent cursor-pointer shrink-0 rounded"
               onClick={(event) => event.stopPropagation()}
             />
-            <ProjectAvatar name={name} size="xs" favicon={favicons[name]} />
+            <ProjectAvatar name={name} size="xs" favicon={favicons[thread.project_root || ""]} />
             <span className="truncate flex-1 text-[11.5px] font-medium">{thread.title}</span>
             {thread.pinned && <Icon name="pin" size={10} className="text-accent shrink-0" />}
           </div>
@@ -274,6 +298,7 @@ export function ThreadList({
             <button
               type="button"
               className={current ? "thread-list-row is-current" : "thread-list-row"}
+              disabled={switching}
               aria-current={current ? "page" : undefined}
               title={`${thread.title} — ${name}${elsewhere ? " (switch project to open)" : ""}`}
               onClick={() => void openThread(thread)}
@@ -285,7 +310,7 @@ export function ThreadList({
               <div className="thread-row-top">
                 <div className="thread-row-projectline">
                   {current && <Icon name="pencil" size={11} className="text-amber-400 shrink-0" />}
-                  <ProjectAvatar name={name} size="xs" favicon={favicons[name]} />
+                  <ProjectAvatar name={name} size="xs" favicon={favicons[thread.project_root || ""]} />
                   <span className="thread-row-project">{name}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
